@@ -1,0 +1,21 @@
+# Local development services. Scanner containers are not here: the worker starts those per scan.
+name: qaphela
+services:
+  db:
+    # postgres:17-alpine, pinned by digest.
+    image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment:
+      POSTGRES_USER: qaphela
+      POSTGRES_PASSWORD: qaphela
+      POSTGRES_DB: qaphela
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - qaphela-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qaphela -d qaphela"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  qaphela-db:

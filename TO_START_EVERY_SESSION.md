@@ -1,0 +1,264 @@
+# TO START EVERY SESSION
+
+Paste this file at the top of every build session. It is the always-on context and the rules that
+do not bend. Read it with:
+
+- `ROADMAP.md` - what to build, in what order, and how each phase is proven done.
+- `DESIGN.md` - how the dashboard looks and behaves, screen by screen.
+
+---
+
+## 1. What we are building
+
+**Qaphela** is a web application security scanner with a dashboard. You give it a target (a URL,
+and optionally the source code of the same app), it runs a battery of established security tools
+against it, and it hands back one clean, de-duplicated, explained list of findings: the weak
+spots, the open doors, the misconfigurations, ranked by how much they matter, each with the
+evidence and a fix.
+
+It does two kinds of scanning and joins them up:
+
+1. **Dynamic (DAST), the running app.** It crawls the live site, maps every page, form and API
+   route, and probes them the way a scanner does: injection, cross-site scripting, broken
+   access control, security headers, TLS, known-CVE fingerprints, exposed files.
+2. **Static (SAST), the source.** When you point it at the repo too, it reads the code and the
+   dependencies for the same classes of bug at the source, plus leaked secrets, dangerous
+   configuration and framework-specific mistakes.
+
+The point of doing both is that each catches what the other misses, and together they let Qaphela
+say not just "this endpoint looks injectable" but "this endpoint is injectable *and here is the
+line of code that does it*".
+
+> **Name:** *Qaphela* is a working name (isiZulu, roughly "be watchful, take care"). Check the
+> meaning with a first-language speaker, and check trademark and domain, before it goes anywhere
+> public. It is used everywhere in these docs so a rename is one find-and-replace.
+
+**Who it is for:** you, first. The whole of Part A is built and proven against your own projects
+(Next.js and Postgres to start, then PHP and Laravel), running locally in Docker. Part B turns it
+into a service other people could use with accounts and scheduling.
+
+**What it is not:** it is not an attack tool for other people's systems, it is not a botnet, it is
+not a stress or denial-of-service tool, and it does not break into anything. It finds weaknesses
+and reports them. Every intrusive action is scoped to a target you registered and can be switched
+off. (See Rule 1 and Rule 7.)
+
+**Our edge is three things:**
+
+- **One tool, both sides.** DAST and SAST findings for the same app, correlated, in one list.
+- **Framework-aware.** It knows what a Next.js app and a Laravel app each get wrong, not just
+  generic web checks.
+- **Explained, not dumped.** Raw scanner output is noise. Qaphela de-duplicates across tools,
+  ranks by real severity, and writes each finding in plain words with a reproduction and a fix.
+
+---
+
+## 2. People who use it
+
+In Part A there is one user: you, on your own machine, no sign-in. The roles below arrive in Part
+B when it becomes a service. Build the data model with `user_id` and `project_id` on the right
+tables from the first migration (same discipline as a multi-tenant app), but do not build the
+login screen until Phase 11.
+
+| Role | Who they are | What they do here |
+|------|--------------|-------------------|
+| **Owner** | You, or whoever runs the instance | Everything: projects, targets, scans, settings, keys |
+| **Engineer** | A developer on a project | Register targets, run scans, triage and fix findings |
+| **Viewer** | A lead or a reviewer | Read-only: scans, findings, reports |
+
+---
+
+## 3. Current state
+
+*Update this block every time a phase ships.*
+
+- **Phase 0 (Foundations) shipped 2026-12-15.** The skeleton, the data model, the worker, the
+  sandboxed Docker runner, the egress proxy, the shell and the self-test.
+  See `docs/completed/PHASE_0_COMPLETE.md`. Next: Phase 1.
+- **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build`, then
+  `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
+
+When a phase ships, write a short entry here with the date and a link to its
+`docs/completed/PHASE_N_COMPLETE.md`, exactly as the roadmap's "How we work" section says.
+
+---
+
+## 4. Technical stack
+
+The scanner **orchestrator and dashboard** are one Next.js app. The **scanners themselves** run as
+Docker containers that the orchestrator starts and talks to. You are on Windows, so everything
+below assumes **Docker Desktop with the WSL2 backend**; the Linux tools run in containers and your
+Windows host stays clean.
+
+- **Framework:** Next.js (latest stable, App Router, no `src`), React Server Components and Server
+  Actions. TypeScript, strict, `noUncheckedIndexedAccess`.
+- **Styling:** Tailwind CSS v4, tokens in `app/globals.css` via `@theme`, both themes. Radix
+  primitives for dialogs, menus, popovers. (`DESIGN.md`.)
+- **Database:** Postgres with Drizzle ORM, local Postgres in Docker from Phase 0. One real
+  database from day one, no mock provider.
+- **Jobs:** `pg-boss` (a queue that lives in Postgres, no Redis). A scan is a job; each tool inside
+  a scan is a step with its own progress. The web app only enqueues. **The worker is its own Node
+  process** (`npm run worker`, code in `worker/`, sharing `lib/`), so a long scan is not killed by
+  a dashboard restart or a hot reload.
+- **Running the scanners:** the worker drives Docker through the Docker Engine API (the
+  `dockerode` library). Each tool has an image pinned **by digest** (a tag can be moved, a digest
+  cannot). Two patterns:
+  - **One-shot tools** (nuclei, semgrep, trivy, httpx, katana, gitleaks, testssl): run the image
+    against the target or a read-only mount of the repo, capture JSON on stdout or a mounted
+    output file, parse it.
+  - **Service tools** (OWASP ZAP, the egress proxy): run as a long-lived container for the length
+    of the scan and are driven over an API. Started per scan, stopped after.
+- **The sandbox:** scanners parse hostile content, so every scanner container runs non-root, with
+  a read-only root filesystem, all capabilities dropped, no new privileges, and memory, CPU and
+  process caps. Repos are mounted read-only. Every container and network carries a scan label, and
+  a cleanup that removes everything with that label always runs, even when the scan fails.
+- **The egress proxy:** each scan gets its own internal Docker network with no route out. The only
+  exit is our proxy container, which allows exactly the registered hosts and ports, logs every
+  request it allowed or refused, and maps `localhost` to the Docker host. This is where Rule 1 is
+  enforced; the scope function only decides what the allowlist is.
+- **The scanner set (Part A)** (the full table with reasons is appendix A of the roadmap):
+  - *Recon and mapping:* `httpx` (live-host and tech fingerprint), `katana` (crawler).
+  - *DAST:* `OWASP ZAP` (passive plus active, spider and AJAX spider, OpenAPI import), `nuclei`
+    (template-based CVE and misconfiguration checks), `testssl.sh` (TLS), `schemathesis` (API
+    testing from an OpenAPI spec), our own out-of-band listener and multi-identity replay.
+  - *SAST and supply chain:* `semgrep` or Opengrep (JS, TS and PHP rulepacks), `trivy` and
+    `osv-scanner` (dependencies and config), `syft` (the SBOM), `gitleaks` (secrets).
+  - *Network:* `naabu` and `nmap` service detection, on registered hosts only.
+  - *Verifiers only:* `dalfox`, `sqlmap` at its lowest risk settings, a headless browser.
+  - *Config checks (our own code):* security headers, cookie flags, CORS, exposed `.git` and
+    `.env`, directory listing, debug endpoints.
+- **The engine:** `lib/engine/` holds the normalisers, the fingerprint, the correlation and the
+  risk scoring as pure TypeScript: tool output in, observations and findings out. No database, no
+  network, no `Date.now()`. It takes parsed tool results and a clock and returns findings. This is
+  what makes results testable against fixtures.
+- **The data model:** a *finding* is the persistent issue (one per target and fingerprint), an
+  *observation* is one tool reporting it in one scan, and every status change is a history row.
+  The shapes are in the roadmap.
+- **AI:** off by default, pluggable (Claude or OpenAI, one at a time, model named), keys in the
+  Integrations screen, encrypted at rest. It only triages, explains and suggests fixes, and it is
+  never allowed to invent a finding (Rule 5).
+- **Charts:** a small chart for severity-over-time and the per-scan breakdown. A light library is
+  fine here (Recharts), or hand-written SVG; decide in `DESIGN.md`.
+- **Tests:** Vitest for the engine, the normalisers and the correlation, with a fixture library of
+  real tool output. Playwright for the dashboard flows. A deliberately vulnerable app
+  (OWASP Juice Shop and a small DVWA-style PHP app, both in Docker) is the known-answer target the
+  way Londa's planted players are: the scan must find the planted bugs.
+- **Time:** one injectable clock (`lib/clock.ts`). Timestamps stored in UTC, shown in the
+  browser's zone.
+- **No em-dash, anywhere.** Not in copy, comments, docs or commit messages. Use a hyphen, a comma
+  or a full stop. A unit test fails the build on a single one. (Carried over from your house
+  style; keep it, it keeps the writing clean.)
+
+If you would rather write the engine in Python, only `lib/engine/` and the tool runners change.
+The rest holds.
+
+### 4.1 Why Docker is not optional here
+
+Every scanner is pinned to an image tag, so a scan is reproducible: the same target and the same
+image set give the same findings. It also means the orchestrator never shells out to a tool that
+has to be installed on Windows (many of these do not run natively on Windows at all). And it is
+the same mechanism that lets Part B run the scanners on a server with nothing else installed.
+
+---
+
+## 5. Rules that do not bend
+
+1. **Scope is explicit.** Qaphela only ever touches a target that is in the registry. It never
+   follows a link, redirect or form to a host that was not registered, and it never scans a URL a
+   user merely typed into a box without it being saved as a target first. The crawler is bounded
+   to the registered host and paths. It is enforced at the network: scanner containers sit on an
+   internal network whose only exit is the egress proxy, and the proxy allows only the registered
+   hosts and ports. One function (`lib/scope/`) decides the allowlist, and a test tries to make a
+   scan reach off-scope and asserts from the proxy log that it could not. **Ownership proof is
+   not required for now**: registering a target is the authorisation. In Part B the platform
+   admin gets a switch, off by default, that requires a DNS TXT record or a `/.well-known/` token
+   before a public target can be scanned (roadmap Phase 11).
+
+2. **Safe by default.** Every target has a scan profile. The default profile is non-destructive:
+   it reads, probes and fingerprints, but runs no check that could change or delete data, and no
+   check that floods the target. Intrusive active checks (ZAP active scan, nuclei's intrusive
+   templates, any fuzzing) are opt-in per target, rate-limited, and labelled in the interface as
+   intrusive. Nothing destructive ever runs (see Rule 7).
+
+3. **Every finding explains itself.** A finding is never a bare severity. It carries: where (URL or
+   file and line), what (the behaviour or the code), the evidence (the request and response, or
+   the code snippet, or the package and version), which tool found it and at what confidence, and
+   how to fix it. No black box. If a finding cannot show its evidence, it is not shown.
+
+4. **A person decides, and nothing is changed.** Qaphela reports. It never edits the target, never
+   edits your code, never deletes data, never files a ticket or sends a message on its own. A
+   suggested fix is a suggestion a person reads and applies. Every scan is started by a named user
+   and recorded.
+
+5. **AI is narrow and grounded.** The AI layer may (a) group and de-duplicate findings, (b)
+   re-rank severity with context, (c) explain a finding in plain words, (d) draft a fix, and (e)
+   propose a test for a deterministic verifier to run. It is
+   **never given the power to create a finding that no tool produced**, and every AI sentence links
+   back to the raw tool evidence it rests on. Its output is marked "AI" until a person has read it.
+   It is never shown as fact on its own.
+
+6. **Honest findings.** Confidence is always shown. False positives are expected: every finding can
+   be marked false positive or accepted risk, with a note, and that decision sticks across future
+   scans. Severity is the tool's plus our rubric, never inflated to look impressive. Counts are
+   real counts.
+
+7. **Nothing destructive, ever.** No check that writes, changes or deletes target data as its
+   method. No denial-of-service, no stress or load testing, no password brute-force against a live
+   login except as an explicit, rate-limited, opt-in check on a target the user confirmed is
+   theirs, and never in the default profile. If a check's only way to prove a bug is to cause harm,
+   it is reported as "needs manual testing", not run.
+
+8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
+   target, the start and end time, and the config. Re-running records a new scan and diffs it
+   against the last, so you see what is new, what is gone and what remains.
+
+9. **Secrets stay safe.** Credentials for authenticated scans, and the AI and integration keys, are
+   encrypted at rest, never written to logs, never returned in an API response after saving, and
+   never placed in a finding's evidence. A test fails the build if a tracked file ever holds a key.
+
+10. **Audit what matters.** Who started or cancelled a scan, against which target, when; who changed
+    a target's scope or profile; who changed a finding's status; key changes and tests. Each writes
+    a row.
+
+When a clever feature conflicts with Rule 1, 2, 4 or 7, the rule wins every time.
+
+---
+
+## 6. How we work
+
+- **One phase at a time.** Name a phase from `ROADMAP.md`. Build it, respecting every rule above,
+  pulling screen detail from `DESIGN.md`.
+- **Proven, not claimed.** A phase is done when its "Done when" line is demonstrated on a
+  production build (`npm run build && npm run start`) with screenshots, and the tests are green.
+  For scanning phases, "proven" means the known-answer vulnerable app was scanned and the planted
+  bugs were found, with the numbers written in the phase document.
+- **When a phase ships:**
+  1. Write `docs/completed/PHASE_N_COMPLETE.md` (what shipped, how it was proven, the find rates
+     and any false-positive counts).
+  2. Tick the phase in `ROADMAP.md` with the date.
+  3. Update section 3 of this file.
+  4. Commit as `Phase N complete`.
+- **Migrations** are additive, re-runnable, and land with their journal entry in the same commit.
+- **Pin every image.** A scanner image is pinned by digest and recorded. Never `latest`, never a
+  bare tag.
+- **Never ship a decorative control.** A switch that scans nothing, a chart of invented findings:
+  none of these. If it is not wired, it says "Not built yet".
+- **Say what you could not prove.** If a tool could not run on this machine, or a check is stubbed,
+  write that down in the phase document instead of implying it passed.
+- **Ask before inventing a security fact.** CVE details, severity scores presented as CVSS, and
+  "this is an industry standard" claims come from the tool output or a cited source, not a guess.
+
+---
+
+## 7. What good looks like
+
+You point Qaphela at `localhost:3000` (your Next.js app) and its repo folder, pick the standard
+profile, and press Scan. A minute or two later you have one list: the three things that actually
+matter are at the top, each one saying where it is, showing you the request that proves it and the
+line of code behind it, and telling you how to fix it. The forty lines of noise every raw scanner
+produces are grouped, de-duplicated and pushed down. You fix two of the three, scan again, and the
+diff shows them gone and nothing new introduced.
+
+It should feel like a careful colleague who ran every tool for you, read all the output, threw away
+the junk, and handed you the short list that is worth your afternoon.
+
+*Qaphela (working name) · web application security scanner · Next.js · Postgres · Drizzle · Docker*

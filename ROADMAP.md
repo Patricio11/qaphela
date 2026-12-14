@@ -1,0 +1,569 @@
+# QAPHELA - ROADMAP (v0.2)
+
+> Read with `TO_START_EVERY_SESSION.md` (context, rules, stack) and `DESIGN.md` (dashboard look
+> and behaviour). *Qaphela* is a working name.
+>
+> **The shape of this plan:**
+>
+> - **Part A (Phases 0 to 10)** builds the whole scanner, running locally in Docker, proven
+>   against known-answer vulnerable apps and against your own Next.js project. One user, no
+>   sign-in, every capability working.
+> - **Part B (Phases 11 to 15)** turns it into a service: accounts, scheduling, CI integration,
+>   scan-over-time regression, hardening.
+> - **Part C** is a list of things to build only when they are actually needed.
+>
+> **What changed in v0.2** (after the design review of 2026-12-15):
+>
+> - Scope is enforced at the network, by an egress proxy, not only by a function.
+> - The single `Finding` shape is split into finding, observation and status history.
+> - Fingerprints exist from Phase 0. The worker is its own process. Images are pinned by digest.
+> - Authenticated scanning moved up to Phase 3 and gained multi-identity access control testing.
+> - A route inventory from source, a verification stage and signal-based risk scoring were added.
+> - The tool set changed: nikto and grype dropped; OSV-Scanner, Syft, Schemathesis, naabu, nmap,
+>   and an out-of-band listener added; dalfox and sqlmap used as verifiers only.
+> - The dashboard is built screen by screen with the phase that needs it, not in one late phase.
+> - Ownership proof for targets is an optional platform setting, off by default (Phase 11).
+
+---
+
+## Summary
+
+Qaphela takes a registered target (a URL, and optionally the matching source repo), runs a battery
+of established open-source security tools against it in Docker, verifies what they report, and
+returns one de-duplicated, explained, ranked list of findings with evidence and fixes. It scans
+both the running app (DAST) and the source (SAST) and correlates the two through a route inventory.
+It is built and proven on your own projects first.
+
+### The rules in one table
+
+| Rule | In short |
+|------|----------|
+| Scope is explicit | Only registered targets are scanned; scanner containers have no route to anything else |
+| Safe by default | The default profile is non-destructive; intrusive checks are opt-in and labelled |
+| Every finding explains itself | Where, what, evidence, tool, confidence, fix; no bare severities |
+| A person decides | Qaphela reports; it never changes the target or the code, never auto-acts |
+| AI is narrow and grounded | Triage, rank, explain, suggest, propose a test; never confirms a finding on its own |
+| Honest findings | Confidence and verification shown, false positives sticky, severity never inflated |
+| Nothing destructive | No data-changing payloads, no DoS, no brute-force in the default profile |
+| Reproducible | Image digests, profile, target and config recorded; re-runs diff against the last |
+| Secrets stay safe | Scan credentials and keys encrypted, never logged, never in findings |
+| Audit what matters | Scans, scope and profile changes, finding-status changes, key changes |
+
+### The data shapes everything turns into
+
+Every tool's output is normalised to an **observation**. Observations with the same fingerprint
+on the same target are one **finding**. Status changes are rows, not overwrites.
+
+```
+Finding {                      the persistent issue; one row per (target, fingerprint)
+  id, project_id, target_id
+  fingerprint        stable hash; the rule depends on the category (see below)
+  title
+  category           injection | xss | access_control | auth | ssrf | config | headers | tls |
+                     deps | secrets | info_leak | network | other
+  cwe                e.g. CWE-79, when the tool or the rule supplies it
+  severity           info | low | medium | high | critical   (the rubric result)
+  severity_reasons   [ text ]  why the rubric landed there; shown on the finding
+  cvss_vector        only when a tool or an advisory supplies it, never guessed
+  confidence         low | medium | high
+  verification       unverified | verified | refuted   (set by the verification stage)
+  location           { kind: url | file | package | host, value, method?, param?, line? }
+  description, remediation, references [ urls ]
+  status             new | triaged | confirmed | false_positive | accepted | fixed
+  ai                 { explanation?, suggested_severity?, suggested_fix?, model, generated_at } | null
+  first_seen_scan_id, last_seen_scan_id
+  created_at, updated_at
+}
+
+Observation {                  one tool saying one thing in one scan
+  id, project_id, finding_id, scan_id, step_id
+  tool               httpx | katana | zap | nuclei | testssl | semgrep | trivy | osv | syft |
+                     gitleaks | schemathesis | naabu | nmap | config | replay | verifier
+  rule_id            the tool's own id (a nuclei template id, a semgrep rule, a CVE)
+  tool_severity      what the tool said, before the rubric
+  evidence           request/response, or code snippet, or package@version (secrets redacted)
+  created_at
+}
+
+FindingLink        { finding_id, related_finding_id, kind: correlates | confirms | duplicates }
+FindingStatusHistory { finding_id, from_status, to_status, note, user_id, at }
+```
+
+**Fingerprint rules** (in `lib/engine/fingerprint.ts`, pure and tested):
+
+| Location kind | Hashed parts |
+|---------------|--------------|
+| url | category, rule family, method, the route template (`/users/{id}`, not `/users/123`), param |
+| file | category, rule family, the repo-relative path, a hash of the flagged code with whitespace removed (never the line number) |
+| package | category, ecosystem, package name, advisory id |
+| host | category, rule family, host, port, protocol |
+
+---
+
+# PART A - THE WHOLE SCANNER ON YOUR OWN PROJECTS (Phases 0 to 10)
+
+*Goal: a working scanner you can point at your own app and get a short, true, useful list from,
+running entirely in Docker on your machine.*
+
+---
+
+## Phase 0: Foundations (done 2026-12-15)
+*Goal: a correct skeleton with the data model, the job queue, the sandboxed Docker harness and the
+egress proxy already in it.*
+
+### 0.1 Project
+- [x] Next.js (App Router, no `src`), TypeScript strict with `noUncheckedIndexedAccess`.
+- [x] Tailwind v4, tokens from `DESIGN.md` in `app/globals.css`, both themes, no flash.
+- [x] The first `components/ui/` primitives (button, input, select, dialog, tooltip, toast,
+      table, tabs) and a lint rule that refuses a raw form element outside `components/ui/`.
+- [x] Folder layout:
+  ```
+  app/            routes: (app) dashboard, (later) (auth)
+  components/     ui/ (primitives) + feature folders
+  db/             drizzle schema, client, queries, migrations
+  worker/         the scan worker: its own Node process, shares lib/ with the app
+  lib/engine/     pure: normalisers (per tool), fingerprint, de-dup, correlation (no db, no net)
+  lib/runners/    one module per tool: build the docker run, parse output to raw results
+  lib/docker/     the dockerode client, image pins, sandboxed container lifecycle, log streaming
+  lib/scope/      the scope policy: inScope() and the egress allowlist it produces
+  lib/scan/       the orchestrator: a scan is a pg-boss job with tool steps
+  lib/ai/         the triage/explain/remediate adapter (off by default)
+  lib/audit/      logAction()
+  lib/clock.ts    the one injectable clock
+  docs/           completed/, research/
+  scanner-images/ our own images (the egress proxy) and a compose for the dev targets
+  ```
+- [x] Postgres in Docker, Drizzle client, first migration, `npm run db:reset`.
+- [x] `pg-boss` wired. The web app only enqueues; **a separate worker process** (`npm run worker`)
+      runs the jobs, so a scan survives a dashboard restart or hot reload.
+- [x] Vitest and Playwright wired, CI runs typecheck, lint, tests and build.
+- [x] `git init` with a `.gitignore` that keeps secrets, scan output and generated files out.
+- [x] `tests/unit/no-em-dash.test.ts` fails the build on a single em-dash.
+
+### 0.2 The spine (build now)
+- [x] The tables: `users`, `projects`, `targets`, `scans`, `scan_steps`, `scan_step_logs`,
+      `findings`, `observations`, `finding_links`, `finding_status_history`, `audit_log`.
+      `project_id` on every project-scoped table from the first migration.
+- [x] `lib/engine/fingerprint.ts` with the four rules above and tests, because `first_seen` and
+      de-dup depend on it from the first stored finding.
+- [x] `lib/scope/`: `inScope()` decides whether a URL may be touched, and `egressAllowlist()` turns
+      a target's scope into the host and port list the proxy enforces.
+- [x] **The egress proxy** (`scanner-images/egress-proxy`). Every scan gets its own internal Docker
+      network with no route out. The only way out is the proxy container, which allows exactly the
+      registered hosts and ports, logs every request (allowed and refused), and maps `localhost`
+      to the Docker host so a target at `localhost:3000` is reachable without renaming it.
+- [x] `lib/docker/`: connect to Docker, check pinned images by digest, run a container in the
+      sandbox (non-root, read-only root filesystem, all capabilities dropped, no new privileges,
+      memory, CPU and process caps, no network unless a scan network is given), stream its logs to
+      a scan step, capture its exit code and output. Every container and network carries a scan
+      label, and a cleanup that removes everything with that label always runs.
+- [x] `lib/clock.ts` and a lint rule that nothing else reads the time.
+- [x] `logAction()` and the audit table, called from the one job that exists.
+
+### 0.3 The shell
+- [x] Rail, top bar, theme switch (`DESIGN.md`). An empty Dashboard that reads from the database.
+- [x] A Docker health panel: is the Docker engine reachable, which scanner images are present and
+      at what digest. This is the first thing that must work on Windows, so build it first.
+- [x] **The self-test**, started from that panel: a real pg-boss job with three steps (run
+      `hello-world`; start the egress proxy; run `httpx` through it against the dashboard's own
+      health endpoint on `localhost` and against an off-scope host). It passes only when the
+      in-scope request succeeded and the off-scope one was refused by the proxy.
+
+**Done when:** the app boots in both themes, the Dashboard renders from the database, Docker is
+reachable from the app, the self-test runs in the worker and streams its logs to scan step rows,
+the off-scope request is refused, no container is left behind, and the checks are green.
+`docs/completed/PHASE_0_COMPLETE.md`.
+
+---
+
+## Phase 1: Projects, the target registry, and the scan runner skeleton
+*Goal: register a target, press Scan, watch one real tool run against it, store findings.*
+
+- [ ] **Projects:** create a project (name, the stack it is, optional repo path on the host that
+      Docker can mount read-only). `/projects`.
+- [ ] **The target registry.** A target belongs to a project: a base URL, the host and path scope,
+      a scan profile (default: safe), and optional notes. Add, edit, remove. This registry is the
+      scope control: nothing outside it is ever scanned. `/targets`.
+- [ ] **A scan** is a pg-boss job over a target. It records the target snapshot, the profile, the
+      image set with digests, start and end time, and a status (queued, running, done, failed,
+      cancelled). Cancelling stops the containers.
+- [ ] **Scan steps:** one per tool, each with queued/running/done/failed, a live log, and a
+      duration. Shown on the scan page as it runs. **Screens:** Targets, Scans, the scan page.
+- [ ] **The first real tool wired through the whole pipe:** `httpx`, through the egress proxy.
+      Capture the live-host and technology fingerprint, normalise to observations, fingerprint
+      them, upsert findings of category `info_leak` and `config`.
+- [ ] A scan of a target whose base URL redirects off-scope stores no request to the other host.
+
+**Done when:** you register your Next.js app at `localhost:3000` as a target, press Scan, watch the
+httpx step run and finish with a log, and see findings stored and listed. Re-running creates a
+second scan and the same findings, not duplicates. `docs/completed/PHASE_1_COMPLETE.md`.
+
+---
+
+## Phase 2: Recon and the DAST core
+*Goal: crawl the running app and run the dynamic scanners against it. First real vulnerabilities.*
+
+- [ ] **Crawl and map (`katana`):** discover every page, form, parameter and API route reachable
+      from the base URL. Store the site map on the scan. The map is what the active scanners are
+      pointed at, and what the dashboard shows as "what was tested".
+- [ ] **OWASP ZAP as a daemon:** start a ZAP container per scan, drive it over its REST API. Import
+      the crawl map (and an OpenAPI or Postman spec if the target has one). Run the **passive**
+      scan always. Run the **active** scan only when the profile is intrusive. Pull alerts, map
+      each to an observation with its request and response as evidence.
+- [ ] **`nuclei`:** the non-intrusive template set by default (CVEs, misconfigurations, exposures,
+      default-login detection that does not actually log in), the intrusive templates only on the
+      intrusive profile.
+- [ ] **`testssl.sh`:** the full TLS report. It speaks raw TCP, so the proxy gains a scoped TCP
+      relay for it.
+- [ ] **`schemathesis`:** when the target has an OpenAPI spec, property-based API testing from it
+      (read-only methods on the default profile).
+- [ ] **An out-of-band listener** on the scan network, so blind SSRF and XXE probes that call back
+      are caught locally and no target data goes to a third-party service.
+- [ ] **The off-scope test:** a crawl is seeded with links to an external host and to another port,
+      and the test asserts from the proxy log that every such request was refused.
+- [ ] **The known-answer target:** OWASP Juice Shop in Docker, registered as a target. The find
+      list goes in the phase document as the first real accuracy number.
+- [ ] **Screens:** the Findings explorer, the finding page with its evidence block, the site map.
+
+**Done when:** a scan of Juice Shop finds the expected vulnerability classes with evidence, a scan
+of your own Next.js app returns a real (hopefully short) list, the off-scope test is green, and no
+destructive check ran on the default profile. `docs/completed/PHASE_2_COMPLETE.md`.
+
+---
+
+## Phase 3: Authenticated scans and access control testing
+*Goal: scan the parts of the app behind a login, and test who can reach what.*
+
+- [ ] **A credential vault per target:** one or more scan identities (username and password, or a
+      bearer token, or a cookie), each with a label such as "user A", "user B", "admin". Encrypted
+      at rest, never logged, never in a finding (Rule 9).
+- [ ] **ZAP authentication:** a recorded login (form, JSON, or header) and a logged-in indicator,
+      so ZAP holds a session through the scan. A re-authentication rule for when the session
+      drops, and a logout-detection guard so the scanner does not thrash a login it lost.
+- [ ] **Multi-identity replay (`lib/runners/replay`, our own):** take the requests recorded for
+      identity A, replay each as identity B and as anonymous, and compare the responses. A
+      response that still returns A's data is an `access_control` observation with both responses
+      as evidence. Safe methods only (GET, HEAD) unless the profile is intrusive.
+- [ ] **Scope stays hard:** an authenticated scan goes through the same proxy and still runs the
+      safe profile unless intrusive is chosen.
+- [ ] Known-answer targets: Juice Shop behind its login, and **crAPI** for the access control
+      cases.
+
+**Done when:** an authenticated scan reaches routes an unauthenticated scan could not, the replay
+finds the planted broken-authorisation cases in crAPI, the credentials never appear in any log or
+finding, and scope still holds. `docs/completed/PHASE_3_COMPLETE.md`.
+
+---
+
+## Phase 4: The SAST, dependency, secret and config layer
+*Goal: read the source and the dependencies for the same bugs at their origin.*
+
+- [ ] **`semgrep` (or Opengrep, decided by a short comparison on the planted repo):** the JS, TS
+      and PHP rulepacks against the mounted repo. Each result is an observation with the file, the
+      line and the code snippet as evidence.
+- [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
+      package is an observation of category `deps` with the package, the version, the fixed
+      version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.
+- [ ] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
+      be checked against old scans without rescanning.
+- [ ] **Import-level reachability:** for each vulnerable package, record whether the source
+      actually imports it. An unimported package is marked and ranked lower, never hidden.
+- [ ] **Secrets:** `gitleaks` over the repo and its history. Category `secrets`, with the match
+      **redacted** in the evidence (never store the live secret, Rule 9).
+- [ ] **Our own config checks (`lib/runners/config`):** security headers, cookie flags (HttpOnly,
+      Secure, SameSite), CORS policy, exposed `.git`, exposed `.env`, directory listing, verbose
+      error pages, source maps in production. These run against the live target.
+- [ ] **The route inventory (`lib/engine/routes`):** read the routes from source (the Next.js
+      `app/` and `pages/` trees, Laravel's route list) into one table of route template, methods
+      and source file. It seeds the DAST with routes the crawler missed, and it is the join key
+      for correlation in Phase 5.
+- [ ] **A deliberately vulnerable repo** (a small checked-in app with known planted SAST bugs and a
+      planted leaked key in history) is the known-answer target: the scan must find each.
+
+**Done when:** scanning the planted repo finds every planted SAST bug, every vulnerable dependency
+and the leaked key (redacted), the route inventory lists every route of your own app, and the scan
+page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPLETE.md`.
+
+---
+
+## Phase 5: Correlation, verification and risk scoring
+*Goal: turn many tools' overlapping noise into one clean, proven, ranked list.*
+
+- [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
+      `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
+- [ ] **Correlation through the route inventory:** a SAST observation in a file that serves a
+      route, and a DAST observation on that route in a matching category, are linked as one
+      finding with both evidences and a higher confidence.
+- [ ] **The verification stage:** before a candidate is called confirmed, an independent method
+      re-tests it. Reflected and stored XSS: a headless browser loads the page and checks that a
+      harmless marker ran (`dalfox` may supply the payload). SQL injection on the intrusive
+      profile: `sqlmap` at its lowest risk settings, detection only, no data read. Exposed files:
+      a second fetch and a content check. The result sets `verification` to verified or refuted,
+      and the verifier's own evidence is stored as an observation.
+- [ ] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
+      when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
+      feeds), whether the route is reachable without authentication, the verification state, and
+      correlation. Every signal that moved the severity is written to `severity_reasons`.
+- [ ] **The diff:** every scan is compared to the previous one for the target: new, still open,
+      resolved. **Screens:** the Dashboard home with the summary strip and trend, the diff view.
+
+**Done when:** a scan that previously produced forty raw results produces a de-duplicated list, a
+known SAST-plus-DAST pair is one finding with both evidences, a planted false positive is refuted
+by the verifier, a planted true positive is verified, and every severity shows its reasons.
+`docs/completed/PHASE_5_COMPLETE.md`.
+
+---
+
+## Phase 6: Framework-aware checks (Next.js and Laravel first)
+*Goal: the checks that make it worth more than a generic scanner.*
+
+- [ ] **Next.js pack:** server actions reachable without auth, API route handlers missing
+      authorisation, `NEXT_PUBLIC_` secrets, `dangerouslySetInnerHTML` sinks, unvalidated `fetch`
+      targets (SSRF), middleware that does not cover a route, exposed source maps, debug and
+      telemetry endpoints. Built as semgrep rules plus targeted live checks.
+- [ ] **Laravel and PHP pack:** `APP_DEBUG=true` in production, exposed `.env`, mass-assignment on
+      models, `DB::raw` and raw query concatenation, Blade `{!! !!}` unescaped output, missing CSRF
+      middleware, default or published `APP_KEY`, storage and vendor directories served, Telescope
+      or Horizon exposed. Semgrep PHP rules plus live checks.
+- [ ] **A stack detector** picks the right packs from what httpx and the repo say, and the scan
+      records which packs ran.
+- [ ] Each pack has planted cases in the known-answer repos and a test per rule.
+
+**Done when:** a Next.js target and a Laravel target each get their framework-specific findings
+with evidence, the stack detector picks the right packs, and every rule fires on its planted case
+and stays silent on clean code. `docs/completed/PHASE_6_COMPLETE.md`.
+
+---
+
+## Phase 7: The AI layer (off by default, grounded)
+*Goal: the triage and explanation that make the list fast to act on, without ever inventing a bug.*
+
+- [ ] **The adapter (`lib/ai/`):** pluggable Claude or OpenAI, one at a time, model named, key from
+      the Integrations screen, encrypted at rest. Off unless a key is set and switched on.
+- [ ] **What it is given:** the normalised findings and their evidence, and for SAST findings the
+      surrounding source. **Never** a live secret. Target responses and code comments are
+      untrusted text: the model gets no tools, and its output is parsed against a fixed schema.
+- [ ] **What it does:**
+  - Group near-duplicates the fingerprint missed and propose the grouping for the user to accept.
+  - Re-rank severity with context and say why, as a suggestion beside the rubric score.
+  - Judge whether a SAST finding is reachable or already sanitised, as a suggestion with the lines
+    it relied on.
+  - Write the plain-words explanation and the reproduction steps from the evidence.
+  - Draft a fix (a diff or a code snippet) the user reads and applies.
+  - **Propose a test.** It may suggest a check for the verification stage to run. Only a
+    deterministic verifier's result can create or confirm a finding (Rule 5).
+- [ ] Every AI sentence carries a link to the finding evidence it used. Output is marked "AI" until
+      the user has read it. A test asserts the AI can never emit a finding id that no tool created.
+
+**Done when:** with AI on, a raw list comes back grouped, ranked and explained, each explanation
+traceable to its evidence, and with AI off the product is whole and the list is still complete.
+`docs/completed/PHASE_7_COMPLETE.md`.
+
+---
+
+## Phase 8: Network services and infrastructure
+*Goal: the same care for what listens beside the web app.*
+
+- [ ] **`naabu`** for open ports on the registered hosts only, then **`nmap`** service and version
+      detection on what is open. Both go through the proxy's scoped TCP relay. Rate-limited.
+- [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
+- [ ] Observations of category `network`: an unexpected open port, a service with a known CVE, a
+      database or cache reachable without authentication, an outdated protocol.
+- [ ] **Container images:** `trivy image` for a project's own images when it names them.
+- [ ] A known-answer compose with planted services (an open Redis, an old SSH banner).
+
+**Done when:** a scan of the planted compose finds each planted service issue, and a port scan
+never touches a host or port range outside the registered scope.
+`docs/completed/PHASE_8_COMPLETE.md`.
+
+---
+
+## Phase 9: Reports and export
+*Goal: something to hand to a colleague or keep as a record.*
+
+- [ ] **A scan report** as an HTML document with a print stylesheet, then a stored PDF: the target,
+      the profile, the tool set and digests, the findings by severity with evidence, a summary.
+- [ ] **A target-over-time report:** what was found, fixed and newly introduced across scans.
+- [ ] **Machine export:** the findings as JSON and as SARIF, CSV for a spreadsheet, the SBOM as
+      CycloneDX. Findings carry their CWE and OWASP Top 10 mapping where the tool supplied it.
+- [ ] Every export is audited.
+
+**Done when:** a scan produces a clean printable report and a valid SARIF file, and the
+over-time report shows the fix history for a target. `docs/completed/PHASE_9_COMPLETE.md`.
+
+---
+
+## Phase 10: States, small screens, the accuracy gate, the demo gate
+*Goal: a stranger can walk the whole product with nothing broken. This is the Part A gate.*
+
+- [ ] Loading, empty, running, failed, blocked (out of scope, Docker down) and read-only states on
+      every screen (`DESIGN.md`).
+- [ ] 360px and 820px passes, measured by a test that walks every route and fails on sideways
+      scroll. Dark theme pass. Print pass on a report. Keyboard pass and an accessibility sweep.
+- [ ] **Accuracy as a tracked number:** one command scans every known-answer target and writes
+      precision and recall per category against the expected list. A drop fails the run.
+- [ ] A written demo script in `docs/DEMO.md`: register a target, scan, triage, fix, re-scan, see
+      the diff, export.
+- [ ] `docs/completed/PART_A_COMPLETE.md` including the accuracy and false-positive numbers.
+
+**Done when:** someone who has never seen it follows the demo script unaided and reaches an exported
+report, in either theme, on a laptop and a phone, with no dead end. **Part A gate.**
+
+---
+
+# PART B - A REAL SERVICE (Phases 11 to 15)
+
+*Goal: the same scanner, behind accounts, scheduled, wired into CI, able to tell you what changed.*
+
+---
+
+## Phase 11: Accounts, projects as tenants, roles
+- [ ] Better Auth: email and password, verification, reset. TOTP 2FA for owners.
+- [ ] Projects become the tenant boundary. `project_id` is already everywhere; add the membership
+      model, the three roles (owner, engineer, viewer), and route and action guards per role.
+- [ ] Row-Level Security on every project-scoped table, forced, with the request path running as a
+      role that cannot bypass it. A test proves no context means no rows and project A cannot read
+      project B.
+- [ ] **Platform settings, for the platform admin only.** The first one is **"Require ownership
+      proof for targets"**, off by default. When it is on, a target that is not on a local or
+      private address must prove ownership (a DNS TXT record or a token file under
+      `/.well-known/`) before it can be scanned. When it is off, registering the target is the
+      authorisation, as in Part A. Changing the switch is audited.
+- [ ] The single-user Part A mode stays available behind a flag for local use.
+
+**Done when:** each role signs in to the right view, a viewer is refused a scan by the server not
+just the screen, a second project's user sees none of the first's scans or findings, and with the
+ownership switch on an unproven public target is refused a scan.
+
+---
+
+## Phase 12: Scheduling and CI integration
+- [ ] **Scheduled scans:** a target can run on a schedule (the weekly or nightly safe profile).
+- [ ] **A CI entry point:** a GitHub Action (and a plain webhook) that triggers a scan of a target
+      on a push or a pull request, waits for it, and **fails the build when a new finding at or
+      above a chosen severity appears**. The SARIF export feeds the platform's code-scanning view.
+- [ ] **Notifications:** a summary to email (and later a chat webhook) when a scheduled or CI scan
+      finds something new at or above a threshold. Never a secret in the notification body.
+
+**Done when:** a push to a test repo triggers a scan that fails the build on a planted new high-
+severity finding and passes when it is fixed, and a scheduled scan runs overnight and is waiting
+in the morning.
+
+---
+
+## Phase 13: The triage workflow
+- [ ] **Regressions:** a fixed finding that came back is called out in the diff.
+- [ ] **Triage that sticks:** a false positive or accepted risk stays suppressed across future
+      scans by fingerprint, with the note and who decided, until someone reopens it.
+- [ ] **Ownership and due dates** on a finding, and an over-SLA view, so a team can work the list.
+
+**Done when:** re-scanning after a fix shows the finding resolved, a suppressed false positive
+stays quiet on the next scan, and a regression is flagged.
+
+---
+
+## Phase 14: Hosting, scale and hardening
+- [ ] The scanners run on a server (one box with Docker, or a small pool of runner containers),
+      with a queue and concurrency limits so one big scan does not starve the rest. The worker
+      reaches Docker through a restricted socket proxy, not the raw socket.
+- [ ] **Hosted-mode egress rules:** the proxy refuses private ranges, link-local and cloud metadata
+      addresses unless the instance is in local mode, and pins the resolved address for the length
+      of the scan so a DNS change cannot move the target.
+- [ ] Time caps per scan, and a reaper that removes any labelled container whose scan has ended.
+- [ ] Security headers, rate limits, upload and input limits on the dashboard itself. Secrets out
+      of the repo, keys encrypted, a test that fails on a tracked key.
+- [ ] A load test: several concurrent scans, recorded times, the indexes the query plans ask for.
+- [ ] An outside review of the dashboard's own security before anyone else's data is on it.
+
+**Done when:** several scans run concurrently within recorded limits, a killed scan leaves no
+container running, and the review's findings are closed or written down as accepted risks.
+
+---
+
+## Phase 15: Onboarding and launch readiness
+- [ ] A first-run flow: connect Docker (or a hosted runner), create a project, register a target,
+      run the first scan.
+- [ ] Monitoring, uptime, error reporting with secrets scrubbed. A runbook: deploy, roll back,
+      rotate keys, add a scanner image.
+- [ ] Docs: what each scanner does, what each profile runs, how to read a finding, how to wire CI.
+- [ ] The name decided, trademark and domain checked.
+
+**Done when:** a new user goes from nothing to a first real scan result without help.
+
+---
+
+# PART C - ONLY WHEN NEEDED
+
+- [ ] **More stack packs:** Django, Rails, Express, Spring, WordPress, each behind the Phase 6
+      interface.
+- [ ] **More scanners** as they prove their worth, each behind the runner interface and the
+      normaliser. Candidates: Joern for cross-file data flow, a GraphQL checker.
+- [ ] **An agent runner** installed on a target's own network, for apps not reachable from the
+      dashboard host, reporting back over an authenticated channel.
+- [ ] **Finding chains:** a graph of findings that combine into one path (an information leak that
+      feeds an SSRF), shown as one story.
+- [ ] **Learned prioritisation** beside the rubric, only once there is enough triaged real data,
+      only as a second opinion a person can see, never replacing the evidence.
+- [ ] **Team integrations:** file a ticket from a finding (Jira, Linear), post to a channel, with
+      the person still deciding.
+- [ ] **A shared finding knowledge base** across a team's projects, so a fix written once is
+      offered everywhere the same bug appears.
+
+---
+
+# APPENDIX
+
+## A. The scanner set (Part A), what each one is for
+
+| Tool | Kind | Finds | Phase |
+|------|------|-------|-------|
+| httpx | recon | live hosts, technology fingerprint, basic exposures | 1 |
+| katana | recon | the crawl: pages, forms, parameters, API routes | 2 |
+| OWASP ZAP | DAST | injection, XSS, access control, headers, with request/response evidence | 2 |
+| nuclei | DAST | known CVEs, misconfigurations, exposures, via a large template set | 2, 8 |
+| testssl.sh | DAST | the full TLS and certificate report | 2 |
+| schemathesis | DAST | API faults found by generating requests from the OpenAPI spec | 2 |
+| out-of-band listener (our own) | DAST | callbacks from blind SSRF and XXE probes, kept local | 2 |
+| replay (our own) | DAST | broken authorisation, by replaying one identity's requests as another | 3 |
+| semgrep or Opengrep | SAST | source-level bugs in JS, TS and PHP, with the file and line | 4 |
+| trivy, osv-scanner | supply chain | vulnerable dependencies and fixed versions; trivy also config files | 4 |
+| syft | supply chain | the SBOM (CycloneDX) stored with each scan | 4 |
+| gitleaks | secrets | leaked keys and credentials in the repo and its history (redacted) | 4 |
+| config (our own) | DAST | headers, cookie flags, CORS, exposed .git/.env, listings, debug pages | 4 |
+| dalfox, sqlmap, headless browser | verifier | confirm or refute a candidate; never used for discovery | 5 |
+| naabu, nmap | network | open ports and service versions on registered hosts | 8 |
+
+Each is a Docker image pinned **by digest**, run in the sandbox through `lib/runners/`, reaching
+the target only through the egress proxy, normalised by `lib/engine/`.
+
+**Left out on purpose:** nikto (noisy, overlaps nuclei and ZAP), grype and `npm audit` (the same
+advisories trivy and osv-scanner already report), CodeQL (its licence does not cover private code
+without a paid plan).
+
+## B. Scan profiles
+
+| Profile | Runs | Intrusive | Default |
+|---------|------|-----------|---------|
+| Recon | httpx, katana, config, testssl | no | |
+| Standard | Recon plus ZAP passive, nuclei (safe templates), schemathesis (read-only), all SAST and supply chain | no | yes |
+| Deep | Standard plus ZAP active scan, nuclei intrusive templates, the sqlmap verifier | yes (opt-in, rate-limited) | |
+| Authenticated | any of the above, with scan identities (Phase 3); adds the replay | as chosen | |
+
+Nothing destructive runs in any profile (Rule 7). "Intrusive" means active probing that sends
+crafted but non-destructive requests, and it is always opt-in and labelled.
+
+## C. Known-answer targets (the planted bugs)
+
+| Target | For | Proves |
+|--------|-----|--------|
+| OWASP Juice Shop (Docker) | DAST, authenticated | the dynamic scanners find the planted web vulnerabilities |
+| crAPI (Docker) | access control | the replay finds broken object and function level authorisation |
+| A small DVWA-style PHP app (Docker) | DAST, Laravel/PHP pack | PHP-side dynamic and framework checks |
+| A checked-in vulnerable repo (JS/TS and PHP) | SAST, deps, secrets | source bugs, vulnerable packages, a leaked key in history |
+| A planted-services compose | network | open and outdated services are found |
+| Your own Next.js app | the real thing | a true, short, useful list |
+
+Every scanning phase is proven against the relevant known-answer target, and the find rate and the
+false-positive count go in that phase's document.
+
+*Last updated: 2026-12-15 · v0.2 · Qaphela (working name)*

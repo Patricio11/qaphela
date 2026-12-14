@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# scan output and generated files
+scan-output/
+playwright-report/
+test-results/
+coverage/
+*.log

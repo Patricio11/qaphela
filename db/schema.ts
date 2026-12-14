@@ -1,0 +1,232 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type {
+  AiNote,
+  Category,
+  Confidence,
+  Evidence,
+  FindingLocation,
+  FindingStatus,
+  LinkKind,
+  Profile,
+  ScanKind,
+  ScanStatus,
+  Severity,
+  StepStatus,
+  Verification,
+} from "@/lib/engine/types";
+import type { Scope } from "@/lib/scope";
+
+/**
+ * Conventions:
+ *   - Timestamps have no database default. The application writes them from the injected clock.
+ *   - `project_id` is on every project-scoped table, ready for Row-Level Security in Phase 11.
+ *   - Word lists (status, severity, tool) are text columns typed in TypeScript from
+ *     lib/engine/types.ts, so adding a tool or a category is not a schema change.
+ */
+const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  createdAt: at("created_at").notNull(),
+});
+
+export const projects = pgTable("projects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  stack: text("stack"),
+  /** A host path Docker may mount read-only for source scanning. */
+  repoPath: text("repo_path"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: at("created_at").notNull(),
+  updatedAt: at("updated_at").notNull(),
+});
+
+export const targets = pgTable(
+  "targets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    baseUrl: text("base_url").notNull(),
+    scope: jsonb("scope").$type<Scope>().notNull(),
+    profile: text("profile").$type<Profile>().notNull().default("standard"),
+    notes: text("notes"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [index("targets_project_idx").on(t.projectId)],
+);
+
+export type ImageRecord = { key: string; ref: string; id: string | null };
+
+export const scans = pgTable(
+  "scans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").$type<ScanKind>().notNull().default("scan"),
+    /** Null only for a self-test, which belongs to the instance and not to a project. */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").references(() => targets.id, { onDelete: "cascade" }),
+    status: text("status").$type<ScanStatus>().notNull().default("queued"),
+    profile: text("profile").$type<Profile>(),
+    /** The target exactly as it was when the scan was queued (Rule 8). */
+    targetSnapshot: jsonb("target_snapshot").$type<{ baseUrl: string; scope: Scope }>(),
+    /** Every image the scan used, by pinned reference and resolved image id (Rule 8). */
+    imageSet: jsonb("image_set").$type<ImageRecord[]>().notNull().default([]),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    error: text("error"),
+    startedBy: uuid("started_by").references(() => users.id),
+    queuedAt: at("queued_at").notNull(),
+    startedAt: at("started_at"),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [
+    index("scans_project_idx").on(t.projectId, t.queuedAt),
+    index("scans_target_idx").on(t.targetId, t.queuedAt),
+    check("scans_scope_ck", sql`${t.kind} = 'selftest' OR (${t.projectId} IS NOT NULL AND ${t.targetId} IS NOT NULL)`),
+  ],
+);
+
+export const scanSteps = pgTable(
+  "scan_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    tool: text("tool").notNull(),
+    title: text("title").notNull(),
+    status: text("status").$type<StepStatus>().notNull().default("queued"),
+    imageRef: text("image_ref"),
+    exitCode: integer("exit_code"),
+    /** One plain sentence on how the step ended, shown beside the status. */
+    summary: text("summary"),
+    startedAt: at("started_at"),
+    finishedAt: at("finished_at"),
+  },
+  (t) => [uniqueIndex("scan_steps_scan_position_idx").on(t.scanId, t.position)],
+);
+
+export const scanStepLogs = pgTable(
+  "scan_step_logs",
+  {
+    /** Also the read cursor for live log polling: strictly increasing across a scan. */
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").notNull().references(() => scanSteps.id, { onDelete: "cascade" }),
+    stream: text("stream").$type<"stdout" | "stderr" | "system">().notNull(),
+    line: text("line").notNull(),
+    at: at("at").notNull(),
+  },
+  (t) => [index("scan_step_logs_scan_idx").on(t.scanId, t.id)],
+);
+
+export const findings = pgTable(
+  "findings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    fingerprint: text("fingerprint").notNull(),
+    title: text("title").notNull(),
+    category: text("category").$type<Category>().notNull(),
+    cwe: text("cwe"),
+    severity: text("severity").$type<Severity>().notNull(),
+    severityReasons: jsonb("severity_reasons").$type<string[]>().notNull().default([]),
+    cvssVector: text("cvss_vector"),
+    confidence: text("confidence").$type<Confidence>().notNull(),
+    verification: text("verification").$type<Verification>().notNull().default("unverified"),
+    location: jsonb("location").$type<FindingLocation>().notNull(),
+    description: text("description").notNull(),
+    remediation: text("remediation").notNull(),
+    references: jsonb("references").$type<string[]>().notNull().default([]),
+    status: text("status").$type<FindingStatus>().notNull().default("new"),
+    ai: jsonb("ai").$type<AiNote>(),
+    firstSeenScanId: uuid("first_seen_scan_id").notNull().references(() => scans.id),
+    lastSeenScanId: uuid("last_seen_scan_id").notNull().references(() => scans.id),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("findings_target_fingerprint_idx").on(t.targetId, t.fingerprint),
+    index("findings_project_status_idx").on(t.projectId, t.status, t.severity),
+  ],
+);
+
+export const observations = pgTable(
+  "observations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").references(() => scanSteps.id, { onDelete: "set null" }),
+    tool: text("tool").notNull(),
+    ruleId: text("rule_id").notNull(),
+    toolSeverity: text("tool_severity"),
+    evidence: jsonb("evidence").$type<Evidence>().notNull(),
+    createdAt: at("created_at").notNull(),
+  },
+  (t) => [index("observations_finding_idx").on(t.findingId), index("observations_scan_idx").on(t.scanId)],
+);
+
+export const findingLinks = pgTable(
+  "finding_links",
+  {
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+    relatedFindingId: uuid("related_finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<LinkKind>().notNull(),
+    createdAt: at("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.findingId, t.relatedFindingId, t.kind] })],
+);
+
+export const findingStatusHistory = pgTable(
+  "finding_status_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+    fromStatus: text("from_status").$type<FindingStatus>(),
+    toStatus: text("to_status").$type<FindingStatus>().notNull(),
+    note: text("note"),
+    userId: uuid("user_id").references(() => users.id),
+    at: at("at").notNull(),
+  },
+  (t) => [index("finding_status_history_finding_idx").on(t.findingId, t.at)],
+);
+
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Null for instance-level actions (a self-test, an image pull). */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id),
+    action: text("action").notNull(),
+    subjectType: text("subject_type").notNull(),
+    subjectId: text("subject_id"),
+    /** Never a secret (Rule 9). */
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    at: at("at").notNull(),
+  },
+  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_project_idx").on(t.projectId, t.at)],
+);

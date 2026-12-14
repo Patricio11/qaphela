@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-14T23:12:59.284255648Z","port":"80","url":"http://example.com/","input":"http://example.com/","scheme":"http","content_type":"text/plain","method":"GET","path":"/","time":"19.980789ms","words":10,"lines":1,"status_code":403,"content_length":58,"failed":false}
+{"timestamp":"2026-12-14T23:12:59.326081093Z","port":"4310","url":"http://localhost:4310/api/health","input":"http://localhost:4310/api/health","scheme":"http","webserver":"nginx","title":"Health","tech":["Next.js","React"],"content_type":"application/json","method":"GET","path":"/api/health","time":"28.447729ms","a":["127.0.0.1"],"aaaa":["::1"],"words":1,"lines":1,"status_code":200,"content_length":11,"failed":false}
+not json at all
+{"broken":

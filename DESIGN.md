@@ -1,0 +1,344 @@
+# Qaphela - Design and Experience
+
+The design system and the screen-by-screen experience in one document, so the look and the
+behaviour never drift apart. Read with `TO_START_EVERY_SESSION.md` (context, rules, stack) and
+`ROADMAP.md` (the phased build).
+
+---
+
+## 1. The idea
+
+**A calm instrument panel, not an alarm.**
+
+A security tool is read by someone who is already a little anxious. If the interface shouts, with
+red everywhere and big scary numbers, it teaches the eye to stop seeing. Qaphela does the opposite:
+it is quiet and exact, and it spends its small amount of colour only where severity genuinely is.
+The screen should feel like a well-made diagnostic readout: dense where it needs to be, but never
+loud, and always leading with *what was found and where*, not with a score.
+
+Three principles hold every decision:
+
+1. **Evidence before severity.** The most important thing on any finding is what it is and where,
+   with the proof. The severity is a mark that supports it, never a badge that replaces it.
+2. **Signal, then noise.** A scan produces a lot. The job of the interface is to put the few things
+   that matter at the top and fold the rest away, not to show forty equal rows.
+3. **Honest about confidence.** A low-confidence or possible finding never wears the same weight as
+   a confirmed one. The eye can tell them apart without reading a word.
+
+### Tells to avoid
+
+- A dashboard that is a wall of identical red tiles.
+- A single giant "security score out of 100" as the hero. A number like that hides everything.
+- Skull or bug or shield-with-a-tick clip art, hacker-in-a-hoodie imagery, matrix-green terminals.
+- A gauge or speedometer. Severity is categorical, not a dial.
+- Emoji or a sparkle on anything.
+- A chart that exists to fill space.
+
+If a screen could belong to any generic admin template with the logo swapped, it is not finished.
+
+---
+
+## 2. Colour - slate, ink, and five severities
+
+Most of the interface is a cool neutral (slate and paper) with near-black or near-white ink. The
+working colour for actions and links is a single blue. The five severity colours are the only
+other colours and are used nowhere else. They run cool to warm so the eye reads the ramp without a
+legend, and none of them is a pure fire-engine red.
+
+### Light (default)
+
+| Token | Hex | Role |
+|-------|-----|------|
+| `--bg` | `#F6F7F8` | app background |
+| `--panel` | `#FFFFFF` | panels, tables, cards |
+| `--panel-2` | `#EEF0F2` | insets, table headers, code blocks |
+| `--rule` | `#E1E4E8` | hairlines |
+| `--rule-strong` | `#CBD0D6` | dividers, input borders |
+| `--ink` | `#17191C` | primary text |
+| `--ink-2` | `#4A4F56` | secondary text |
+| `--ink-3` | `#5F656C` | captions, quiet icons (AA on every surface, including `--panel-2`) |
+| `--blue` | `#1F5FD0` | primary action, links, active nav, focus ring |
+| `--blue-press` | `#1A4FAE` | hover and pressed |
+| `--blue-soft` | `#E4ECFA` | selected row, active nav background |
+
+Two values were darkened in Phase 0 because the contrast test measured them under AA: `--ink-3` was
+`#6B7178` (4.32:1 on `--panel-2`) and `--sev-medium` was `#9A6412` (4.08:1 on its soft tint).
+
+### Severity (used only on findings)
+
+| Token | Light hex | Soft tint | Meaning |
+|-------|-----------|-----------|---------|
+| `--sev-critical` | `#8E1F3D` | `#F6DEE4` | exploitable now, act today |
+| `--sev-high` | `#B23A24` | `#F6DFD8` | serious, fix this week |
+| `--sev-medium` | `#855610` | `#F4E7CE` | real, scheduled |
+| `--sev-low` | `#4F6B22` | `#E6EECF` | minor or hardening |
+| `--sev-info` | `#3C5A66` | `#DCE7EC` | observation, not a flaw |
+
+### Dark
+
+| Token | Hex |
+|-------|-----|
+| `--bg` | `#0E1013` |
+| `--panel` | `#171A1E` |
+| `--panel-2` | `#20242A` |
+| `--rule` / `--rule-strong` | `#2A2F36` / `#3C434C` |
+| `--ink` / `--ink-2` / `--ink-3` | `#ECEEF1` / `#B2B8BF` / `#8A9098` |
+| `--blue` / `--blue-soft` | `#6FA0F5` / `rgba(111,160,245,.16)` |
+| `--action` / `--on-action` | `#2F6AD9` / `#F6F7F8` |
+| `--sev-critical` / soft | `#E88097` / `rgba(232,128,151,.16)` |
+| `--sev-high` / soft | `#E8906F` / `rgba(232,144,111,.16)` |
+| `--sev-medium` / soft | `#E0B45C` / `rgba(224,180,92,.16)` |
+| `--sev-low` / soft | `#A9C06A` / `rgba(169,192,106,.16)` |
+| `--sev-info` / soft | `#7FA8B8` / `rgba(127,168,184,.16)` |
+| `--scrim` | `rgba(0,0,0,.64)` |
+
+Two themes, light by default, set before first paint so there is no flash. A filled button has its
+own `--action` and `--on-action` tokens (in light they equal `--blue`), because the pale link blue
+as a fill reads washed out in dark. The scrim is its own dark colour in both themes, never built
+from `--ink`. Things that float take a `--rule-strong` border and, in dark, a heavier shadow.
+
+`tests/unit/theme.test.ts` reads both palettes and fails the build if a text pairing drops under
+WCAG AA or two layers become too close to tell apart. **Severity is never carried by colour alone:**
+every severity also has a word and a mark (section 6), so it survives colour blindness and print.
+
+---
+
+## 3. Type - two faces, each with a job
+
+| Face | Used for | Why |
+|------|----------|-----|
+| **Inter** (or IBM Plex Sans) | All interface text | a plain, neutral grotesque that does not read as a default |
+| **JetBrains Mono** (or IBM Plex Mono) | URLs, file paths, code, request/response, package names, CVE and rule ids, counts | these are read character by character and copied exactly |
+
+Self-hosted. No other faces.
+
+| Role | Face | Size | Weight | Notes |
+|------|------|------|--------|-------|
+| Page title | Sans | 20px | 600 | tracking -0.01em |
+| Section title | Sans | 15px | 600 | |
+| Finding title | Sans | 15px | 600 | the most-read line on a finding |
+| Body | Sans | 14px | 400 | line-height 1.5 |
+| Label, table header | Sans | 12px | 500 | uppercase, tracking 0.04em, `--ink-3` |
+| URL / path / code | Mono | 13px | 400 | |
+| Evidence block | Mono | 12.5px | 400 | request/response and code, line-height 1.5 |
+| Counts and ids | Mono | 13px | 500 | tabular |
+
+Code, requests and responses are always mono in a `--panel-2` block with a copy button. One
+formatter (`lib/format.ts`) for durations, counts and timestamps, deterministic on server and
+client.
+
+---
+
+## 4. Space, edges, motion, icons
+
+- **Grid:** 4px base. Row height 44px in lists, 52px for a finding row (it holds two lines). Panel
+  padding 20px. Page gutter 24px, 16px on a phone.
+- **Edges:** radius 6px on panels and inputs, 4px on the severity mark and tags. Structure comes
+  from hairline rules, not shadows. Panels sit flat with a 1px `--rule` border.
+- **Shadow:** exactly one, for things that float (menus, dialogs):
+  `0 10px 28px -14px rgba(10,12,16,.35)`. Nothing else casts one.
+- **The severity rail:** every finding row and card has a 3px severity-coloured bar down its left
+  edge. It is the one place colour lives in a list, and it lets the eye find the critical rows
+  without reading. This is the product's visual signature.
+- **Live state:** a running scan step shows a quiet 1px progress line and a steadily updating log,
+  never a spinner that says nothing. A pulse is allowed on the single word "Running", short and
+  slow, off under `prefers-reduced-motion`.
+- **Motion** is short and mechanical: hover 120ms, rail collapse 220ms, rows entering a list 6px
+  rise and fade 160ms on first paint only. `prefers-reduced-motion` turns it all off.
+- **Icons:** Lucide at 1.5 stroke, 16px in rows, 18px in the rail. Sparingly. No icon in a tinted
+  circle.
+
+---
+
+## 5. The shell
+
+### 5.1 Rail (216px, collapses to 60px)
+
+- **Head:** the mark and "Qaphela", the current project name beneath in `--ink-3` with a switcher.
+- **Work:** Dashboard · Targets · Scans · Findings
+- **Setup:** Reports · Integrations · Settings · (Part B: Team)
+- Active item: `--blue-soft` background, `--blue` text, a 2px bar on the left edge.
+- Findings carries this project's open-at-or-above-high count in mono. Nothing else has a badge.
+- **Foot:** the Docker status dot (green reachable, amber images missing, red engine down), theme
+  switch, collapse.
+
+On a phone (640px and below) the rail gives way to a bottom tab bar: Dashboard, Scans, Findings,
+and More (a sheet with the rest and the theme switch). The active tab is blue with a 2px bar on its
+top edge.
+
+### 5.2 Top bar (56px, sticky, solid `--panel`, 1px rule beneath)
+
+Left: page title. Right: the primary action for the screen (on Targets, "New scan"), search
+(`/` to focus), and the account menu. On a scan page the bar also shows the scan's live status and
+elapsed time.
+
+### 5.3 The Docker banner
+
+If the Docker engine is unreachable, a strip sits above the top bar in `--sev-medium` soft:
+"Docker engine not reachable. Scans cannot run. Start Docker Desktop." It names the next step and
+does not nag once Docker is back.
+
+---
+
+## 6. Components
+
+- **Severity mark.** A small square at 4px radius in the severity colour with a one-letter glyph
+  (C, H, M, L, I) and the full word beside it. The glyph and word mean it is never colour alone.
+  The same mark prints in black with the letter intact.
+
+- **Finding row.** The core unit. From the left: the 3px severity rail, the severity mark, the
+  **finding title** (what it is), then on a second line the **location** in mono (the URL and param,
+  or the file and line) and small tags for the category, the confidence, and the tools that agreed.
+  On the right: the status and the last-seen scan. The whole row opens the finding. Evidence and
+  severity badge never crowd out the title and location.
+
+- **Confidence.** Shown as one of three small ticks beside the severity, or the word
+  "possible / likely / confirmed". A possible finding is visibly lighter (its rail is the severity
+  colour at reduced weight) so it never reads as loud as a confirmed one.
+
+- **Evidence block.** A mono `--panel-2` block with a copy button. For DAST, the request and the
+  response with the interesting line marked. For SAST, the code with the flagged line highlighted
+  and a few lines around it. Secrets are redacted in place (`AKIA****************`), never shown
+  whole (Rule 9). This block is the proof and is always present.
+
+- **Remediation block.** Plain words: what to change and why. When the AI is on and has drafted a
+  fix, it appears here as a diff or snippet, marked "AI", with a copy button and a line saying it
+  is a suggestion to review, not applied.
+
+- **Scan step list.** One row per tool: the tool name, a status word (Queued, Running, Done,
+  Failed), a duration, and an expandable live log in mono. The log streams while the step runs.
+
+- **Site map panel.** On a finished scan, a compact tree of what was crawled and tested: hosts,
+  paths, forms and API routes, with a count of findings on each. It answers "what did it actually
+  look at", so an empty result is trustworthy.
+
+- **Severity summary strip.** The answer to the single-score hero. One ruled strip with the five
+  counts in mono under their marks: `2 Critical · 5 High · 11 Medium · 9 Low · 14 Info`. No gauge,
+  no total out of a hundred.
+
+- **Target card.** A project's target: the base URL in mono, the scope, the profile, the last scan
+  time and its severity summary, and a "Scan" button. An intrusive profile is labelled.
+
+- **Profile picker.** The four profiles (section B of the roadmap) as a radio list, each with a
+  one-line description of what it runs and whether it is intrusive. Choosing Deep shows a short,
+  plain confirmation that it sends active probes and must only be used on a target you control.
+
+- **Status control.** A finding's state: New, Triaged, Confirmed, False positive, Accepted, Fixed,
+  each a menu item, each needing a note for the suppressing ones. A suppressed finding stays
+  suppressed on the next scan (Part B, Phase 13) and says so.
+
+- **Diff view.** After a re-scan, three grouped sections: New, Still open, Resolved, with a
+  regression marked where a resolved finding returned.
+
+- **Empty, loading, running, failed, blocked states.** One sentence and one action each. Blocked
+  names the rule (out of scope, Docker down, stale, role). No illustration.
+
+- **Skeleton, toast, dialog, menu, switch, tabs, table.** One of each, used everywhere.
+
+### 6.1 Nothing default
+
+Every control is a Qaphela component in `components/ui/`, drawn from the tokens above. No native
+`<select>`, no `alert`/`confirm`/`prompt`, no browser focus outline, no default scrollbar, no
+default link blue. Still real underneath: a button is a `<button>`, an input is an `<input>` with a
+`<label>`. A lint rule fails the build on a raw form element outside `components/ui/`.
+
+---
+
+## 7. The mark and the voice
+
+- **Mark:** a small square made of a magnifier over a grid of cells with one cell marked. Ink on
+  the panel, no gradient. It reads as "look closely at every cell".
+- **Wordmark:** "Qaphela" in the sans at 600.
+- **Voice:** plain, exact, calm. Sentence case. Active verbs. A finding is described by its
+  behaviour and its evidence, never by adjectives like "dangerous" or "catastrophic".
+- **About findings:** say what it is and where, then the severity and why that severity. "Reflected
+  parameter `q` returns unescaped input on `/search`. High, because it runs without authentication."
+- **About confidence:** never dress a possible finding as confirmed. "ZAP flagged this as possible;
+  no code path was confirmed. Worth a manual check."
+- **Errors:** what failed, whether the scan saved anything, what to do. No apology, no jokes.
+- **AI output** is marked "AI" until a person has read it, and always sits beside the evidence it
+  used.
+
+---
+
+## 8. Screen by screen
+
+### Dashboard (`/`) - per project
+The severity summary strip for the latest scan; open findings by category; the trend over the last
+scans (a small line chart, counts not a score); the targets with their last result; and anything
+that needs attention (a failed scan, Docker down, a new critical). Left-aligned, not centred.
+
+### Targets (`/targets`)
+The registry. Each target is a card: base URL, scope, profile, last scan and its summary, Scan.
+New target is a short form: URL, host and path scope, profile, optional repo path to mount, and
+(Phase 8) a scan login. The scope fields are the control that keeps the scanner in bounds, so they
+are explained in plain words on the form.
+
+### Scans (`/scans`, `/scans/[id]`)
+The list of scans with target, profile, when, duration, and summary. The scan page: while running,
+the step list with live logs and the elapsed time; when done, the site map (what was tested) and
+the finding list for that scan, with the diff against the previous scan.
+
+### Findings (`/findings`, `/findings/[id]`)
+The explorer across the project: filter by severity, category, tool, status, target; sort; search.
+Rows lead with what and where. The finding page: the title and location, the severity with its
+reason, the confidence, the evidence block, the description, the reproduction, the remediation (and
+the AI fix if on), the references, the tools that agreed, the first and last scan it was seen in,
+and the status control. Correlated findings show both evidences in one place.
+
+### Reports (`/reports`)
+Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
+SARIF and CSV. Every export is audited.
+
+### Integrations (`/integrations`)
+One card per integration. **AI:** Claude or OpenAI, one at a time, the model, the key entered here,
+never shown again after saving, encrypted at rest, with a Test button that makes a real call and
+says plainly what worked. **Scanner images:** which images are pinned and present, with a Pull
+button. (Part B: email and chat notifications, the CI token.) Every change and test is audited.
+
+### Settings (`/settings`)
+Project profile and the host repo paths Docker may mount. Default scan profile. Concurrency and
+time caps. (Part B: Team, roles, 2FA.)
+
+---
+
+## 9. States every screen has
+
+- **Loading:** a skeleton that matches the final layout.
+- **Empty:** one sentence and one action ("No targets yet. Register the app you want to scan.").
+- **Running:** live steps and logs, elapsed time, a quiet progress line.
+- **Failed:** which step failed, the tail of its log, whether partial findings were saved, what to
+  do.
+- **Blocked:** names the reason (out of scope, Docker down, stale import, role) and the next step.
+- **Read-only:** for viewers, actions are absent, not disabled.
+
+---
+
+## 10. Responsive, accessibility, print
+
+- **Responsive:** every screen works at 1280px, 820px and 360px, checked by a test that walks each
+  route and fails on sideways scroll. At 820px the rail collapses to icons. At 640px and below the
+  bottom tab bar takes over. At 360px the finding row stacks with the title and location leading,
+  and the evidence block scrolls inside itself, never the page.
+- **Accessibility:** WCAG 2.2 AA in both themes. Full keyboard operation with a visible blue focus
+  ring. Every severity has a letter and a word, never colour alone. Tables have real headers.
+  Dialogs trap focus and return it. Targets at least 40px. Text to 200%.
+- **Print:** a scan report prints cleanly in black on white with the severity letters and marks
+  intact and the evidence blocks readable.
+
+---
+
+## 11. Build order for the interface
+
+1. Tokens, the two faces, the 4px scale, both themes with no flash.
+2. The shell: rail, top bar, the Docker status dot and banner.
+3. Severity mark, finding row, evidence block, the severity rail. Get these right first; every
+   screen is made of them.
+4. Severity summary strip and the Dashboard.
+5. Table, then the Findings explorer and the finding page.
+6. Target card and the new-target form with the scope fields.
+7. Scan page: step list, live logs, site map.
+8. Reports and Integrations.
+9. States, the 360px pass, dark pass, print pass.
+
+*Qaphela (working name) · A calm instrument panel · Light default, dark companion*
