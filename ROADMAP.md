@@ -348,6 +348,11 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
       says, not only its address.
 
 ### 3C. Headers, origins and sessions
+- [x] **First, a third gap in the egress proxy.** The proxy checked the request line and the Host
+      header, but a header, the query or the body can name another method, path or site, and many
+      frameworks believe it. One policy (`scanner-images/egress-proxy/routing.ts`) now holds all of
+      them to the profile and the scope, on every way HTTP leaves the proxy. *(2026-12-15. What it
+      cost in nuclei coverage, and what it does not see: `docs/completed/PHASE_3_PROGRESS.md`.)*
 - [ ] **A short list of header tests, each with a control request**, not every combination: Host and
       the forwarded headers, the rewrite headers some proxies trust, Origin and Referer, CORS with
       credentials, a missing, malformed or expired token. A difference counts only when it repeats
@@ -763,6 +768,7 @@ crafted but non-destructive requests, and it is always opt-in and labelled.
 
 The egress proxy holds each profile to its request methods (built in Phase 2): Recon and Standard
 may send GET, HEAD and OPTIONS; Deep may also send POST; no profile may send PUT, DELETE or PATCH.
+A request that asks for another method in a known override header or field is held to the same rule.
 The one planned exception is the write step of Phase 3D, on a disposable target, to its own canaries.
 Saving a target on Deep needs a ticked confirmation, checked on the server.
 

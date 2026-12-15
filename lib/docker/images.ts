@@ -78,8 +78,8 @@ export const IMAGES = {
   nuclei: {
     kind: "local",
     key: "nuclei",
-    // nuclei v3.11.1 by digest, with nuclei-templates v10.5.4 by checksum, baked in (see its Dockerfile).
-    ref: "qaphela/nuclei:3.11.1-t10.5.4",
+    // nuclei v3.11.1 by digest, with nuclei-templates v10.5.4 by checksum, baked in (see its Dockerfile). `r2`: our own sorting of them.
+    ref: "qaphela/nuclei:3.11.1-t10.5.4-r2",
     context: "nuclei",
     purpose: "DAST: known CVEs, misconfigurations and exposures, from a pinned template set",
   } satisfies LocalImage as LocalImage,
@@ -93,7 +93,7 @@ export const IMAGES = {
   egressProxy: {
     kind: "local",
     key: "egressProxy",
-    ref: "qaphela/egress-proxy:0.5.0",
+    ref: "qaphela/egress-proxy:0.6.0",
     context: "egress-proxy",
     purpose: "Scope enforcement: the only way out of a scan network",
   } satisfies LocalImage as LocalImage,

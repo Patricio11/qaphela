@@ -225,3 +225,54 @@ single sign-on in a real Chrome window. `tests/e2e/juice-shop.spec.ts` repeats t
   language, is not recognised. Use dedicated test accounts.
 - **Single-page apps that keep a token in browser storage** are only partly covered: their API calls
   carry the session, but their scripts do not know they are signed in. A recording helps.
+
+## 3C. Headers, origins and sessions (first step only, built 2026-12-15)
+
+Only the proxy fix below is built. The header tests, cache safety and the session checks are not.
+
+### The gap
+
+The proxy checked the method, path and Host header of each request. A request can name them a second
+time, and many frameworks and reverse proxies believe the second one. Shown on the old proxy with a
+local target: a POST with `X-HTTP-Method-Override: DELETE`, a GET with `X-Original-URL: /admin`
+outside the scope, a signed-in GET with `X-Original-URL: /logout`, and an `X-Forwarded-Host` naming
+another site all reached the target.
+
+### What was built
+
+- **One policy** (`scanner-images/egress-proxy/routing.ts`, proxy 0.6.0): an explicit list of method,
+  path and host headers, and of method fields in the query and the body. What they name must pass the
+  rules the request line passes. It applies on every profile, to plain and TLS requests, to the
+  proxy's own session requests and to sign-in.
+- **Bodies are read before they are sent.** One over 1 MiB, or compressed, is refused, because it
+  cannot be checked.
+- **Forwarded hosts are stricter than Host:** a registered host, and its registered port if one is
+  given. A name under `.invalid` does not pass, because a cache could keep the answer.
+- **An identity cannot use such a header** to carry its credential.
+- **A backslash counts as a separator** when the proxy looks for `..` in a path.
+- The scan page and the step log say how many requests were refused for this.
+
+### What was tested
+
+| Check | Result |
+|-------|--------|
+| New tests on the old proxy | 48 of 65 failed; the 17 that passed were legitimate traffic |
+| `npm test` | 375 tests in 19 files, all passing |
+| `npm run typecheck`, `npm run lint`, `npm run build` | clean |
+| `npm run test:e2e` | 44 passed, 2 skipped (Juice Shop, run only on request) |
+| Nine nuclei templates through both proxy images | 33 requests reached the target before, 30 after |
+
+### What it cost, and what it does not see
+
+- **Four nuclei templates left the Deep list** (10,426 to 10,422), because they ask for PUT or PATCH
+  through an override: `CVE-2022-0968`, `CVE-2024-4439`, `CVE-2026-88804`, `wp-footnote-xss`.
+  Standard stays at 2,038.
+- **Twelve templates send `X-Forwarded-Host`**, six of them on Standard. Where they name another site
+  the request is refused, so cache poisoning through that header is not tested until 3C has its own
+  checks with a cache key. In the end-to-end scans that are still stored, 21 requests were refused,
+  all for this reason.
+- **Only listed headers and fields are recognised.** An application's own override is not.
+- **Calls wrapped in another call**, such as batch endpoints and GraphQL, are not opened.
+- **`X-Forwarded-For` and `X-Forwarded-Proto` pass.** They do not choose a method, path or site.
+- **The raw relay for testssl.sh is not inspected.** It carries raw TCP to the target's own port, and
+  any container on the scan's network can reach it.

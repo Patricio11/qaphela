@@ -320,7 +320,8 @@ The list of scans with target, profile, when, duration, and summary. The scan pa
 the step list with live logs and the elapsed time; when done, the site map (what was tested) and
 the finding list for that scan, with the diff against the previous scan. The "What was scanned"
 panel has a Requests line: how many the egress proxy let through, how many it refused and to which
-hosts, and how many it refused for their method because the profile does not send them.
+hosts, how many it refused for their method because the profile does not send them, and how many
+because a header, the query or the body asked for another method, path or site.
 
 ### Findings (`/findings`, `/findings/[id]`)
 The explorer across the project: filter by severity, category, tool, status, target; sort; search.

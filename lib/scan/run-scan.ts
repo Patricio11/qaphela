@@ -111,6 +111,7 @@ export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"]
   const of = (kind: RefusalKind) => entries.filter((e) => refusalKind(e) === kind);
   const address = of("address");
   const hostHeaders = of("host-header").length;
+  const overrides = of("override").length;
   const paths = of("path").length;
   const refusedMethods: Record<string, number> = {};
   for (const e of of("method")) refusedMethods[e.method] = (refusedMethods[e.method] ?? 0) + 1;
@@ -122,6 +123,7 @@ export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"]
     refusedHosts: [...new Set(address.map((e) => `${e.host}:${e.port}`))].sort().slice(0, 50),
     ...(Object.keys(refusedMethods).length > 0 ? { refusedMethods } : {}),
     ...(hostHeaders > 0 ? { refusedHostHeaders: hostHeaders } : {}),
+    ...(overrides > 0 ? { refusedOverrides: overrides } : {}),
     ...(paths > 0 ? { refusedPaths: paths } : {}),
     ...(guardedPaths.length > 0 ? { guardedPaths } : {}),
     ...(certError ? { certError } : {}),

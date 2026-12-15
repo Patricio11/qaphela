@@ -24,6 +24,7 @@ import { type Duplex, duplexPair } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
+import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
 
 export interface AllowedOrigin {
   host: string;
@@ -145,7 +146,7 @@ export function decide(config: ProxyConfig, rawHost: string, port: number, path?
     } catch {
       return { allow: false, reason: "malformed path encoding" };
     }
-    if (decoded.split("/").includes("..")) return { allow: false, reason: "path traversal" };
+    if (decoded.split(/[\\/]/).includes("..")) return { allow: false, reason: "path traversal" };
     if (!config.pathPrefixes.some((prefix) => pathUnder(prefix, decoded))) {
       return { allow: false, reason: "path not in scope" };
     }
@@ -162,6 +163,8 @@ export function methodAllowed(config: ProxyConfig, method: string): boolean {
 
 /** How a refusal for the Host header starts in the log. */
 export const HOST_REFUSED = "host header not in scope:";
+/** How a refusal starts in the log when a header, the query or the body names another method, path or site than the request does (routing.ts). */
+export const ROUTE_REFUSED = "overrides the request:";
 /** How a refusal by the signed-in guard starts in the log. */
 export const GUARD_REFUSED = "not opened while signed in:";
 /** The reason once an identity's session is gone for good. */
@@ -179,6 +182,33 @@ export function hostHeaderAllowed(config: ProxyConfig, header: string | undefine
   const host = normaliseHost(match[1]);
   return host === "invalid" || host.endsWith(".invalid") || config.allow.some((o) => normaliseHost(o.host) === host);
 }
+
+/**
+ * A host in a forwarded header. Stricter than the Host header: the port has to be registered too, and
+ * a name under `.invalid` does not pass. A cache in front of the target does not know this header, so
+ * it could keep a page that was made for a test and give it to a visitor.
+ */
+function forwardedHostAllowed(config: ProxyConfig, value: string): boolean {
+  const match = /^(\[[0-9a-f:.]+\]|[^:@/\\\s,]+)(?::(\d{1,5}))?$/i.exec(value);
+  if (!match?.[1]) return false;
+  const host = normaliseHost(match[1]);
+  return config.allow.some((o) => normaliseHost(o.host) === host && (match[2] === undefined || o.port === Number(match[2])));
+}
+
+/** What a second method, path or site in a request is held to: what the request line is held to. `guard`: why a signed-in scan would not open a path. */
+function routeRules(config: ProxyConfig, target: { host: string; port: number }, guard: (path: string) => string | null = () => null): RouteRules {
+  const rules: RouteRules = {
+    method: (method) => methodAllowed(config, method),
+    host: (host) => forwardedHostAllowed(config, host),
+    path: (path) => {
+      const address = decide(config, target.host, target.port, path.split(/[?#]/)[0]);
+      return address.allow ? (guard(path) ?? queryRefusal(path, rules)?.reason ?? null) : address.reason;
+    },
+  };
+  return rules;
+}
+
+const routeReason = ({ reason, detail }: RouteRefusal) => `${ROUTE_REFUSED} ${reason}: ${detail}`;
 
 /** Close both ends of a piped pair once neither has carried a byte for `idleMs`. */
 function closeWhenIdle(a: Duplex & { setTimeout?: (ms: number, cb: () => void) => unknown }, b: net.Socket, idleMs: number): void {
@@ -346,8 +376,11 @@ export function createEgressProxy(
       ...(target.secure ? { secure: true } : {}),
       ...(session ? { identity: session.config.label } : {}),
     };
-    const said = session ? learned.get(originOf(target) + target.path) : undefined;
-    const guarded = session?.guard(target.path) ?? (said === undefined ? undefined : `its link says "${said}"`);
+    const guard = (path: string): string | null => {
+      const said = session ? learned.get(originOf(target) + path) : undefined;
+      return session?.guard(path) ?? (said === undefined ? null : `its link says "${said}"`);
+    };
+    const guarded = guard(target.path);
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
     const decision: Decision = !address.allow
       ? address
@@ -361,19 +394,23 @@ export function createEgressProxy(
             ? { allow: false, reason: `${GUARD_REFUSED} ${guarded}` }
             : address;
 
-    if (!decision.allow) {
-      log({ ...base, decision: "deny", reason: decision.reason });
+    const refuse = (reason: string, shown = reason) => {
+      log({ ...base, decision: "deny", reason });
       req.resume();
-      res
-        .writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" })
-        .end(`Qaphela egress proxy: refused (${decision.reason})`);
-      return;
-    }
+      res.writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" }).end(`Qaphela egress proxy: refused (${shown})`);
+    };
+    // The tool is told what was refused and not what it had asked for: a check that looks for its own text in the answer would find it.
+    const refuseRoute = (refusal: RouteRefusal) => refuse(routeReason(refusal), `${ROUTE_REFUSED} ${refusal.reason}`);
+    if (!decision.allow) return refuse(decision.reason);
 
     const upstreamHost = decision.upstreamHost;
     const headers = forwardHeaders(req.headers);
     const toolHeaders = { ...headers };
     session?.apply(headers);
+    // Judged as they will be sent, the session's own headers included.
+    const rules = routeRules(config, target, guard);
+    const rerouted = queryRefusal(target.path, rules) ?? headerRefusal(headers, rules);
+    if (rerouted) return refuseRoute(rerouted);
     // The links on a page are read here, so it has to come uncompressed.
     if (session) headers["accept-encoding"] = "identity";
 
@@ -389,8 +426,9 @@ export function createEgressProxy(
       headers["accept-encoding"] = "identity"; // a body that can be read back
     }
 
-    const repeatable = READ_ONLY.has(method.toUpperCase()) && req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined;
-    const send = (retried: boolean) => {
+    const hasBody = req.headers["content-length"] !== undefined || req.headers["transfer-encoding"] !== undefined;
+    const repeatable = READ_ONLY.has(method.toUpperCase()) && !hasBody;
+    const send = (retried: boolean, body?: Buffer) => {
       let upstream: http.ClientRequest;
       try {
         upstream = openUpstream(target, upstreamHost, method, headers, session !== undefined);
@@ -471,11 +509,29 @@ export function createEgressProxy(
       res.once("close", () => {
         if (!res.writableFinished) upstream.destroy();
       });
-      if (repeatable) upstream.end();
-      else req.pipe(upstream);
+      upstream.end(body);
     };
-    if (repeatable) req.resume();
-    paced(() => send(false));
+    if (!hasBody) {
+      req.resume();
+      paced(() => send(false));
+      return;
+    }
+    // Read to its end before anything is sent: a body can name another method, and half a request cannot be taken back.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= BODY_LIMIT) chunks.push(chunk);
+      else chunks.length = 0;
+    });
+    req.on("end", () => {
+      if (size > BODY_LIMIT) return refuseRoute({ reason: "the body is too long to be checked", detail: `${size} bytes` });
+      const body = Buffer.concat(chunks);
+      const refused = bodyRefusal(body, req.headers["content-encoding"], rules);
+      if (refused) return refuseRoute(refused);
+      headers["content-length"] = body.length;
+      paced(() => send(false, body));
+    });
   };
 
   const server = http.createServer((req, res) => {
@@ -663,10 +719,13 @@ function collect(res: http.IncomingMessage, done: (body: string | null, bytes: n
   res.on("end", () => done(text ? Buffer.concat(chunks).toString("utf8") : null, bytes, bytes > kept));
 }
 
+const SIGN_IN_METHODS = [...READ_ONLY, "POST"];
+
 /**
  * The proxy's own requests, for signing an identity in and checking that it still is. They pass the
  * same scope check and are logged. The POST of a sign-in is allowed on every profile: the person
- * gave Qaphela the account to sign in with, and it goes only to the address they configured.
+ * gave Qaphela the account to sign in with, and it goes only to the address they configured. A form that
+ * asks for another method in a hidden field is not sent: no profile sends those.
  */
 export function createSender(config: ProxyConfig, identity: IdentityConfig, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date()) {
   const origin = new URL(identity.origin);
@@ -680,6 +739,13 @@ export function createSender(config: ProxyConfig, identity: IdentityConfig, log:
       if (!decision.allow) {
         log({ ...base, decision: "deny", reason: decision.reason });
         reject(new Error(`${logPath} is outside the target's scope.`));
+        return;
+      }
+      const rules = routeRules({ ...config, methods: SIGN_IN_METHODS }, target);
+      const rerouted = queryRefusal(request.path, rules) ?? headerRefusal(request.headers, rules) ?? bodyRefusal(Buffer.from(request.body ?? ""), undefined, rules);
+      if (rerouted) {
+        log({ ...base, decision: "deny", reason: routeReason(rerouted) });
+        reject(new Error(`The sign-in request to ${logPath} was not sent: ${rerouted.reason}.`));
         return;
       }
       const headers: http.OutgoingHttpHeaders = { host: origin.host, "user-agent": "Qaphela", "accept-encoding": "identity", ...request.headers };

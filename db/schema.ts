@@ -136,7 +136,7 @@ export type ImageRecord = { key: string; ref: string; id: string | null };
 /** What a finished scan did, in numbers. Written once, when the scan ends. */
 export type ScanSummary = {
   /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
-  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses a signed-in scan did not open because they look like they sign out or change something. */ guardedPaths?: string[]; /** Why a browser would not trust the target's certificate. */ certError?: string };
+  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests in which a header, the query or the body asked for another method, path or site. */ refusedOverrides?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses a signed-in scan did not open because they look like they sign out or change something. */ guardedPaths?: string[]; /** Why a browser would not trust the target's certificate. */ certError?: string };
   observations: number;
   findingsNew: number;
   findingsSeenBefore: number;

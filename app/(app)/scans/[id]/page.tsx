@@ -117,6 +117,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                     </>
                   ) : null}
                   {egress?.refusedHostHeaders ? `. Also refused, because the Host header named another site: ${formatCount(egress.refusedHostHeaders)}` : null}
+                  {egress?.refusedOverrides ? `. Also refused, because a header, the query or the body asked for another method, path or site: ${formatCount(egress.refusedOverrides)}` : null}
                   {egress?.refusedPaths ? `. Also refused, because the path is outside the scope: ${formatCount(egress.refusedPaths)}` : null}
                   {egress?.guardedPaths ? (
                     <>

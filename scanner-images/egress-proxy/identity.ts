@@ -12,6 +12,7 @@
  */
 import type http from "node:http";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
+import { decidesRoute } from "./routing.ts";
 
 export interface IdentityConfig {
   id: string;
@@ -328,12 +329,15 @@ export class IdentitySession {
     const { kind, origin, loginPath = "/", usernameField = "username", passwordField = "password", username = "", secret } = this.config;
     this.jar.clear();
     this.bearer = null;
-    if (kind === "header") return;
+    if (kind === "header") {
+      if (decidesRoute(this.config.headerName ?? "")) throw new Error(`The header ${this.config.headerName} decides where a request goes, so it cannot carry a credential. Edit the identity and name the header the target reads its token from.`);
+      return;
+    }
     if (kind === "cookie") return this.jar.load(secret);
     if (kind === "browser") {
       const saved = JSON.parse(secret) as Partial<BrowserSession>;
       if (!saved.cookies && Object.keys(saved.headers ?? {}).length === 0) throw new Error("Nobody has signed in by hand yet. Use Sign in by hand first.");
-      this.browserHeaders = Object.fromEntries(Object.entries(saved.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+      this.browserHeaders = Object.fromEntries(Object.entries(saved.headers ?? {}).filter(([name]) => !decidesRoute(name)).map(([name, value]) => [name.toLowerCase(), value]));
       return this.jar.load(saved.cookies ?? "");
     }
     const { otpField = "code", otpPath } = this.config;

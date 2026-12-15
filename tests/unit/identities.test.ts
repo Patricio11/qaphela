@@ -93,6 +93,8 @@ describe("validateIdentity", () => {
   });
   it("refuses a header or cookie that would break the request or redirect it", () => {
     expect(errorsOf({ kind: "header", headerName: "Host", secret: "x" })).toHaveProperty("headerName");
+    for (const headerName of ["X-Forwarded-Host", "X-Original-URL", "X-HTTP-Method-Override", "Forwarded"]) expect(errorsOf({ kind: "header", headerName, secret: "x" }), headerName).toHaveProperty("headerName");
+    expect(errorsOf({ kind: "header", headerName: "X-Api-Key", secret: "x" })).not.toHaveProperty("headerName");
     expect(errorsOf({ kind: "header", headerName: "", secret: "eyJabc" }).secret).toMatch(/Include the scheme/);
     expect(errorsOf({ kind: "header", headerName: "X-Api-Key", secret: "a\r\nHost: evil" })).toHaveProperty("secret");
     expect(errorsOf({ kind: "cookie", secret: "abc123" })).toHaveProperty("secret");

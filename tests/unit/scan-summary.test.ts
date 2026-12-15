@@ -32,11 +32,12 @@ describe("summariseEgress", () => {
         entry({ certError: "SELF_SIGNED_CERT" }),
         deny("host header not in scope: neighbour.example"),
         deny("path not in scope"),
+        deny("overrides the request: x-forwarded-host names another site: oast.me"),
         deny("not opened while signed in: it would end the session", { path: "/logout?token=abcdef", identity: "user A" }),
         deny("not opened while signed in: it would end the session", { path: "/logout?token=abcdef", identity: "user B" }),
         deny("the identity's session was lost"),
       ]),
-    ).toEqual({ allowed: 1, refused: 0, refusedHosts: [], refusedHostHeaders: 1, refusedPaths: 1, guardedPaths: ["/logout?token=****"], certError: "SELF_SIGNED_CERT" });
+    ).toEqual({ allowed: 1, refused: 0, refusedHosts: [], refusedHostHeaders: 1, refusedOverrides: 1, refusedPaths: 1, guardedPaths: ["/logout?token=****"], certError: "SELF_SIGNED_CERT" });
   });
   it("is all zeroes for a scan that made no request", () => {
     expect(summariseEgress([])).toEqual({ allowed: 0, refused: 0, refusedHosts: [] });

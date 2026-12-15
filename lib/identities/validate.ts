@@ -1,6 +1,7 @@
 import type { IdentitySettings } from "@/db/schema";
 import { IDENTITY_KINDS, type IdentityKind } from "@/lib/engine/types";
 import { inScope, type Scope } from "@/lib/scope";
+import { decidesRoute } from "@/scanner-images/egress-proxy/routing";
 
 /** Turns what a person typed into the identity form into an identity, or into per-field messages. Pure. */
 
@@ -141,7 +142,7 @@ export function validateIdentity(input: IdentityInput, target: { baseUrl: string
   }
   if (kind === "header") {
     settings.headerName = text(input.headerName) || "Authorization";
-    if (!/^[A-Za-z0-9-]{1,60}$/.test(settings.headerName) || RESERVED_HEADERS.test(settings.headerName)) errors.headerName = "Enter the name of the header that carries the token, for example Authorization.";
+    if (!/^[A-Za-z0-9-]{1,60}$/.test(settings.headerName) || RESERVED_HEADERS.test(settings.headerName) || decidesRoute(settings.headerName)) errors.headerName = "Enter the name of the header that carries the token, for example Authorization.";
   }
 
   // A password is kept exactly as typed. The others are pasted, and a stray line end would break the request.

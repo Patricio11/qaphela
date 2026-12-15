@@ -96,7 +96,10 @@ login screen until Phase 11.
   CAPTCHA or single sign-on. A scan now signs in before it runs the heavy tools. Juice Shop scanned
   signed in, Standard and Deep. Known-answer app: `tests/fixtures/access-app.mjs`, a vulnerable and a
   fixed copy. See `docs/completed/PHASE_3_PROGRESS.md`.
-- **Next: Phase 3C, headers, origins and sessions. The build order is 3, 5, 4, then 6 onwards**
+- **Phase 3C, first step built 2026-12-15:** the egress proxy also checks a second method, path or
+  site named in a header, the query or the body (`scanner-images/egress-proxy/routing.ts`). The rest
+  of 3C is not built. See `docs/completed/PHASE_3_PROGRESS.md`.
+- **Next: the rest of Phase 3C, headers, origins and sessions. The build order is 3, 5, 4, then 6 onwards**
   (roadmap v0.4, agreed 2026-12-15).
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
@@ -151,7 +154,8 @@ Windows host stays clean.
   enforced; the scope function only decides what the allowlist is. It is also where Rules 2 and 7
   are backed up: a ceiling on requests per second whatever a tool was told, and an allowlist of
   request methods per profile (GET, HEAD, OPTIONS; POST as well on Deep; never PUT, DELETE or
-  PATCH). It opens TLS with a certificate authority made for that scan, whose key never leaves the
+  PATCH). A known override header or field that names another method, path or site is held to the
+  same rules (`routing.ts`: add a new one there, nowhere else). It opens TLS with a certificate authority made for that scan, whose key never leaves the
   container's memory, so https is held to the same rules as http; a tool that checks certificates
   is given the authority's certificate. It also holds the signed-in sessions: each identity has its
   own port on the proxy, and no tool is ever given a credential. Raw-TCP tools (testssl.sh) go

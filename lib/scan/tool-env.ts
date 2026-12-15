@@ -4,7 +4,7 @@ import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run"
 import type { Reached } from "@/lib/engine/access";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
-import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, SESSION_LOST } from "@/scanner-images/egress-proxy/proxy";
+import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST } from "@/scanner-images/egress-proxy/proxy";
 import type { EgressProxy } from "./egress";
 import type { PersistResult } from "./persist";
 import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSkip } from "./steps";
@@ -67,13 +67,14 @@ export async function egressSince(env: ToolEnv, mark: number): Promise<ProxyLogE
  * Why the proxy refused a request. Only "address" means the request was going somewhere that is not
  * the target; the others were going to the target and were stopped for what they were.
  */
-export type RefusalKind = "address" | "path" | "method" | "host-header" | "signed-in" | "session" | "unsendable";
+export type RefusalKind = "address" | "path" | "method" | "host-header" | "override" | "signed-in" | "session" | "unsendable";
 
 export function refusalKind(entry: ProxyLogEntry): RefusalKind | null {
   if (entry.decision !== "deny") return null;
   const reason = entry.reason ?? "";
   if (reason.startsWith(METHOD_REFUSED)) return "method";
   if (reason.startsWith(HOST_REFUSED)) return "host-header";
+  if (reason.startsWith(ROUTE_REFUSED)) return "override";
   if (reason.startsWith(GUARD_REFUSED)) return "signed-in";
   if (reason === SESSION_LOST) return "session";
   if (/^(path|encoded path|malformed path)/.test(reason)) return "path";
@@ -122,6 +123,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
   const paths = of("path").length;
   const method = of("method");
   const hostHeader = of("host-header").length;
+  const overrides = of("override").length;
   const guarded = new Set(of("signed-in").map((e) => e.path)).size;
   const lost = of("session").length;
   return (
@@ -129,6 +131,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
     (paths > 0 ? ` It refused ${paths} request(s) to paths outside the scope.` : "") +
     (method.length > 0 ? ` It refused ${method.length} request(s) for their method (${[...new Set(method.map((e) => e.method))].sort().join(", ")}), which ${method.some((e) => e.identity) ? "a signed-in step" : "this profile"} does not send.` : "") +
     (hostHeader > 0 ? ` It refused ${hostHeader} request(s) whose Host header names another site.` : "") +
+    (overrides > 0 ? ` It refused ${overrides} request(s) in which a header, the query or the body asked for another method, path or site, or that could not be checked for it.` : "") +
     (guarded > 0 ? ` It did not open ${guarded} address(es) that look like they sign out or change something.` : "") +
     (lost > 0 ? ` The session was lost during this step: ${lost} request(s) were not sent.` : "")
   );
