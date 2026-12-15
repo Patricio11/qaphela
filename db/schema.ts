@@ -24,6 +24,7 @@ import type {
   ScanKind,
   ScanStatus,
   Severity,
+  SiteMapKind,
   StepStatus,
   Verification,
 } from "@/lib/engine/types";
@@ -78,10 +79,14 @@ export type ImageRecord = { key: string; ref: string; id: string | null };
 /** What a finished scan did, in numbers. Written once, when the scan ends. */
 export type ScanSummary = {
   /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
-  egress: { allowed: number; refused: number; refusedHosts: string[] };
+  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number> };
   observations: number;
   findingsNew: number;
   findingsSeenBefore: number;
+  /** In-scope URLs on the site map. Absent on scans from before Phase 2. */
+  urls?: number;
+  /** Tool steps that failed while the scan as a whole carried on. */
+  stepsFailed?: number;
 };
 
 export const scans = pgTable(
@@ -148,6 +153,26 @@ export const scanStepLogs = pgTable(
     at: at("at").notNull(),
   },
   (t) => [index("scan_step_logs_scan_idx").on(t.scanId, t.id)],
+);
+
+/** The site map: every in-scope URL a scan discovered or requested. It answers "what did it look at". */
+export const scanUrls = pgTable(
+  "scan_urls",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    method: text("method").notNull(),
+    /** Without the fragment. The query string is kept: the parameters are what the active checks test. */
+    url: text("url").notNull(),
+    kind: text("kind").$type<SiteMapKind>().notNull(),
+    /** The tool that first reported it. */
+    source: text("source").notNull(),
+    statusCode: integer("status_code"),
+    /** Query and form parameter names. */
+    params: jsonb("params").$type<string[]>().notNull().default([]),
+  },
+  (t) => [uniqueIndex("scan_urls_scan_method_url_idx").on(t.scanId, t.method, t.url)],
 );
 
 export const findings = pgTable(

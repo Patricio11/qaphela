@@ -38,3 +38,23 @@ describe("redactSecrets", () => {
     expect(redactSecrets(plain)).toBe(plain);
   });
 });
+
+describe("cookies a scanner prints", () => {
+  // Each line is the shape a real tool wrote to its log in a scan of the planted app.
+  it.each([
+    ["katana's request headers", '"Accept":"*/*","Cookie":"sid=PLANTEDSESSION123; theme=dark","Referer":"http://localhost:4393/"', '"Accept":"*/*","Cookie":"sid=****; theme=****","Referer":"http://localhost:4393/"'],
+    ["a raw request inside ZAP's JSON", "cache-control: no-cache\\r\\nCookie: sid=PLANTEDSESSION123\\r\\n\\r\\n", "cache-control: no-cache\\r\\nCookie: sid=****\\r\\n\\r\\n"],
+    ["a cookie nuclei extracted", '"extracted-results":["sid=PLANTEDSESSION123; Path=/"]', '"extracted-results":["sid=****; Path=/"]'],
+    ["a cookie quoted in a description", "Extracted: sid=PLANTEDSESSION123; Path=/; HttpOnly", "Extracted: sid=****; Path=/; HttpOnly"],
+  ])("masks %s", (_name, input, expected) => {
+    const once = redactSecrets(input);
+    expect(once).toBe(expected);
+    expect(redactSecrets(once)).toBe(once);
+  });
+
+  it("leaves text that only mentions cookies alone", () => {
+    for (const plain of ["Cookie No HttpOnly Flag", "The cookie sid has no SameSite attribute.", "/search?q=shoes; then Path=/ is shown", '"title":"Cookie policy"']) {
+      expect(redactSecrets(plain)).toBe(plain);
+    }
+  });
+});

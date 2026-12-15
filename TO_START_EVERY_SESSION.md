@@ -77,9 +77,20 @@ login screen until Phase 11.
 - **Phase 1 (Projects, targets, the scan runner) shipped 2026-12-15.** Projects, the target
   registry with its scope rules, scans with live steps and cancel, httpx through the whole pipe,
   findings stored once per fingerprint, redaction of logs and evidence.
-  See `docs/completed/PHASE_1_COMPLETE.md`. Next: Phase 2.
-- **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build`, then
-  `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
+  See `docs/completed/PHASE_1_COMPLETE.md`.
+- **Phase 2 (Recon and the DAST core) shipped 2026-12-15.** Three profiles (Recon, Standard, Deep
+  behind a confirmation). The katana crawl and the site map, ZAP passive and active, nuclei with
+  its templates baked in and sorted by request method, testssl.sh through a scoped TCP relay,
+  schemathesis (GET only), the out-of-band SSRF probe. The egress proxy now also enforces a rate
+  ceiling, idle timeouts and the request methods a profile may send. The Findings explorer, the
+  finding page with the status control, the site map panel. Known-answer targets: the planted app
+  (`tests/fixtures/planted-app.mjs`) and Juice Shop (`scanner-images/dev-targets`).
+  See `docs/completed/PHASE_2_COMPLETE.md`. Next: Phase 3.
+- **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build` (the proxy, nuclei
+  with its templates, the out-of-band listener), pull the other images from the Integrations
+  screen, then `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
+- **Screenshots** from the end-to-end tests are written to `screenshots/phase-N/`. The folder is
+  in `.gitignore`: they are proof on this machine, not part of the repository.
 
 When a phase ships, write a short entry here with the date and a link to its
 `docs/completed/PHASE_N_COMPLETE.md`, exactly as the roadmap's "How we work" section says.
@@ -109,8 +120,9 @@ Windows host stays clean.
   - **One-shot tools** (nuclei, semgrep, trivy, httpx, katana, gitleaks, testssl): run the image
     against the target or a read-only mount of the repo, capture JSON on stdout or a mounted
     output file, parse it.
-  - **Service tools** (OWASP ZAP, the egress proxy): run as a long-lived container for the length
-    of the scan and are driven over an API. Started per scan, stopped after.
+  - **Service tools** (the egress proxy, the out-of-band listener): run as a long-lived container
+    for the length of the scan. Started per scan, stopped after. OWASP ZAP was planned as one and
+    is run one-shot instead, under its Automation Framework: a plan in, a report out.
 - **The sandbox:** scanners parse hostile content, so every scanner container runs non-root, with
   a read-only root filesystem, all capabilities dropped, no new privileges, and memory, CPU and
   process caps. Repos are mounted read-only. Every container and network carries a scan label, and
@@ -118,7 +130,12 @@ Windows host stays clean.
 - **The egress proxy:** each scan gets its own internal Docker network with no route out. The only
   exit is our proxy container, which allows exactly the registered hosts and ports, logs every
   request it allowed or refused, and maps `localhost` to the Docker host. This is where Rule 1 is
-  enforced; the scope function only decides what the allowlist is.
+  enforced; the scope function only decides what the allowlist is. It is also where Rules 2 and 7
+  are backed up: a ceiling on requests per second whatever a tool was told, and an allowlist of
+  request methods per profile (GET, HEAD, OPTIONS; POST as well on Deep; never PUT, DELETE or
+  PATCH). Inside TLS the proxy cannot see a method, so for an https target the tools' own
+  settings are the control. Raw-TCP tools (testssl.sh) go through a relay whose one destination
+  is fixed when the proxy starts.
 - **The scanner set (Part A)** (the full table with reasons is appendix A of the roadmap):
   - *Recon and mapping:* `httpx` (live-host and tech fingerprint), `katana` (crawler).
   - *DAST:* `OWASP ZAP` (passive plus active, spider and AJAX spider, OpenAPI import), `nuclei`

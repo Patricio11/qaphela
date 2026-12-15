@@ -1,0 +1,30 @@
+# Known-answer targets for measuring what Qaphela finds. They are deliberately vulnerable:
+# each is bound to this machine only (127.0.0.1) and must never be exposed to a network.
+#
+#   docker compose -f scanner-images/dev-targets/docker-compose.yml up -d --wait
+#   docker compose -f scanner-images/dev-targets/docker-compose.yml down
+#
+# Then register http://localhost:4380/ as a target and scan it.
+name: qaphela-dev-targets
+services:
+  juice-shop:
+    # OWASP Juice Shop v20.5.0, pinned by digest.
+    image: bkimminich/juice-shop@sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09
+    ports:
+      - "127.0.0.1:4380:3000"
+    environment:
+      # Measured on this version: Juice Shop keeps about half a megabyte for every request that
+      # falls through to its single-page fallback or its error handler, and never frees it. With
+      # Node's default heap (about 2.2 GB here) it dies after roughly 4,000 such requests, which
+      # is fewer than a Standard scan sends. The larger heap lets a scan finish. It does not fix
+      # the leak: see docs/completed/PHASE_2_COMPLETE.md, "What was not proven".
+      NODE_OPTIONS: "--max-old-space-size=6144"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://localhost:3000/rest/admin/application-version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 40

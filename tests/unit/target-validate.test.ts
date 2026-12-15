@@ -29,7 +29,7 @@ describe("validateTarget", () => {
     ["a prefix that climbs out", { pathPrefixes: "/api/../admin" }, "pathPrefixes"],
     ["prefixes that exclude the base URL itself", { baseUrl: "http://localhost:3000/shop", pathPrefixes: "/api" }, "pathPrefixes"],
     ["an unknown profile", { profile: "aggressive" }, "profile"],
-    ["the Deep profile, which is not built", { profile: "deep" }, "profile"],
+    ["the Deep profile without its confirmation", { profile: "deep" }, "deepConfirmed"],
     ["notes that are too long", { notes: "x".repeat(2001) }, "notes"],
   ])("refuses %s", (_name, over, field) => {
     const result = validateTarget(input(over));

@@ -3,11 +3,13 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { FindingList } from "@/components/findings/finding-list";
 import { ScanLive } from "@/components/scans/scan-live";
+import { SiteMap } from "@/components/scans/site-map";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { findingViews, scanProgress, scanWithTarget } from "@/db/queries";
+import { findingViews, scanProgress, scanSiteMap, scanWithTarget } from "@/db/queries";
 import { ALL_IMAGES } from "@/lib/docker/images";
+import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
@@ -22,7 +24,12 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   if (!meta || !rows || meta.scan.kind !== "scan" || !meta.scan.projectId) notFound();
   const { scan } = meta;
   const ended = !isLive(scan.status);
-  const found = ended ? await findingViews(db, { projectId: meta.scan.projectId, scanId: id }) : [];
+  const [found, siteMap] = ended ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id)]) : [[], []];
+  const tree = siteMapTree(
+    siteMap,
+    found.flatMap((finding) => (finding.location.kind === "url" ? [finding.location.value] : [])),
+  );
+  const tools = rows.steps.filter((step) => step.tool !== "egress-proxy" && step.status === "done").map((step) => step.tool);
   const snapshot = scan.targetSnapshot;
 
   return (
@@ -47,11 +54,21 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             />
             {found.length === 0 ? (
               <p className="px-5 py-4 text-ink-2">
-                {scan.status === "done" ? "This scan observed nothing to report. In this phase it runs httpx only, which fingerprints the target." : "No findings were stored by this scan."}
+                {scan.status === "done" ? `This scan observed nothing to report. It ran: ${tools.join(", ") || "no tool"}. The site map below shows what it looked at.` : "No findings were stored by this scan."}
               </p>
             ) : (
               <FindingList findings={found} />
             )}
+          </Panel>
+        ) : null}
+
+        {ended && siteMap.length > 0 ? (
+          <Panel aria-label="Site map">
+            <PanelHeader
+              title="Site map"
+              note={`${formatCount(siteMap.length)} URL${siteMap.length === 1 ? "" : "s"} in scope that the crawl found. This is what the scanners were pointed at. Links that lead out of scope are not listed and were not followed.`}
+            />
+            <SiteMap roots={tree} />
           </Panel>
         ) : null}
 
@@ -63,7 +80,10 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             <dt className="text-ink-3">Scope</dt>
             <dd className="font-mono text-[13px] break-all">{snapshot ? describeScope(snapshot.scope) : ""}</dd>
             <dt className="text-ink-3">Profile</dt>
-            <dd>{scan.profile ? PROFILE_INFO[scan.profile].label : ""}</dd>
+            <dd>
+              {scan.profile ? PROFILE_INFO[scan.profile].label : ""}
+              {scan.profile && PROFILE_INFO[scan.profile].intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
+            </dd>
             {scan.summary ? (
               <>
                 <dt className="text-ink-3">Requests</dt>
@@ -71,7 +91,24 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                   <span className="font-mono text-[13px] font-medium tabular-nums">{formatCount(scan.summary.egress.allowed)}</span> allowed by the egress proxy,{" "}
                   <span className="font-mono text-[13px] font-medium tabular-nums">{formatCount(scan.summary.egress.refused)}</span> refused
                   {scan.summary.egress.refusedHosts.length > 0 ? (
-                    <span className="font-mono text-[13px] break-all text-ink-2"> ({scan.summary.egress.refusedHosts.join(", ")})</span>
+                    <>
+                      . Refused, because they are not this target:{" "}
+                      <span className="font-mono text-[13px] break-all text-ink-2">
+                        {/* All of them (the summary keeps at most 50): this list is how a reader checks where the scan was stopped. */}
+                        {scan.summary.egress.refusedHosts.join(", ")}
+                      </span>
+                    </>
+                  ) : null}
+                  {scan.summary.egress.refusedMethods ? (
+                    <>
+                      . Also refused, because this profile does not send them:{" "}
+                      <span className="font-mono text-[13px] text-ink-2">
+                        {Object.entries(scan.summary.egress.refusedMethods)
+                          .sort(([a], [b]) => a.localeCompare(b))
+                          .map(([method, n]) => `${formatCount(n)} ${method}`)
+                          .join(", ")}
+                      </span>
+                    </>
                   ) : null}
                 </dd>
               </>

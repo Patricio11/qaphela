@@ -15,6 +15,13 @@
       "when": 1797292168330,
       "tag": "0001_scan_summary_cancel",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797311831449,
+      "tag": "0002_site_map",
+      "breakpoints": true
     }
   ]
 }

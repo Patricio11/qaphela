@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useState, useTransition } from "react";
 import { removeTargetAction, saveTargetAction } from "@/app/(app)/targets/actions";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { PROFILES } from "@/lib/engine/types";
-import { AVAILABLE_PROFILES, PROFILE_INFO } from "@/lib/targets/validate";
+import { AVAILABLE_PROFILES, DEEP_CONFIRMATION, PROFILE_INFO } from "@/lib/targets/validate";
 
 export interface TargetFormValues {
   id: string;
@@ -34,6 +35,8 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [profile, setProfile] = useState(target?.profile ?? "standard");
+  // Never pre-ticked, not even when editing a target that is already Deep: the confirmation is made each time.
+  const [deepConfirmed, setDeepConfirmed] = useState(false);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -47,10 +50,12 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         pathPrefixes: text("pathPrefixes"),
         profile,
         notes: text("notes"),
+        deepConfirmed,
       });
       if (result.ok) {
         setErrors({});
         setOpen(false);
+        setDeepConfirmed(false);
         toast({ title: target ? "Target saved." : "Target registered." });
         router.refresh();
       } else {
@@ -92,7 +97,16 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
             error={errors.pathPrefixes}
             hint="Path prefixes the scan stays under, one per line. Leave empty for everything under the base URL's path."
           />
-          <Select label="Profile" options={PROFILE_OPTIONS} value={profile} onValueChange={setProfile} error={errors.profile} hint={info ? `${info.runs} Not intrusive.` : undefined} />
+          <Select label="Profile" options={PROFILE_OPTIONS} value={profile} onValueChange={setProfile} error={errors.profile} hint={info?.runs} />
+          {info?.intrusive ? (
+            <div className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
+              <p className="text-ink">
+                <span className="font-medium">Deep is intrusive.</span> It sends attack-shaped requests to find injection, cross-site scripting and request forgery. It never runs a check meant to
+                destroy data or overload the target, but any active probing can leave test values in logs or trip an alarm. Use it only on a target you control.
+              </p>
+              <Checkbox label={DEEP_CONFIRMATION} checked={deepConfirmed} onCheckedChange={setDeepConfirmed} error={errors.deepConfirmed} />
+            </div>
+          ) : null}
           <Textarea label="Notes (optional)" name="notes" defaultValue={target?.notes} error={errors.notes} />
           <div className="flex justify-end gap-2">
             <Button onClick={() => setOpen(false)}>Cancel</Button>

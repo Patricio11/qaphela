@@ -91,7 +91,7 @@ itself (`host.docker.internal`) scans correctly, because the proxy does the reso
 on an internal network plus the bridge can resolve public names (`example.com` resolved), which
 closes the open DNS question from Phase 0.
 
-Screenshots: `docs/completed/phase-1/` (projects, target form, targets, scan done, scan cancelled,
+Screenshots: `screenshots/phase-1/` (on this machine only, not in git) (projects, target form, targets, scan done, scan cancelled,
 scan failed, the Next.js scan, scans, findings in light and dark, dashboard, the scan page at 360px).
 
 ## Bugs the tests caught, now fixed

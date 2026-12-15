@@ -211,7 +211,11 @@ does not nag once Docker is back.
 
 - **Site map panel.** On a finished scan, a compact tree of what was crawled and tested: hosts,
   paths, forms and API routes, with a count of findings on each. It answers "what did it actually
-  look at", so an empty result is trustworthy.
+  look at", so an empty result is trustworthy. As built (Phase 2): one root per origin, open to two
+  levels, each node with its URL count and the count of this scan's findings at or below it; each
+  URL says its method, kind (page, API, form, script, asset), status, parameters and which crawl
+  found it. A form that was seen but not submitted says "not requested". Links that lead out of
+  scope are not listed; the scan page's Requests line names the hosts the proxy refused.
 
 - **Severity summary strip.** The answer to the single-score hero. One ruled strip with the five
   counts in mono under their marks: `2 Critical · 5 High · 11 Medium · 9 Low · 14 Info`. No gauge,
@@ -223,10 +227,17 @@ does not nag once Docker is back.
 - **Profile picker.** The four profiles (section B of the roadmap) as a radio list, each with a
   one-line description of what it runs and whether it is intrusive. Choosing Deep shows a short,
   plain confirmation that it sends active probes and must only be used on a target you control.
+  As built (Phase 2): a select of the three profiles that exist (Recon, Standard, Deep) with what
+  the chosen one runs as the hint. Deep opens a ruled warning block in the medium severity tint
+  with one checkbox carrying the full sentence of consent. The form cannot be saved without it,
+  and the server checks it again. A Deep scan carries the word "Intrusive" on its page.
 
 - **Status control.** A finding's state: New, Triaged, Confirmed, False positive, Accepted, Fixed,
   each a menu item, each needing a note for the suppressing ones. A suppressed finding stays
-  suppressed on the next scan (Part B, Phase 13) and says so.
+  suppressed on the next scan (Part B, Phase 13) and says so. As built (Phase 2): a select, a
+  sentence under it saying what the chosen status means, a note field that turns "required" for
+  False positive and Accepted, and Save. Every change is a row in the finding's History with its
+  note, and an audit entry.
 
 - **Diff view.** After a re-scan, three grouped sections: New, Still open, Resolved, with a
   regression marked where a resolved finding returned.
@@ -234,7 +245,7 @@ does not nag once Docker is back.
 - **Empty, loading, running, failed, blocked states.** One sentence and one action each. Blocked
   names the rule (out of scope, Docker down, stale, role). No illustration.
 
-- **Skeleton, toast, dialog, menu, switch, tabs, table.** One of each, used everywhere.
+- **Skeleton, toast, dialog, menu, switch, checkbox, tabs, table.** One of each, used everywhere.
 
 ### 6.1 Nothing default
 
@@ -282,10 +293,14 @@ are explained in plain words on the form.
 ### Scans (`/scans`, `/scans/[id]`)
 The list of scans with target, profile, when, duration, and summary. The scan page: while running,
 the step list with live logs and the elapsed time; when done, the site map (what was tested) and
-the finding list for that scan, with the diff against the previous scan.
+the finding list for that scan, with the diff against the previous scan. The "What was scanned"
+panel has a Requests line: how many the egress proxy let through, how many it refused and to which
+hosts, and how many it refused for their method because the profile does not send them.
 
 ### Findings (`/findings`, `/findings/[id]`)
 The explorer across the project: filter by severity, category, tool, status, target; sort; search.
+The filters live in the URL, so a filtered list can be bookmarked or sent to someone. "Open" is a
+status filter of its own: everything not False positive, Accepted or Fixed.
 Rows lead with what and where. The finding page: the title and location, the severity with its
 reason, the confidence, the evidence block, the description, the reproduction, the remediation (and
 the AI fix if on), the references, the tools that agreed, the first and last scan it was seen in,

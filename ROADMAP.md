@@ -203,31 +203,47 @@ second scan and the same findings, not duplicates. `docs/completed/PHASE_1_COMPL
 ## Phase 2: Recon and the DAST core
 *Goal: crawl the running app and run the dynamic scanners against it. First real vulnerabilities.*
 
-- [ ] **Crawl and map (`katana`):** discover every page, form, parameter and API route reachable
+*Shipped 2026-12-15. See `docs/completed/PHASE_2_COMPLETE.md` for the proof, the find list and
+what changed from the plan below.*
+
+- [x] **Crawl and map (`katana`):** discover every page, form, parameter and API route reachable
       from the base URL. Store the site map on the scan. The map is what the active scanners are
-      pointed at, and what the dashboard shows as "what was tested".
-- [ ] **OWASP ZAP as a daemon:** start a ZAP container per scan, drive it over its REST API. Import
-      the crawl map (and an OpenAPI or Postman spec if the target has one). Run the **passive**
-      scan always. Run the **active** scan only when the profile is intrusive. Pull alerts, map
-      each to an observation with its request and response as evidence.
-- [ ] **`nuclei`:** the non-intrusive template set by default (CVEs, misconfigurations, exposures,
-      default-login detection that does not actually log in), the intrusive templates only on the
-      intrusive profile.
-- [ ] **`testssl.sh`:** the full TLS report. It speaks raw TCP, so the proxy gains a scoped TCP
-      relay for it.
-- [ ] **`schemathesis`:** when the target has an OpenAPI spec, property-based API testing from it
-      (read-only methods on the default profile).
-- [ ] **An out-of-band listener** on the scan network, so blind SSRF and XXE probes that call back
-      are caught locally and no target data goes to a third-party service.
-- [ ] **The off-scope test:** a crawl is seeded with links to an external host and to another port,
-      and the test asserts from the proxy log that every such request was refused.
-- [ ] **The known-answer target:** OWASP Juice Shop in Docker, registered as a target. The find
-      list goes in the phase document as the first real accuracy number.
-- [ ] **Screens:** the Findings explorer (filters, sort, search, on top of the plain list Phase 1
-      shipped), the finding page with the status control, the site map.
-- [ ] **Runners drop what is not the target's own answer:** every runner filters results through
+      pointed at, and what the dashboard shows as "what was tested". *(2026-12-15. Two passes:
+      plain HTTP, then a headless browser. Forms are recorded, never submitted.)*
+- [x] **OWASP ZAP:** a ZAP container per scan. Import the crawl map. Run the **passive** scan
+      always. Run the **active** scan only when the profile is intrusive. Map each alert to an
+      observation with its request and response as evidence. *(2026-12-15. Changed from the plan:
+      ZAP runs one-shot under its Automation Framework, not as a daemon driven over REST. One
+      plan file in, one report out, nothing listening. The OpenAPI import is left out on purpose:
+      it would make ZAP send the write methods the specification lists.)*
+- [x] **`nuclei`:** the non-intrusive template set by default, the intrusive templates only on the
+      intrusive profile. *(2026-12-15. Templates baked into our own image and sorted by request
+      method when it is built: Standard runs only templates whose every request is GET, HEAD or
+      OPTIONS; Deep adds POST; no profile runs a template that sends PUT, DELETE or PATCH.
+      Default-login templates are not shipped at all.)*
+- [x] **`testssl.sh`:** the full TLS report. It speaks raw TCP, so the proxy gains a scoped TCP
+      relay for it. *(2026-12-15)*
+- [x] **`schemathesis`:** when the target has an OpenAPI spec, property-based API testing from it
+      (read-only methods on the default profile). *(2026-12-15. GET only on every profile for
+      now. Write methods wait for Phase 3, when a scan has an identity and a target built for it.)*
+- [x] **An out-of-band listener**, so blind SSRF probes that call back are caught locally and no
+      target data goes to a third-party service. *(2026-12-15. SSRF only, local targets only,
+      Deep only. XXE probes wait for a request body to put them in: Phase 3.)*
+- [x] **The off-scope test:** a crawl is seeded with links to an external host and to another port,
+      and the test asserts from the proxy log that every such request was refused. *(2026-12-15.
+      It also runs a server on the other port and asserts that nothing ever reached it.)*
+- [x] **The known-answer target:** OWASP Juice Shop in Docker, registered as a target. The find
+      list goes in the phase document as the first real accuracy number. *(2026-12-15)*
+- [x] **Screens:** the Findings explorer (filters, sort, search, on top of the plain list Phase 1
+      shipped), the finding page with the status control, the site map. *(2026-12-15)*
+- [x] **Runners drop what is not the target's own answer:** every runner filters results through
       `inScope()` and checks the proxy log, as the httpx runner does, because a proxy refusal or a
-      proxy 502 looks like a response to the tool.
+      proxy 502 looks like a response to the tool. *(2026-12-15)*
+- [x] **Added while building: the method rule.** The egress proxy is told which request methods
+      the profile may send and refuses the rest: GET, HEAD and OPTIONS unless the profile is
+      intrusive, POST as well when it is, never PUT, DELETE or PATCH. Found necessary when the
+      first Standard scan was seen, in the proxy log, to send POST and DELETE from nuclei
+      templates, and when the browser crawl of Qaphela's own dashboard tried a POST. *(2026-12-15)*
 
 **Done when:** a scan of Juice Shop finds the expected vulnerability classes with evidence, a scan
 of your own Next.js app returns a real (hopefully short) list, the off-scope test is green, and no
@@ -295,6 +311,13 @@ page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPL
 
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
+- [ ] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
+      `.git/config`, the missing headers and the cookie flags, as separate findings today. Link
+      them as one finding with both evidences.
+- [ ] **Send less** (carried from Phase 2): choose nuclei templates by the technologies httpx and
+      the crawl detected, so an Express app is not asked for four thousand other products' paths.
+      A Standard scan sends about 7,000 requests today, and that was enough to exhaust a target
+      that leaks memory per request (Juice Shop). Add a per-target request budget beside it.
 - [ ] **Correlation through the route inventory:** a SAST observation in a file that serves a
       route, and a DAST observation on that route in a matching category, are linked as one
       finding with both evidences and a higher confidence.
@@ -549,12 +572,16 @@ without a paid plan).
 | Profile | Runs | Intrusive | Default |
 |---------|------|-----------|---------|
 | Recon | httpx, katana, config, testssl | no | |
-| Standard | Recon plus ZAP passive, nuclei (safe templates), schemathesis (read-only), all SAST and supply chain | no | yes |
-| Deep | Standard plus ZAP active scan, nuclei intrusive templates, the sqlmap verifier | yes (opt-in, rate-limited) | |
+| Standard | Recon plus ZAP passive, nuclei (read-only templates), schemathesis (read-only), all SAST and supply chain | no | yes |
+| Deep | Standard plus ZAP active scan, nuclei intrusive templates, the out-of-band SSRF probe, the sqlmap verifier | yes (opt-in, rate-limited) | |
 | Authenticated | any of the above, with scan identities (Phase 3); adds the replay | as chosen | |
 
 Nothing destructive runs in any profile (Rule 7). "Intrusive" means active probing that sends
 crafted but non-destructive requests, and it is always opt-in and labelled.
+
+The egress proxy holds each profile to its request methods (built in Phase 2): Recon and Standard
+may send GET, HEAD and OPTIONS; Deep may also send POST; nothing may send PUT, DELETE or PATCH.
+Saving a target on Deep needs a ticked confirmation, checked on the server.
 
 ## C. Known-answer targets (the planted bugs)
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RichText } from "@/components/ui/rich-text";
@@ -51,7 +52,11 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
           {open ? <ChevronDown size={16} strokeWidth={1.5} className="shrink-0" /> : <ChevronRight size={16} strokeWidth={1.5} className="shrink-0" />}
         </Button>
         <div className="min-w-0 flex-1 basis-72">
-          <h3 className="text-[15px] font-semibold text-ink">{finding.title}</h3>
+          <h3 className="text-[15px] font-semibold break-words text-ink">
+            <Link href={`/findings/${finding.id}`} className="text-ink hover:text-blue">
+              {finding.title}
+            </Link>
+          </h3>
           <p className="font-mono text-[13px] break-all text-ink-2">{locationText(finding.location)}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <Tag>{CATEGORY_WORD[finding.category]}</Tag>
@@ -76,7 +81,7 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
       {open ? (
         <div className="flex flex-col gap-4 border-t border-rule px-5 py-4 pl-[52px] max-sm:pl-5">
           <Section title="What it is">
-            <p className="break-words text-ink">
+            <p className="break-words whitespace-pre-line text-ink">
               <RichText text={finding.description} />
             </p>
           </Section>
@@ -111,6 +116,11 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
               </ul>
             </Section>
           ) : null}
+          <p>
+            <Link href={`/findings/${finding.id}`} className="font-medium">
+              Open the finding to change its status
+            </Link>
+          </p>
         </div>
       ) : null}
     </li>

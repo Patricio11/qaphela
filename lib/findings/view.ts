@@ -21,6 +21,28 @@ export interface FindingView {
   evidence: { tool: string; ruleId: string; evidence: Evidence }[];
 }
 
+/** The explorer's filter bar, as it arrives in the URL. Every field is optional and untrusted. */
+export interface FindingFilters {
+  severity?: string;
+  category?: string;
+  /** A finding status, or "open" for new, triaged and confirmed together. */
+  status?: string;
+  tool?: string;
+  targetId?: string;
+  q?: string;
+  sort?: string;
+}
+
+export const FINDING_SORTS = [
+  { value: "severity", label: "Highest severity" },
+  { value: "newest", label: "First seen, newest" },
+  { value: "updated", label: "Last seen, newest" },
+  { value: "title", label: "Title, A to Z" },
+] as const;
+
+/** A status change to one of these hides the finding from the open counts, so it needs a reason (Rule 6). */
+export const NOTE_REQUIRED: FindingStatus[] = ["false_positive", "accepted"];
+
 /** Where it is, as one mono line: `GET http://localhost:3000/ [server]`, `src/a.ts:12`, `lodash`, `db:5432/tcp`. */
 export function locationText(location: FindingLocation): string {
   switch (location.kind) {

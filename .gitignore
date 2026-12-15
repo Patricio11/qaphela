@@ -15,3 +15,6 @@ playwright-report/
 test-results/
 coverage/
 *.log
+
+# screenshots: proof for the phase documents, kept on this machine only
+screenshots/

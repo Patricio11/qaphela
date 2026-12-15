@@ -1,11 +1,11 @@
-import { and, asc, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { SEVERITIES, type Severity } from "@/lib/engine/types";
-import type { FindingView } from "@/lib/findings/view";
+import { and, asc, count, desc, eq, gt, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
+import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
+import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import type { Db } from "./client";
-import { findings, observations, projects, scans, scanStepLogs, scanSteps, targets } from "./schema";
+import { findings, findingStatusHistory, observations, projects, scans, scanStepLogs, scanSteps, scanUrls, targets, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
-const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
+export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
 
 const emptyCounts = () => Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
 
@@ -121,20 +121,50 @@ export async function scanProgress(db: Db, scanId: string, afterLogId: number) {
 /** Highest severity first, then the order they were first stored. */
 const SEVERITY_RANK = sql`array_position(array['critical','high','medium','low','info'], ${findings.severity})`;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The filter bar's choices as SQL. Anything that is not a known word is ignored, never passed through. */
+function filterConditions(filters: FindingFilters | undefined): (SQL | undefined)[] {
+  if (!filters) return [];
+  const severity = SEVERITIES.find((s) => s === filters.severity);
+  const category = CATEGORIES.find((c) => c === filters.category);
+  const status = FINDING_STATUSES.find((st) => st === filters.status);
+  const q = filters.q?.trim();
+  const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  return [
+    severity ? eq(findings.severity, severity) : undefined,
+    category ? eq(findings.category, category) : undefined,
+    filters.status === "open" ? inArray(findings.status, [...OPEN_STATUSES]) : status ? eq(findings.status, status) : undefined,
+    filters.targetId && UUID.test(filters.targetId) ? eq(findings.targetId, filters.targetId) : undefined,
+    filters.tool ? sql`${findings.id} in (select ${observations.findingId} from ${observations} where ${observations.tool} = ${filters.tool})` : undefined,
+    like
+      ? or(ilike(findings.title, like), ilike(findings.description, like), ilike(sql`${findings.location}->>'value'`, like), ilike(sql`coalesce(${findings.cwe}, '')`, like))
+      : undefined,
+  ];
+}
+
+const SORTS = {
+  severity: [SEVERITY_RANK, asc(findings.createdAt)],
+  newest: [desc(findings.createdAt)],
+  updated: [desc(findings.updatedAt)],
+  title: [asc(findings.title)],
+} as const;
+
 /**
  * Findings as the list shows them. With `scanId`: the findings that scan observed, each with that
  * scan's evidence. Without: every finding of the project, each with its most recent evidence.
  */
-export async function findingViews(db: Db, filter: { projectId: string; scanId?: string }): Promise<FindingView[]> {
+export async function findingViews(db: Db, filter: { projectId: string; scanId?: string; filters?: FindingFilters }): Promise<FindingView[]> {
   const seenInScan = filter.scanId
     ? inArray(findings.id, db.select({ id: observations.findingId }).from(observations).where(eq(observations.scanId, filter.scanId)))
     : undefined;
+  const sort = SORTS[(filter.filters?.sort ?? "severity") as keyof typeof SORTS] ?? SORTS.severity;
   const rows = await db
     .select({ finding: findings, targetName: targets.name })
     .from(findings)
     .innerJoin(targets, eq(targets.id, findings.targetId))
-    .where(and(eq(findings.projectId, filter.projectId), seenInScan))
-    .orderBy(SEVERITY_RANK, asc(findings.createdAt))
+    .where(and(eq(findings.projectId, filter.projectId), seenInScan, ...filterConditions(filter.filters)))
+    .orderBy(...sort)
     .limit(500);
   if (rows.length === 0) return [];
 
@@ -174,3 +204,74 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence }) => ({ tool, ruleId, evidence })),
   }));
 }
+
+/** What the filter bar can offer for this project: only values that have at least one finding. */
+export async function findingFacets(db: Db, projectId: string) {
+  const [toolRows, targetRows, categoryRows, [total]] = await Promise.all([
+    db.selectDistinct({ tool: observations.tool }).from(observations).where(eq(observations.projectId, projectId)).orderBy(asc(observations.tool)),
+    db.selectDistinct({ id: targets.id, name: targets.name }).from(targets).innerJoin(findings, eq(findings.targetId, targets.id)).where(eq(targets.projectId, projectId)).orderBy(asc(targets.name)),
+    db.selectDistinct({ category: findings.category }).from(findings).where(eq(findings.projectId, projectId)),
+    db.select({ n: count() }).from(findings).where(eq(findings.projectId, projectId)),
+  ]);
+  return {
+    tools: toolRows.map((r) => r.tool),
+    targets: targetRows,
+    categories: categoryRows.map((r) => r.category as Category),
+    total: total?.n ?? 0,
+  };
+}
+
+/** Everything the finding page shows: the finding, each tool's latest evidence, the scans that bound it, and its status history. */
+export async function findingDetail(db: Db, findingId: string) {
+  const [row] = await db
+    .select({ finding: findings, targetName: targets.name, targetUrl: targets.baseUrl })
+    .from(findings)
+    .innerJoin(targets, eq(targets.id, findings.targetId))
+    .where(eq(findings.id, findingId))
+    .limit(1);
+  if (!row) return null;
+  const [evidence, history, scanRows, [seen]] = await Promise.all([
+    db
+      .selectDistinctOn([observations.tool, observations.ruleId], {
+        tool: observations.tool,
+        ruleId: observations.ruleId,
+        toolSeverity: observations.toolSeverity,
+        evidence: observations.evidence,
+        scanId: observations.scanId,
+        at: observations.createdAt,
+      })
+      .from(observations)
+      .where(eq(observations.findingId, findingId))
+      .orderBy(observations.tool, observations.ruleId, desc(observations.createdAt)),
+    db
+      .select({ id: findingStatusHistory.id, from: findingStatusHistory.fromStatus, to: findingStatusHistory.toStatus, note: findingStatusHistory.note, at: findingStatusHistory.at, userName: users.name })
+      .from(findingStatusHistory)
+      .leftJoin(users, eq(users.id, findingStatusHistory.userId))
+      .where(eq(findingStatusHistory.findingId, findingId))
+      .orderBy(desc(findingStatusHistory.at)),
+    db.select({ id: scans.id, queuedAt: scans.queuedAt }).from(scans).where(inArray(scans.id, [row.finding.firstSeenScanId, row.finding.lastSeenScanId])),
+    db.select({ scans: sql<number>`count(distinct ${observations.scanId})::int` }).from(observations).where(eq(observations.findingId, findingId)),
+  ]);
+  return {
+    ...row,
+    evidence,
+    history,
+    firstSeen: scanRows.find((s) => s.id === row.finding.firstSeenScanId) ?? null,
+    lastSeen: scanRows.find((s) => s.id === row.finding.lastSeenScanId) ?? null,
+    scansSeenIn: seen?.scans ?? 0,
+  };
+}
+
+export type FindingDetail = NonNullable<Awaited<ReturnType<typeof findingDetail>>>;
+
+/** A scan's site map, in the order it was stored. */
+export async function scanSiteMap(db: Db, scanId: string): Promise<SiteMapEntry[]> {
+  return db
+    .select({ method: scanUrls.method, url: scanUrls.url, kind: scanUrls.kind, source: scanUrls.source, statusCode: scanUrls.statusCode, params: scanUrls.params })
+    .from(scanUrls)
+    .where(eq(scanUrls.scanId, scanId))
+    .orderBy(asc(scanUrls.id))
+    .limit(5000);
+}
+
+export type { FindingStatus };

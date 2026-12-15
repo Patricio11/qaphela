@@ -49,6 +49,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         description: draft.description,
         remediation: draft.remediation,
         references: draft.references,
+        ...(draft.cvssVector ? { cvssVector: draft.cvssVector } : {}),
       };
 
       let findingId: string;

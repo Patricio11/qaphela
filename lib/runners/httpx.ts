@@ -10,6 +10,8 @@ export interface HttpxOptions {
   /** The egress proxy. Omitted only by the self-test's isolation step, which must reach nothing. */
   proxyUrl?: string;
   timeoutSeconds?: number;
+  /** Report only responses whose body matches this regular expression. */
+  matchRegex?: string;
 }
 
 export function httpxCommand(options: HttpxOptions): string[] {
@@ -33,6 +35,7 @@ export function httpxCommand(options: HttpxOptions): string[] {
     "0",
   ];
   if (options.proxyUrl) args.push("-http-proxy", options.proxyUrl);
+  if (options.matchRegex) args.push("-match-regex", options.matchRegex);
   for (const url of options.urls) args.push("-u", url);
   return args;
 }

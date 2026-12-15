@@ -16,6 +16,15 @@ describe("summariseEgress", () => {
       ]),
     ).toEqual({ allowed: 2, refused: 3, refusedHosts: ["cdn.example.net:80", "example.com:443"] });
   });
+  it("counts a refusal for the method apart from a refusal for the address", () => {
+    const method = (m: string) => entry({ decision: "deny", method: m, reason: `method not allowed on this profile: ${m}` });
+    expect(summariseEgress([entry({}), method("POST"), method("POST"), method("DELETE"), entry({ decision: "deny", host: "example.com", port: 443, reason: "host and port not in scope" })])).toEqual({
+      allowed: 1,
+      refused: 1,
+      refusedHosts: ["example.com:443"],
+      refusedMethods: { POST: 2, DELETE: 1 },
+    });
+  });
   it("is all zeroes for a scan that made no request", () => {
     expect(summariseEgress([])).toEqual({ allowed: 0, refused: 0, refusedHosts: [] });
   });

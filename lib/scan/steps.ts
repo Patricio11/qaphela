@@ -113,6 +113,14 @@ export class StepError extends Error {
   }
 }
 
+/** Thrown by a step that has nothing to do on this target. The step ends as skipped, with the reason, and the scan goes on. */
+export class StepSkip extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "StepSkip";
+  }
+}
+
 /** Run one step: mark it running, run it, record how it ended. A throw marks it failed and is rethrown. */
 export async function runStep<T>(
   ctx: ScanContext,
@@ -131,6 +139,12 @@ export async function runStep<T>(
     return outcome.value;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof StepSkip) {
+      logger.system(message);
+      await logger.flush();
+      await ctx.db.update(scanSteps).set({ status: "skipped", summary: message, finishedAt: ctx.clock.now() }).where(eq(scanSteps.id, stepId));
+      throw error;
+    }
     logger.system(`Step failed: ${message}`);
     await logger.flush();
     await ctx.db
@@ -147,9 +161,9 @@ export async function runStep<T>(
 }
 
 /** After a failure, the steps that never started are marked skipped, not left looking queued. */
-export async function skipRemainingSteps(ctx: ScanContext): Promise<void> {
+export async function skipRemainingSteps(ctx: ScanContext, reason = "Not run: an earlier step failed."): Promise<void> {
   await ctx.db
     .update(scanSteps)
-    .set({ status: "skipped", summary: "Not run: an earlier step failed." })
+    .set({ status: "skipped", summary: reason })
     .where(and(eq(scanSteps.scanId, ctx.scanId), inArray(scanSteps.status, ["queued", "running"])));
 }

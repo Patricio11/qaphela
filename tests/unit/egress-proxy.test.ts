@@ -2,7 +2,7 @@ import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { proxyConfigFor } from "@/lib/scan/egress";
-import { createEgressProxy, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createPacer, createTcpRelay, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry, relayPlan, requestLineMethod } from "@/scanner-images/egress-proxy/proxy";
 
 /**
  * The off-scope test at the proxy (Rule 1). Real sockets, no Docker: an in-scope upstream, an
@@ -179,7 +179,164 @@ describe("proxyConfigFor", () => {
       allow: [{ host: "localhost", port: 3000 }],
       pathPrefixes: ["/"],
       hostMap: { localhost: "host.docker.internal" },
+      maxRps: 150,
+      methods: ["GET", "HEAD", "OPTIONS"],
     });
+    expect(proxyConfigFor({ origins: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"] }, true).methods).toEqual(["GET", "HEAD", "OPTIONS", "POST"]);
     expect(proxyConfigFor({ origins: [{ host: "staging.example.test", port: 443 }], pathPrefixes: ["/"] }).hostMap).toEqual({});
+  });
+});
+
+describe("pacer", () => {
+  it("spaces requests out and never drops one", () => {
+    let now = 1000;
+    const pace = createPacer(10, () => now);
+    expect(pace()).toBe(0);
+    expect(pace()).toBe(100);
+    expect(pace()).toBe(200);
+    now += 1000;
+    expect(pace()).toBe(0);
+    expect(createPacer(undefined)()).toBe(0);
+    expect(createPacer(0)()).toBe(0);
+  });
+});
+
+describe("scoped TCP relay", () => {
+  it("plans one relay per allowed port, never the proxy's own, never an ambiguous one", () => {
+    const allow = [
+      { host: "a.test", port: 443 },
+      { host: "b.test", port: 8443 },
+      { host: "c.test", port: 8443 },
+      { host: "d.test", port: 8080 },
+    ];
+    expect(relayPlan({ allow }, 8080)).toEqual([{ host: "a.test", port: 443 }]);
+  });
+
+  it("pipes bytes to the one registered origin, whatever the client sends, and logs it", async () => {
+    const upstream = net.createServer((socket) => socket.on("data", (chunk) => socket.write(`echo:${chunk.toString()}`)));
+    const upstreamPort = await listen(upstream);
+    const log: ProxyLogEntry[] = [];
+    const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 200 };
+    const relay = createTcpRelay(config, { host: "localhost", port: upstreamPort }, (entry) => log.push(entry));
+    const relayPort = await listen(relay);
+
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(relayPort, "127.0.0.1", () => socket.write("CONNECT evil.test:443 HTTP/1.1\n\n"));
+      socket.on("data", (chunk) => {
+        resolve(chunk.toString());
+        socket.end();
+      });
+      socket.on("error", reject);
+    });
+    // The bytes are carried as they are: the destination was fixed when the relay was made.
+    expect(reply).toBe("echo:CONNECT evil.test:443 HTTP/1.1\n\n");
+    expect(log).toEqual([expect.objectContaining({ kind: "relay", method: "TCP", host: "localhost", port: upstreamPort, decision: "allow", status: 200 })]);
+    await close(relay);
+    await close(upstream);
+  });
+
+  it("closes a relayed connection that carries nothing", async () => {
+    const upstream = net.createServer(() => {});
+    const upstreamPort = await listen(upstream);
+    const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 100 };
+    const relay = createTcpRelay(config, { host: "localhost", port: upstreamPort }, () => {});
+    const relayPort = await listen(relay);
+    const closed = await new Promise<boolean>((resolve) => {
+      const socket = net.connect(relayPort, "127.0.0.1");
+      socket.on("close", () => resolve(true));
+      socket.on("error", () => resolve(true));
+      setTimeout(() => resolve(false), 2000);
+    });
+    expect(closed).toBe(true);
+    await close(relay);
+    await close(upstream);
+  });
+});
+
+describe("a target that does not answer", () => {
+  it("gets a 504 from the proxy, marked as the proxy's own answer", async () => {
+    const silent = http.createServer(() => {});
+    const silentPort = await listen(silent);
+    const log: ProxyLogEntry[] = [];
+    const proxy = createEgressProxy({ allow: [{ host: "localhost", port: silentPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 100 }, (entry) => log.push(entry));
+    const proxyPort = await listen(proxy);
+    const reply = await viaProxy(proxyPort, `http://localhost:${silentPort}/slow`);
+    expect(reply.status).toBe(504);
+    expect(reply.headers[DENIED_HEADER]).toBe("timeout");
+    expect(log.at(-1)?.reason).toMatch(/^upstream timeout/);
+    proxy.closeAllConnections();
+    silent.closeAllConnections();
+    await close(proxy);
+    await close(silent);
+  });
+
+  it("gets a 502 when nothing is listening", async () => {
+    const dead = net.createServer();
+    const deadPort = await listen(dead);
+    await close(dead);
+    const log: ProxyLogEntry[] = [];
+    const proxy = createEgressProxy({ allow: [{ host: "localhost", port: deadPort }], hostMap: { localhost: "127.0.0.1" } }, (entry) => log.push(entry));
+    const proxyPort = await listen(proxy);
+    const reply = await viaProxy(proxyPort, `http://localhost:${deadPort}/`);
+    expect(reply.status).toBe(502);
+    expect(reply.headers[DENIED_HEADER]).toBe("unreachable");
+    expect(log.at(-1)?.reason).toMatch(/^upstream error/);
+    await close(proxy);
+  });
+});
+
+describe("whole-origin scope", () => {
+  it("lets any path through when the prefix is /, and still checks a narrower prefix strictly", () => {
+    const whole: ProxyConfig = { allow: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"] };
+    expect(decide(whole, "localhost", 3000, "/a%2f..%2fb")).toMatchObject({ allow: true });
+    expect(decide(whole, "localhost", 3000, "//lib../.git/config")).toMatchObject({ allow: true });
+    expect(decide(whole, "evil.test", 3000, "/")).toMatchObject({ allow: false });
+    const narrow: ProxyConfig = { allow: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/api"] };
+    expect(decide(narrow, "localhost", 3000, "/api/%2e%2e/admin")).toMatchObject({ allow: false });
+    expect(decide(narrow, "localhost", 3000, "/api/items")).toMatchObject({ allow: true });
+  });
+});
+
+describe("methods", () => {
+  it("refuses a method the profile does not send, in a plain request and in a plain tunnel, and never forwards it", async () => {
+    const seen: string[] = [];
+    const upstream = http.createServer((req, res) => {
+      seen.push(req.method ?? "");
+      res.end("ok");
+    });
+    const upstreamPort = await listen(upstream);
+    const log: ProxyLogEntry[] = [];
+    const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS"] };
+    const proxy = createEgressProxy(config, (entry) => log.push(entry));
+    const proxyPort = await listen(proxy);
+    const url = `http://localhost:${upstreamPort}/item/1`;
+
+    expect((await viaProxy(proxyPort, url)).status).toBe(200);
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const reply = await viaProxy(proxyPort, url, method);
+      expect(reply.status).toBe(403);
+      expect(reply.headers[DENIED_HEADER]).toBe("denied");
+    }
+    // The same through a tunnel, the way a tool sends a raw request: the read goes through, the write closes the tunnel.
+    const host = `localhost:${upstreamPort}`;
+    const read = await connect(proxyPort, host, `GET /a HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+    expect(read.data).toContain("200 OK");
+    const write = await connect(proxyPort, host, `DELETE /item/1 HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
+    expect(write.data).toBe("");
+
+    expect(seen).toEqual(["GET", "GET"]);
+    const refused = log.filter((entry) => entry.decision === "deny");
+    expect(refused.map((entry) => entry.method)).toEqual(["POST", "PUT", "DELETE", "PATCH", "DELETE"]);
+    expect(refused.every((entry) => entry.reason?.startsWith("method not allowed on this profile:"))).toBe(true);
+    await close(proxy);
+    await close(upstream);
+  });
+
+  it("reads a method only from a real request line", () => {
+    expect(requestLineMethod(Buffer.from("DELETE /item/1 HTTP/1.1\r\nHost: a\r\n\r\n"))).toBe("DELETE");
+    expect(requestLineMethod(Buffer.from("get / HTTP/1.0\n\n"))).toBe("GET");
+    expect(requestLineMethod(Buffer.from([0x16, 0x03, 0x01, 0x02, 0x00]))).toBeNull();
+    expect(requestLineMethod(Buffer.from("name=DELETE /x HTTP/1.1"))).toBeNull();
+    expect(requestLineMethod(Buffer.from("just some body text"))).toBeNull();
   });
 });

@@ -72,6 +72,9 @@ export function inScope(scope: Scope, candidate: string): ScopeDecision {
   const originOk = scope.origins.some((o) => normaliseHost(o.host) === host && o.port === port);
   if (!originOk) return { allowed: false, reason: `host ${host}:${port} is not registered` };
 
+  // The whole origin is in scope: every path on it is, however it is written.
+  if (scope.pathPrefixes.some((prefix) => prefix === "/" || prefix === "")) return { allowed: true };
+
   // Compare the path as the server will see it: decoded once, with dot segments already resolved
   // by the URL parser. An encoded slash or backslash is refused instead of guessed at.
   if (/%2f|%5c/i.test(url.pathname)) return { allowed: false, reason: "encoded path separator" };

@@ -1,25 +1,37 @@
 import Link from "next/link";
+import { FindingFilterBar } from "@/components/findings/finding-filters";
 import { FindingList } from "@/components/findings/finding-list";
 import { NoProject } from "@/components/shell/no-project";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { findingViews } from "@/db/queries";
+import { findingFacets, findingViews } from "@/db/queries";
+import type { FindingFilters } from "@/lib/findings/view";
 import { formatCount } from "@/lib/format";
 import { currentProject } from "@/lib/project";
 
 export const metadata = { title: "Findings" };
 
-export default async function FindingsPage() {
+const FILTER_KEYS = ["severity", "category", "status", "tool", "targetId", "q", "sort"] as const;
+
+export default async function FindingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const project = await currentProject();
   if (!project) return <NoProject title="Findings" />;
-  const found = await findingViews(getDb(), { projectId: project.id });
+  const params = await searchParams;
+  const filters: FindingFilters = {};
+  for (const key of FILTER_KEYS) {
+    const value = params[key];
+    if (typeof value === "string" && value.length > 0 && value.length <= 200) filters[key] = value;
+  }
+  const db = getDb();
+  const [found, facets] = await Promise.all([findingViews(db, { projectId: project.id, filters }), findingFacets(db, project.id)]);
+  const filtered = FILTER_KEYS.some((key) => key !== "sort" && filters[key]);
 
   return (
     <>
       <TopBar title="Findings" />
       <Page>
-        {found.length === 0 ? (
+        {facets.total === 0 ? (
           <Panel className="p-5">
             <p className="font-medium text-ink">No findings yet.</p>
             <p className="mt-1 text-ink-2">
@@ -29,10 +41,15 @@ export default async function FindingsPage() {
         ) : (
           <Panel>
             <PanelHeader
-              title={`${formatCount(found.length)} finding${found.length === 1 ? "" : "s"} in ${project.name}`}
-              note="Highest severity first, each with its latest evidence. Filters, search, the finding page and the status control arrive in Phase 2."
+              title={
+                filtered
+                  ? `${formatCount(found.length)} of ${formatCount(facets.total)} finding${facets.total === 1 ? "" : "s"} in ${project.name}`
+                  : `${formatCount(facets.total)} finding${facets.total === 1 ? "" : "s"} in ${project.name}`
+              }
+              note={found.length >= 500 ? "Showing the first 500. Narrow the filters to see the rest." : "Each finding is listed once, however many scans and tools reported it."}
             />
-            <FindingList findings={found} showTarget />
+            <FindingFilterBar filters={filters} facets={facets} />
+            {found.length === 0 ? <p className="px-5 py-4 text-ink-2">No finding matches these filters.</p> : <FindingList findings={found} showTarget />}
           </Panel>
         )}
       </Page>

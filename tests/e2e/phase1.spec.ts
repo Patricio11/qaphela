@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import http from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { Client } from "pg";
+import { proxyRequests, useProject } from "./helpers";
 
 /**
  * Phase 1, through the real interface, on a production build with the worker and Docker running.
@@ -48,6 +49,8 @@ test.beforeAll(async ({}, testInfo) => {
   await Promise.all([listen(shop, 4390), listen(redirector, 4391), listen(slow, 4392)]);
 });
 
+test.beforeEach(async ({ context }) => useProject(context, PROJECT));
+
 test.afterAll(async () => {
   for (const server of [shop, redirector, slow]) {
     server.closeAllConnections();
@@ -62,6 +65,9 @@ async function registerTarget(page: Page, target: { name: string; baseUrl: strin
   await dialog.getByLabel("Name").fill(target.name);
   await dialog.getByLabel("Base URL").fill(target.baseUrl);
   if (target.paths) await dialog.getByLabel("Path scope (optional)").fill(target.paths);
+  // Recon: the Phase 1 pipeline (probe, then map). The scanning profiles are proven in phase2.spec.ts.
+  await dialog.getByRole("combobox", { name: "Profile" }).click();
+  await page.getByRole("option", { name: "Recon" }).click();
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: target.name })).toBeVisible();
@@ -98,7 +104,7 @@ test("create a project; it becomes the current one", async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("row", { name: new RegExp(PROJECT) })).toContainText("Current");
   await expect(page.getByRole("navigation", { name: "Main" }).first()).toContainText(PROJECT);
-  await page.screenshot({ path: "test-results/p1-projects.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-projects.png", fullPage: true });
 });
 
 test("the target form explains scope and refuses a bad URL", async ({ page }) => {
@@ -113,10 +119,10 @@ test("the target form explains scope and refuses a bad URL", async ({ page }) =>
   await dialog.getByLabel("Base URL").fill("http://admin:pw@localhost:4390");
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog.getByText(/Do not put a username or password in the URL/)).toBeVisible();
-  // Deep is listed but cannot be chosen until it exists.
   await dialog.getByRole("combobox", { name: "Profile" }).click();
-  await expect(page.getByRole("option", { name: "Deep (not built yet)" })).toBeDisabled();
-  await page.screenshot({ path: "test-results/p1-target-form.png" });
+  await expect(page.getByRole("option")).toHaveText(["Recon", "Standard", "Deep"]);
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: "screenshots/phase-1/p1-target-form.png" });
   await page.keyboard.press("Escape");
 });
 
@@ -146,9 +152,10 @@ test("register a target, scan it, watch the steps, read the findings", async ({ 
   await expect(page.getByRole("log").first()).toBeVisible();
   expect(await page.content()).not.toContain(SECRET);
 
-  await expect(page.getByText(/allowed by the egress proxy, 0 refused/)).toBeVisible();
+  // The crawl runs a real browser, and the browser's own background calls are refused like anything else off scope.
+  await expect(page.getByText(/allowed by the egress proxy, [\d,]+ refused/)).toBeVisible();
   await expect(page.getByText("projectdiscovery/httpx:v1.7.1")).toBeVisible();
-  await page.screenshot({ path: "test-results/p1-scan-done.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scan-done.png", fullPage: true });
 });
 
 test("scanning again makes a second scan and the same findings, not duplicates", async ({ page }) => {
@@ -160,19 +167,19 @@ test("scanning again makes a second scan and the same findings, not duplicates",
 
   await page.goto("/findings");
   await expect(page.getByRole("heading", { name: `3 findings in ${PROJECT}` })).toBeVisible();
-  await page.screenshot({ path: "test-results/p1-findings.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-findings.png", fullPage: true });
 
   await page.goto("/scans");
   await expect(page.getByRole("row", { name: /Fixture shop/ })).toHaveCount(2);
-  await page.screenshot({ path: "test-results/p1-scans.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scans.png", fullPage: true });
 
   await page.goto("/targets");
   const card = page.getByRole("region", { name: "Fixture shop" });
   await expect(card).toContainText("Low");
   await expect(card).toContainText("Info");
-  await page.screenshot({ path: "test-results/p1-targets.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-targets.png", fullPage: true });
   await page.goto("/");
-  await page.screenshot({ path: "test-results/p1-dashboard.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-dashboard.png", fullPage: true });
 });
 
 test("a target that redirects off scope: nothing is sent to the other host", async ({ page }) => {
@@ -181,12 +188,13 @@ test("a target that redirects off scope: nothing is sent to the other host", asy
   await scan(page, "Redirector");
   await expect(scanStatus(page)).toContainText("Done", { timeout: 90_000 });
   await expect(page.getByText("This scan observed nothing to report.", { exact: false })).toBeVisible();
-  // Every request the scan made went to the registered host. None was sent on to example.com.
-  await expect(page.getByText(/allowed by the egress proxy, 0 refused/)).toBeVisible();
-  await page.getByRole("button", { name: /Show the log for: Start the egress proxy/ }).click();
-  const proxyLog = page.getByRole("log");
-  await expect(proxyLog).toContainText('"host":"localhost","port":4391');
-  await expect(proxyLog).not.toContainText("example.com");
+  // Every request the proxy let through went to the registered host. The crawler asked for example.com and was refused.
+  const requests = await proxyRequests(page.url().split("/").pop() ?? "");
+  const allowed = requests.filter((r) => r.decision === "allow");
+  expect(allowed.length).toBeGreaterThan(0);
+  for (const request of allowed) expect(`${request.host}:${request.port}`).toBe("localhost:4391");
+  expect(requests.filter((r) => r.decision === "deny").map((r) => r.host)).toContain("example.com");
+  await expect(page.getByText(/Refused, because they are not this target/)).toContainText("example.com:80");
 });
 
 test("cancelling a running scan stops its containers", async ({ page }) => {
@@ -198,7 +206,7 @@ test("cancelling a running scan stops its containers", async ({ page }) => {
   await expect(scanStatus(page)).toContainText("Cancelled", { timeout: 60_000 });
   await expect(page.getByRole("button", { name: /Cancel/ })).toBeHidden();
   expect(leftovers()).toBe("");
-  await page.screenshot({ path: "test-results/p1-scan-cancelled.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scan-cancelled.png", fullPage: true });
 });
 
 test("a target that is not running fails with a sentence that says what to do", async ({ page }) => {
@@ -208,19 +216,20 @@ test("a target that is not running fails with a sentence that says what to do", 
   await expect(scanStatus(page)).toContainText("Failed", { timeout: 90_000 });
   await expect(page.getByText(/The target did not answer at http:\/\/localhost:4399\/\. Check that it is running/).first()).toBeVisible();
   expect(leftovers()).toBe("");
-  await page.screenshot({ path: "test-results/p1-scan-failed.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scan-failed.png", fullPage: true });
 });
 
 test("a real Next.js app: Qaphela scans its own dashboard", async ({ page }) => {
-  test.setTimeout(120_000);
+  // A real app has real pages: the two crawl passes take a few minutes between them.
+  test.setTimeout(480_000);
   await registerTarget(page, { name: "Qaphela dashboard", baseUrl: "http://localhost:4310" });
   await scan(page, "Qaphela dashboard");
-  await expect(scanStatus(page)).toContainText("Done", { timeout: 90_000 });
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 420_000 });
   const row = page.getByRole("listitem").filter({ hasText: "X-Powered-By header names the framework" });
   await row.getByRole("button", { name: /Show the evidence/ }).click();
   await expect(row).toContainText("x-powered-by: Next.js");
   await expect(row).toContainText("poweredByHeader: false");
-  await page.screenshot({ path: "test-results/p1-scan-nextjs.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scan-nextjs.png", fullPage: true });
 });
 
 test("no screen with data on it scrolls sideways at 1280, 820 or 360px", async ({ page }) => {
@@ -239,14 +248,14 @@ test("no screen with data on it scrolls sideways at 1280, 820 or 360px", async (
   }
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(scanHref ?? "/scans");
-  await page.screenshot({ path: "test-results/p1-scan-360.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-scan-360.png", fullPage: true });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/findings");
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await page.getByRole("button", { name: /Show the evidence for: Server header/ }).click();
-  await page.screenshot({ path: "test-results/p1-findings-dark.png", fullPage: true });
+  await page.screenshot({ path: "screenshots/phase-1/p1-findings-dark.png", fullPage: true });
 });
 
 test("edit a target, then remove it with its scans and findings", async ({ page }) => {

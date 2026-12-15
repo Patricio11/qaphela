@@ -22,14 +22,14 @@ test.describe("the shell", () => {
     await expect(page.getByText("Open findings")).toBeVisible();
     for (const word of ["Critical", "High", "Medium", "Low", "Info"]) await expect(page.getByText(word, { exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await page.screenshot({ path: "test-results/dashboard-light.png", fullPage: true });
+    await page.screenshot({ path: "screenshots/phase-0/dashboard-light.png", fullPage: true });
 
     await page.getByRole("button", { name: "Switch to dark theme" }).first().click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     // The stored theme is applied by the inline script before the first paint of the next load.
     await page.reload({ waitUntil: "commit" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await page.screenshot({ path: "test-results/dashboard-dark.png", fullPage: true });
+    await page.screenshot({ path: "screenshots/phase-0/dashboard-dark.png", fullPage: true });
   });
 
   test("a phone gets the bottom tab bar and the More sheet", async ({ page }) => {
@@ -38,7 +38,7 @@ test.describe("the shell", () => {
     await page.getByRole("button", { name: "More" }).click();
     await page.getByRole("link", { name: "Integrations" }).click();
     await expect(page.getByRole("heading", { name: "Integrations", level: 1 })).toBeVisible();
-    await page.screenshot({ path: "test-results/integrations-360.png", fullPage: true });
+    await page.screenshot({ path: "screenshots/phase-0/integrations-360.png", fullPage: true });
   });
 });
 
@@ -46,7 +46,7 @@ test.describe("Docker and the self-test", () => {
   test("the health panel lists every pinned image as present", async ({ page }) => {
     await page.goto("/integrations");
     await expect(page.getByText(/Docker engine .* reachable/)).toBeVisible();
-    for (const image of ["hello-world:linux", "projectdiscovery/httpx:v1.7.1", "qaphela/egress-proxy:0.1.0"]) {
+    for (const image of ["hello-world:linux", "projectdiscovery/httpx:v1.7.1", "qaphela/egress-proxy:0.2.0", "projectdiscovery/katana:v1.9.0", "zaproxy/zap-stable:2.17.1", "qaphela/nuclei:3.11.1-t10.5.4", "qaphela/oob:0.1.0"]) {
       await expect(page.getByRole("row", { name: new RegExp(image) })).toContainText("Present");
     }
   });
@@ -66,6 +66,6 @@ test.describe("Docker and the self-test", () => {
 
     await page.getByRole("button", { name: /Show the log for: Start the egress proxy/ }).click();
     await expect(page.getByText(/"decision":"deny"/).first()).toBeVisible();
-    await page.screenshot({ path: "test-results/selftest-passed.png", fullPage: true });
+    await page.screenshot({ path: "screenshots/phase-0/selftest-passed.png", fullPage: true });
   });
 });

@@ -27,6 +27,8 @@ export interface SandboxOptions {
   scanId: string;
   image: string;
   cmd?: string[];
+  /** Replaces the image's entrypoint. Used to wrap a tool in `sh -c` so its report can be printed to stdout. */
+  entrypoint?: string[];
   env?: Record<string, string>;
   /** Default "65534:65534" (nobody). Set only when an image cannot run without its own user. */
   user?: string;
@@ -66,6 +68,7 @@ function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
   return {
     Image: o.image,
     Cmd: o.cmd,
+    ...(o.entrypoint ? { Entrypoint: o.entrypoint } : {}),
     // HOME points at the scratch space: many tools write a config or cache directory on start.
     Env: Object.entries({ HOME: "/tmp", ...o.env }).map(([k, v]) => `${k}=${v}`),
     User: o.user ?? NOBODY,
@@ -191,6 +194,8 @@ export async function runContainer(options: RunOptions, docker: Docker = getDock
 
 export interface ServiceHandle {
   id: string;
+  /** The loopback port Docker gave a published container port, or null. */
+  hostPort(containerPort: number): Promise<number | null>;
   /** Resolves when a line matching the predicate has been logged, or rejects after the timeout or if the service exits. */
   waitForLine(predicate: (line: string) => boolean, timeoutMs: number): Promise<string>;
   stop(): Promise<void>;
@@ -201,12 +206,22 @@ export interface ServiceOptions extends SandboxOptions {
   egressNetwork?: string;
   /** Extra /etc/hosts entries, e.g. "host.docker.internal:host-gateway". */
   extraHosts?: string[];
+  /**
+   * A container port to publish on this machine's loopback address, on a port Docker picks. Used
+   * only by the out-of-band listener, which a local target must be able to call.
+   */
+  publishPort?: number;
 }
 
 /** Start a long-lived container (the egress proxy, later ZAP) in the sandbox. */
 export async function startService(options: ServiceOptions, docker: Docker = getDocker()): Promise<ServiceHandle> {
   const create = createOptions(options);
   if (options.extraHosts) create.HostConfig = { ...create.HostConfig, ExtraHosts: options.extraHosts };
+  if (options.publishPort) {
+    const port = `${options.publishPort}/tcp`;
+    create.ExposedPorts = { [port]: {} };
+    create.HostConfig = { ...create.HostConfig, PortBindings: { [port]: [{ HostIp: "127.0.0.1", HostPort: "" }] } };
+  }
   const container = await docker.createContainer(create);
 
   const seen: string[] = [];
@@ -247,6 +262,11 @@ export async function startService(options: ServiceOptions, docker: Docker = get
 
   return {
     id: container.id,
+    async hostPort(containerPort) {
+      const info = await container.inspect();
+      const bound = info.NetworkSettings.Ports[`${containerPort}/tcp`]?.[0]?.HostPort;
+      return bound ? Number(bound) : null;
+    },
     waitForLine(predicate, timeoutMs) {
       const already = seen.find(predicate);
       if (already !== undefined) return Promise.resolve(already);

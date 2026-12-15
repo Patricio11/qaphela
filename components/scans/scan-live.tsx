@@ -44,6 +44,7 @@ export function ScanLive({ initial }: { initial: ScanProgress }) {
       if (!result.ok) toast({ title: "The scan was not cancelled.", detail: result.error, tone: "error" });
     });
 
+  const failedSteps = progress.steps.filter((step) => step.status === "failed").length;
   const duration = scan.startedAt && scan.finishedAt ? formatDuration(new Date(scan.finishedAt).getTime() - new Date(scan.startedAt).getTime()) : null;
 
   return (
@@ -73,6 +74,11 @@ export function ScanLive({ initial }: { initial: ScanProgress }) {
         ) : null}
       </div>
       {scan.error ? <p className="border-b border-rule px-5 py-3 break-words text-sev-high">{scan.error}</p> : null}
+      {failedSteps > 0 && scan.status === "done" ? (
+        <p className="border-b border-rule px-5 py-3 break-words text-ink">
+          {failedSteps === 1 ? "One step failed" : `${failedSteps} steps failed`}. The scan carried on, so the results below are from the other steps only. Open the failed step to see why.
+        </p>
+      ) : null}
       <StepList steps={progress.steps} logs={progress.logs} />
     </Panel>
   );

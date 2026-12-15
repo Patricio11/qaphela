@@ -66,7 +66,7 @@ The unit tests cover the same ground without Docker: the proxy refuses an off-sc
 port, a redirect that leaves scope, a URL with credentials and a malformed CONNECT, and the
 off-scope server in the test records zero connections.
 
-Screenshots: `docs/completed/phase-0/` (`dashboard-light.png`, `dashboard-dark.png`,
+Screenshots: `screenshots/phase-0/` (on this machine only, not in git) (`dashboard-light.png`, `dashboard-dark.png`,
 `integrations-360.png`, `selftest-passed.png`).
 
 ## What was not proven, and what is known

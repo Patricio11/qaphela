@@ -1,0 +1,186 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { EvidenceBlock } from "@/components/findings/evidence-block";
+import { SeverityMark } from "@/components/findings/severity";
+import { StatusControl } from "@/components/findings/status-control";
+import { Page, TopBar } from "@/components/shell/top-bar";
+import { LocalTime } from "@/components/ui/local-time";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { RichText } from "@/components/ui/rich-text";
+import { getDb } from "@/db/client";
+import { findingDetail } from "@/db/queries";
+import { CATEGORY_WORD, locationText, STATUS_WORD } from "@/lib/findings/view";
+import { formatCount } from "@/lib/format";
+
+export const metadata = { title: "Finding" };
+
+const VERIFICATION_WORD = {
+  unverified: "Not verified by a second method yet (Phase 5)",
+  verified: "Verified by a second method",
+  refuted: "A second method could not reproduce it",
+} as const;
+
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col gap-2 break-words text-ink">
+      {text.split(/\n{2,}/).map((paragraph, index) => (
+        <p key={index} className="whitespace-pre-line">
+          <RichText text={paragraph} />
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export default async function FindingPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const detail = await findingDetail(getDb(), id);
+  if (!detail) notFound();
+  const { finding } = detail;
+  const tools = [...new Set(detail.evidence.map((e) => e.tool))];
+
+  return (
+    <>
+      <TopBar title="Finding">
+        <Link href="/findings" className="font-medium whitespace-nowrap">
+          All findings
+        </Link>
+      </TopBar>
+      <Page>
+        <Panel className="flex flex-col gap-2 px-5 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+            <h2 className="min-w-0 flex-1 basis-80 text-[20px] font-semibold tracking-[-0.01em] break-words text-ink">{finding.title}</h2>
+            <SeverityMark severity={finding.severity} />
+          </div>
+          <p className="font-mono text-[13px] break-all text-ink-2">{locationText(finding.location)}</p>
+        </Panel>
+
+        <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-lg:grid-cols-1">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Panel>
+              <PanelHeader title="What it is" />
+              <div className="px-5 py-4">
+                <Prose text={finding.description} />
+              </div>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="Why this severity" />
+              <div className="flex flex-col gap-2 px-5 py-4">
+                <ul className="list-disc pl-5 text-ink">
+                  {finding.severityReasons.map((reason) => (
+                    <li key={reason} className="break-words">
+                      <RichText text={reason} />
+                    </li>
+                  ))}
+                </ul>
+                {finding.cvssVector ? (
+                  <p className="text-ink-2">
+                    CVSS vector, as given by the tool: <span className="font-mono text-[13px] break-all text-ink">{finding.cvssVector}</span>
+                  </p>
+                ) : null}
+              </div>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="Evidence" note="The latest from each tool rule that reported it. Secrets were redacted before it was stored." />
+              <div className="flex flex-col gap-4 px-5 py-4">
+                {detail.evidence.map((item) => (
+                  <div key={`${item.tool}:${item.ruleId}`} className="flex min-w-0 flex-col gap-1.5">
+                    <EvidenceBlock evidence={item.evidence} source={item.ruleId} />
+                    <p className="text-[13px] text-ink-2">
+                      From <Link href={`/scans/${item.scanId}`}>the scan of <LocalTime iso={item.at.toISOString()} /></Link>
+                      {item.toolSeverity ? `. The tool's own rating: ${item.toolSeverity}.` : "."}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="How to fix it" />
+              <div className="px-5 py-4">
+                <Prose text={finding.remediation} />
+              </div>
+            </Panel>
+
+            {finding.references.length > 0 ? (
+              <Panel>
+                <PanelHeader title="References" />
+                <ul className="flex flex-col gap-1 px-5 py-4">
+                  {finding.references.map((reference) => (
+                    <li key={reference}>
+                      <a href={reference} target="_blank" rel="noreferrer noopener" className="text-[13px] break-all">
+                        {reference}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            ) : null}
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-5">
+            <Panel>
+              <PanelHeader title="Status" note={`Now: ${STATUS_WORD[finding.status]}`} />
+              <StatusControl findingId={finding.id} current={finding.status} />
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="Details" />
+              <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 px-5 py-4">
+                <dt className="text-ink-3">Target</dt>
+                <dd className="break-words">{detail.targetName}</dd>
+                <dt className="text-ink-3">Category</dt>
+                <dd>{CATEGORY_WORD[finding.category]}</dd>
+                {finding.cwe ? (
+                  <>
+                    <dt className="text-ink-3">CWE</dt>
+                    <dd className="font-mono text-[13px]">{finding.cwe}</dd>
+                  </>
+                ) : null}
+                <dt className="text-ink-3">Confidence</dt>
+                <dd className="capitalize">{finding.confidence}</dd>
+                <dt className="text-ink-3">Verification</dt>
+                <dd>{VERIFICATION_WORD[finding.verification]}</dd>
+                <dt className="text-ink-3">Reported by</dt>
+                <dd className="font-mono text-[13px]">{tools.join(", ")}</dd>
+                <dt className="text-ink-3">First seen</dt>
+                <dd>{detail.firstSeen ? <Link href={`/scans/${detail.firstSeen.id}`}><LocalTime iso={detail.firstSeen.queuedAt.toISOString()} /></Link> : "Unknown"}</dd>
+                <dt className="text-ink-3">Last seen</dt>
+                <dd>{detail.lastSeen ? <Link href={`/scans/${detail.lastSeen.id}`}><LocalTime iso={detail.lastSeen.queuedAt.toISOString()} /></Link> : "Unknown"}</dd>
+                <dt className="text-ink-3">Seen in</dt>
+                <dd>
+                  <span className="font-mono text-[13px] font-medium tabular-nums">{formatCount(detail.scansSeenIn)}</span> scan{detail.scansSeenIn === 1 ? "" : "s"}
+                </dd>
+              </dl>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title="History" />
+              {detail.history.length === 0 ? (
+                <p className="px-5 py-4 text-ink-2">No status change yet.</p>
+              ) : (
+                <ol className="flex flex-col">
+                  {detail.history.map((entry) => (
+                    <li key={entry.id} className="flex flex-col gap-0.5 border-b border-rule px-5 py-3 last:border-b-0">
+                      <p className="text-ink">
+                        {entry.from ? `${STATUS_WORD[entry.from]} to ${STATUS_WORD[entry.to]}` : STATUS_WORD[entry.to]}
+                      </p>
+                      <p className="text-[13px] text-ink-2">
+                        {entry.userName ?? "Qaphela"}, <LocalTime iso={entry.at.toISOString()} />
+                      </p>
+                      {entry.note ? <p className="break-words whitespace-pre-line text-ink-2">{entry.note}</p> : null}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Panel>
+          </div>
+        </div>
+      </Page>
+    </>
+  );
+}

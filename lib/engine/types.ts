@@ -47,6 +47,19 @@ export type Profile = (typeof PROFILES)[number];
 export const LINK_KINDS = ["correlates", "confirms", "duplicates"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
+export const SITE_MAP_KINDS = ["page", "api", "form", "script", "asset", "other"] as const;
+export type SiteMapKind = (typeof SITE_MAP_KINDS)[number];
+
+/** One line of the site map: a URL a scan discovered or requested, in scope. */
+export interface SiteMapEntry {
+  method: string;
+  url: string;
+  kind: SiteMapKind;
+  source: string;
+  statusCode: number | null;
+  params: string[];
+}
+
 export type FindingLocation =
   | { kind: "url"; value: string; method?: string; param?: string }
   | { kind: "file"; value: string; line?: number }
@@ -88,5 +101,7 @@ export interface ObservationDraft {
   description: string;
   remediation: string;
   references: string[];
+  /** Only when the tool or an advisory supplies it. Never worked out here. */
+  cvssVector?: string;
   evidence: Evidence;
 }

@@ -1,0 +1,51 @@
+import { IMAGES } from "@/lib/docker/images";
+import { normaliseZap } from "@/lib/engine/normalisers/zap";
+import { scanSeeds } from "@/lib/engine/sitemap";
+import { parseZapReport, zapCommand, zapEnv, zapPlan } from "@/lib/runners/zap";
+import { EGRESS_ALIAS, EGRESS_PORT } from "../egress";
+import { StepError } from "../steps";
+import { egressMark, egressSince, plural, refusedSentence, runTool, storedSentence, type ToolStep } from "../tool-env";
+
+const MAX_SEEDS = 300;
+
+export const zapStep: ToolStep = async (env) => {
+  const active = env.profile === "deep";
+  const seeds = scanSeeds(env.state.siteMap, MAX_SEEDS).map((entry) => entry.url);
+  if (!seeds.includes(env.baseUrl)) seeds.unshift(env.baseUrl);
+  env.log.system(`${plural(seeds.length, "URL")} from the site map handed to ZAP. Active scan: ${active ? "on (Deep profile)" : "off"}.`);
+
+  const mark = egressMark(env);
+  const plan = zapPlan({ baseUrl: env.baseUrl, scope: env.scope, active });
+  const result = await runTool(env, {
+    image: IMAGES.zap.ref,
+    ...zapCommand(EGRESS_ALIAS, EGRESS_PORT),
+    env: zapEnv(plan, seeds),
+    // ZAP is a JVM with a 1.5 GB heap, and its session database lives in the in-memory scratch space.
+    memoryMb: 3584,
+    tmpfsMb: 1024,
+    cpus: 2,
+    pidsLimit: 1024,
+    timeoutMs: (active ? 40 : 15) * 60_000,
+  });
+  const report = parseZapReport(result.stdout);
+  if (!report) {
+    const why = result.timedOut
+      ? "ZAP did not finish in time and was stopped before it wrote a report."
+      : result.stdoutTruncated
+        ? "ZAP's report was too large to read back, so its results were not stored."
+        : `ZAP exited with code ${result.exitCode} and wrote no report.`;
+    throw new StepError(why, result.exitCode);
+  }
+  for (const warning of report.planWarnings) env.log.system(`ZAP plan warning: ${warning}`);
+  for (const error of report.planErrors) env.log.system(`ZAP plan error: ${error}`);
+
+  const { drafts, dropped } = normaliseZap(report.alerts, env.scope);
+  if (dropped > 0) env.log.system(`Dropped ${dropped} alert instance(s) that were off scope or answered by the proxy.`);
+  const stored = await env.store(drafts);
+  const refused = refusedSentence(await egressSince(env, mark));
+  return {
+    summary: `ZAP ${report.version ?? ""} ${active ? "passive and active scan" : "passive scan"} of ${plural(seeds.length, "URL")}. ${storedSentence(stored)}${refused}${result.timedOut ? " Stopped at the time limit." : ""}`,
+    exitCode: result.exitCode,
+    value: undefined,
+  };
+};

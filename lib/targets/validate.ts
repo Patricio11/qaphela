@@ -13,6 +13,8 @@ export interface TargetInput {
   pathPrefixes: string;
   profile: string;
   notes: string;
+  /** Ticked on the form when the Deep profile is chosen: the person says the target is theirs to probe. */
+  deepConfirmed?: boolean;
 }
 
 export interface TargetValues {
@@ -23,8 +25,10 @@ export interface TargetValues {
   notes: string | null;
 }
 
-/** Profiles a target can be saved with today. Deep is listed on the form but not selectable until Phase 2. */
-export const AVAILABLE_PROFILES: Profile[] = ["recon", "standard"];
+/** Profiles a target can be saved with today. */
+export const AVAILABLE_PROFILES: Profile[] = ["recon", "standard", "deep"];
+
+export const DEEP_CONFIRMATION = "I control this target, or I am authorised to test it, and I accept that Deep sends crafted requests to it.";
 
 export type TargetValidation = { ok: true; value: TargetValues } | { ok: false; fieldErrors: Record<string, string> };
 
@@ -70,7 +74,9 @@ export function validateTarget(input: TargetInput): TargetValidation {
 
   const profile = input.profile as Profile;
   if (!PROFILES.includes(profile)) errors.profile = "Choose a profile.";
-  else if (!AVAILABLE_PROFILES.includes(profile)) errors.profile = "The Deep profile is not built yet.";
+  else if (!AVAILABLE_PROFILES.includes(profile)) errors.profile = "That profile is not built yet.";
+  // Rule 2: the intrusive profile is opt-in, and the opt-in is checked here, not only in the browser.
+  else if (PROFILE_INFO[profile].intrusive && input.deepConfirmed !== true) errors.deepConfirmed = "Tick the box to confirm before saving a target on the Deep profile.";
 
   const notes = input.notes.trim();
   if (notes.length > 2000) errors.notes = "Keep the notes under 2000 characters.";
@@ -86,7 +92,19 @@ export function describeScope(scope: Scope): string {
 }
 
 export const PROFILE_INFO: Record<Profile, { label: string; runs: string; intrusive: boolean }> = {
-  recon: { label: "Recon", runs: "Fingerprints the target. Today: httpx.", intrusive: false },
-  standard: { label: "Standard", runs: "Recon plus the passive scanners as they are built. Today: httpx.", intrusive: false },
-  deep: { label: "Deep", runs: "Standard plus active probing. Not built yet (Phase 2).", intrusive: true },
+  recon: {
+    label: "Recon",
+    runs: "Fingerprints and maps the target: httpx, the katana crawl, and testssl.sh when the target is HTTPS. Only reads.",
+    intrusive: false,
+  },
+  standard: {
+    label: "Standard",
+    runs: "Recon, plus the ZAP passive scan, nuclei without its intrusive templates, and read-only API tests when the target has an OpenAPI specification. Only reads: GET, HEAD and OPTIONS. Expect several thousand requests over a few minutes.",
+    intrusive: false,
+  },
+  deep: {
+    label: "Deep",
+    runs: "Standard, plus the ZAP active scan, nuclei's full template set and the out-of-band request forgery probe. Sends crafted requests, POST included, rate-limited. Never destructive checks, and never PUT, DELETE or PATCH. Expect tens of thousands of requests.",
+    intrusive: true,
+  },
 };
