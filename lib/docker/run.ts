@@ -1,4 +1,7 @@
-import { PassThrough } from "node:stream";
+import http from "node:http";
+import https from "node:https";
+import { type Duplex, PassThrough } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import type Docker from "dockerode";
 import { getDocker } from "./client";
 
@@ -96,9 +99,11 @@ function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
 /** Splits a byte stream into lines and hands each to `emit`. `flush()` emits a last unterminated line. */
 function lineSplitter(emit: (line: string) => void) {
   let pending = "";
+  // A character can be split across two chunks; decoding each chunk alone would break it.
+  const decoder = new StringDecoder("utf8");
   return {
     write(chunk: Buffer) {
-      pending += chunk.toString("utf8");
+      pending += decoder.write(chunk);
       let index: number;
       while ((index = pending.indexOf("\n")) >= 0) {
         emit(pending.slice(0, index).replace(/\r$/, ""));
@@ -112,19 +117,70 @@ function lineSplitter(emit: (line: string) => void) {
   };
 }
 
-async function attach(docker: Docker, container: Docker.Container, onStdout: (c: Buffer) => void, onStderr: (c: Buffer) => void) {
-  const stream = await container.attach({ stream: true, stdout: true, stderr: true });
+const ATTACH_TIMEOUT_MS = 15_000;
+
+/** How docker-modem holds the engine's address. Its type definitions leave these out. */
+interface EngineAddress {
+  protocol: string;
+  host?: string;
+  port?: number | string;
+  ca?: string | Buffer | (string | Buffer)[];
+  cert?: string | Buffer;
+  key?: string | Buffer;
+  getSocketPath(): Promise<string | undefined>;
+}
+
+/**
+ * Attach to a container with its stdin open. dockerode can do this, but it sends its options as a
+ * request body while Docker is switching the connection over, and now and then that body lands in the
+ * container's stdin, ahead of and glued to the first line we send. Here there is no body.
+ */
+async function attachWithStdin(docker: Docker, container: Docker.Container): Promise<Duplex> {
+  const engine = docker.modem as unknown as EngineAddress;
+  if (engine.protocol === "ssh") throw new Error("A Docker engine reached over ssh is not supported.");
+  const socketPath = engine.host ? undefined : await engine.getSocketPath();
+  const { host, port, ca, cert, key } = engine;
+  const where = socketPath ? { socketPath } : { host, port, ca, cert, key };
+  return new Promise((resolve, reject) => {
+    const request = (!socketPath && engine.protocol === "https" ? https : http).request({
+      ...where,
+      method: "POST",
+      path: `/containers/${container.id}/attach?stream=1&stdin=1&stdout=1&stderr=1`,
+      headers: { connection: "Upgrade", upgrade: "tcp" },
+      agent: false,
+    });
+    const timer = setTimeout(() => request.destroy(new Error("Docker did not attach to the container in time.")), ATTACH_TIMEOUT_MS);
+    request.on("upgrade", (_response, socket, head) => {
+      clearTimeout(timer);
+      if (head.length > 0) socket.unshift(head);
+      resolve(socket);
+    });
+    request.on("response", (response) => {
+      clearTimeout(timer);
+      response.resume();
+      reject(new Error(`Docker refused to attach to the container (${response.statusCode}).`));
+    });
+    request.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    request.end();
+  });
+}
+
+async function attach(docker: Docker, container: Docker.Container, onStdout: (c: Buffer) => void, onStderr: (c: Buffer) => void, stdin = false) {
+  const stream: NodeJS.ReadWriteStream = stdin ? await attachWithStdin(docker, container) : await container.attach({ stream: true, stdout: true, stderr: true });
   const out = new PassThrough();
   const err = new PassThrough();
   out.on("data", onStdout);
   err.on("data", onStderr);
   docker.modem.demuxStream(stream, out, err);
   const ended = new Promise<void>((resolve) => {
-    stream.on("end", resolve);
-    stream.on("close", resolve);
+    stream.on("end", () => resolve());
+    stream.on("close", () => resolve());
     stream.on("error", () => resolve());
   });
-  return { ended };
+  return { ended, stream };
 }
 
 async function forceRemove(container: Docker.Container): Promise<void> {
@@ -198,6 +254,8 @@ export interface ServiceHandle {
   hostPort(containerPort: number): Promise<number | null>;
   /** Resolves when a line matching the predicate has been logged, or rejects after the timeout or if the service exits. */
   waitForLine(predicate: (line: string) => boolean, timeoutMs: number): Promise<string>;
+  /** Write one line to the service's stdin. Only for a service started with `stdin`. The line is never logged. */
+  send(line: string): void;
   stop(): Promise<void>;
 }
 
@@ -211,12 +269,21 @@ export interface ServiceOptions extends SandboxOptions {
    * only by the out-of-band listener, which a local target must be able to call.
    */
   publishPort?: number;
+  /** Keep stdin open, for `send()`. */
+  stdin?: boolean;
+  /** Keep no copy of the output in Docker's own log files. The worker still reads it as it is printed. */
+  unlogged?: boolean;
 }
+
+/** Startup lines kept for `waitForLine` to look back over. A service can print for an hour after that. */
+const SEEN_LINES = 200;
 
 /** Start a long-lived container (the egress proxy, later ZAP) in the sandbox. */
 export async function startService(options: ServiceOptions, docker: Docker = getDocker()): Promise<ServiceHandle> {
   const create = createOptions(options);
   if (options.extraHosts) create.HostConfig = { ...create.HostConfig, ExtraHosts: options.extraHosts };
+  if (options.stdin) Object.assign(create, { OpenStdin: true, AttachStdin: true, StdinOnce: false });
+  if (options.unlogged) create.HostConfig = { ...create.HostConfig, LogConfig: { Type: "none", Config: {} } };
   if (options.publishPort) {
     const port = `${options.publishPort}/tcp`;
     create.ExposedPorts = { [port]: {} };
@@ -230,7 +297,7 @@ export async function startService(options: ServiceOptions, docker: Docker = get
   const exitListeners = new Set<() => void>();
   const record = (stream: LogStream) => (line: string) => {
     if (stream === "stdout") {
-      seen.push(line);
+      if (seen.length < SEEN_LINES) seen.push(line);
       for (const waiter of waiters) {
         if (waiter.predicate(line)) {
           waiters.delete(waiter);
@@ -242,9 +309,11 @@ export async function startService(options: ServiceOptions, docker: Docker = get
   };
   const outLines = lineSplitter(record("stdout"));
   const errLines = lineSplitter(record("stderr"));
+  let input: NodeJS.ReadWriteStream | null = null;
 
   try {
-    const { ended } = await attach(docker, container, (c) => outLines.write(c), (c) => errLines.write(c));
+    const { ended, stream } = await attach(docker, container, (c) => outLines.write(c), (c) => errLines.write(c), options.stdin);
+    if (options.stdin) input = stream;
     void ended.then(() => {
       outLines.flush();
       errLines.flush();
@@ -293,6 +362,10 @@ export async function startService(options: ServiceOptions, docker: Docker = get
         waiters.add(waiter);
         exitListeners.add(onExit);
       });
+    },
+    send(line) {
+      if (!input || exited) throw new Error("The service is not taking input.");
+      input.write(`${line}\n`);
     },
     stop: () => forceRemove(container),
   };

@@ -234,6 +234,12 @@ does not nag once Docker is back.
 
 - **Identity list (Phase 3A).** On the target page: label, role, kind of credential, and the last login
   result in words. A saved credential is never shown again, only replaced or removed.
+  As built (Phase 3A): `/targets/[id]`, reached from the target's name. Check sign-in tries an
+  identity without a scan and writes the outcome, Worked or Failed, with the reason in a sentence.
+  Under it, Recorded traffic: the import form, what is kept in plain words, and the list of imports.
+
+- **Recorded requests (Phase 3A).** `/scans/[id]/requests`, linked from the scan page. One row per
+  request, opening to the request and the answer. Where the session was, it says whose goes there.
 
 - **Disposable setting (Phase 3D).** Its own ruled warning block on the target form, separate from the
   profile, with one checkbox carrying the full sentence: this target holds only test data and can be

@@ -3,7 +3,8 @@ import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { egressAllowlist, type Scope } from "@/lib/scope";
-import type { ProxyConfig, ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
+import type { ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 
 export const EGRESS_ALIAS = "egress";
 export const EGRESS_PORT = 8080;
@@ -46,18 +47,32 @@ export interface EgressProxy {
   relayPorts: number[];
   /** Every request the proxy has allowed or refused so far, in order. */
   entries: ProxyLogEntry[];
+  /** Requests and answers recorded since this list was last emptied. Not redacted yet: never log them. */
+  exchanges: RecordedExchange[];
+  /** The certificate (not the key) of this scan's own authority, for a tool that checks certificates. */
+  ca: string;
+  /** Record what goes through from now on, or stop. */
+  record(on: boolean): void;
+  /** Sign an identity in. Resolves with the address of its own proxy port, or rejects with a sentence that says what to fix. */
+  signIn(identity: IdentityConfig): Promise<string>;
+  /** Is the identity still signed in? The proxy signs it in again if it can. */
+  verify(identityId: string): Promise<boolean>;
   service: ServiceHandle;
 }
 
-function parseEntry(line: string): ProxyLogEntry | null {
+type ProxyLine = ProxyLogEntry | RecordedExchange | ProxyReply | { event: "listening"; port: number; relays?: number[]; ca: string };
+
+function parseLine(line: string): ProxyLine | null {
   if (!line.startsWith("{")) return null;
   try {
-    const parsed = JSON.parse(line) as { event?: string };
-    return parsed.event === "request" ? (parsed as ProxyLogEntry) : null;
+    return JSON.parse(line) as ProxyLine;
   } catch {
     return null;
   }
 }
+
+/** Longer than a sign-in can take: the check, the page, the form, its redirects and the check again. */
+const REPLY_TIMEOUT_MS = 120_000;
 
 /**
  * Start the egress proxy for a scan: on the scan network under the name `egress`, and on Docker's
@@ -68,6 +83,9 @@ export async function startEgressProxy(
   docker?: Docker,
 ): Promise<EgressProxy> {
   const entries: ProxyLogEntry[] = [];
+  const exchanges: RecordedExchange[] = [];
+  const waiting = new Map<string, (reply: ProxyReply) => void>();
+  const labels = new Map<string, string>();
   const service = await startService(
     {
       scanId: options.scanId,
@@ -82,9 +100,29 @@ export async function startEgressProxy(
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
+      // Credentials go in on stdin and response bodies come out on stdout. Docker keeps a copy of neither.
+      stdin: true,
+      unlogged: true,
       onLog: (stream, line) => {
-        const entry = stream === "stdout" ? parseEntry(line) : null;
-        if (entry) entries.push(entry);
+        const parsed = stream === "stdout" ? parseLine(line) : null;
+        switch (parsed?.event) {
+          case "exchange":
+            // Holds a whole response body. It goes to the recorded exchanges, redacted, and never to the step log.
+            exchanges.push(parsed);
+            return;
+          case "identity":
+          case "verified":
+            waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed);
+            return;
+          case "session":
+            options.onLog?.("stdout", `${labels.get(parsed.id) ?? "An identity"}: ${parsed.detail}`);
+            return;
+          case "listening":
+            options.onLog?.("stdout", JSON.stringify({ event: parsed.event, port: parsed.port, relays: parsed.relays }));
+            return;
+          case "request":
+            entries.push(parsed);
+        }
         options.onLog?.(stream, line);
       },
     },
@@ -92,9 +130,11 @@ export async function startEgressProxy(
   );
   let ip: string | null = null;
   let relayPorts: number[] = [];
+  let ca = "";
   try {
     const line = await service.waitForLine((l) => l.includes('"event":"listening"'), 20_000);
-    const listening = JSON.parse(line) as { relays?: number[] };
+    const listening = JSON.parse(line) as { relays?: number[]; ca: string };
+    ca = listening.ca;
     relayPorts = Array.isArray(listening.relays) ? listening.relays : [];
     const info = await (docker ?? getDocker()).getContainer(service.id).inspect();
     ip = info.NetworkSettings.Networks[options.network]?.IPAddress || null;
@@ -102,5 +142,46 @@ export async function startEgressProxy(
     await service.stop();
     throw error;
   }
-  return { proxyUrl: EGRESS_PROXY_URL, ip, relayPorts, entries, service };
+
+  const command = (value: ProxyCommand) => service.send(JSON.stringify(value));
+  const ask = (key: string, value: ProxyCommand) =>
+    new Promise<ProxyReply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(key);
+        reject(new Error("The egress proxy did not answer in time."));
+      }, REPLY_TIMEOUT_MS);
+      waiting.set(key, (reply) => {
+        clearTimeout(timer);
+        waiting.delete(key);
+        resolve(reply);
+      });
+      try {
+        command(value);
+      } catch (error) {
+        clearTimeout(timer);
+        waiting.delete(key);
+        reject(error as Error);
+      }
+    });
+
+  return {
+    proxyUrl: EGRESS_PROXY_URL,
+    ip,
+    relayPorts,
+    entries,
+    exchanges,
+    ca,
+    service,
+    record: (on) => command({ cmd: "record", on }),
+    async signIn(identity) {
+      labels.set(identity.id, identity.label);
+      const reply = await ask(`identity:${identity.id}`, { cmd: "identity", config: identity });
+      if (reply.event !== "identity" || !reply.ok) throw new Error(reply.event === "identity" && !reply.ok ? reply.reason : "The sign-in failed.");
+      return `http://${EGRESS_ALIAS}:${reply.port}`;
+    },
+    async verify(identityId) {
+      const reply = await ask(`verified:${identityId}`, { cmd: "verify", id: identityId });
+      return reply.event === "verified" && reply.ok;
+    },
+  };
 }

@@ -1,5 +1,18 @@
 import type http from "node:http";
+import type net from "node:net";
+import type tls from "node:tls";
 
 export const OFF_SCOPE_HOST: string;
-/** The planted app, not yet listening. `otherPort` is the unregistered port its front page links to. */
-export function createPlantedApp(port: number, otherPort?: number): http.Server;
+export const PLANTED_USERS: { alice: string; bob: string };
+export interface PlantedState {
+  logins: number;
+  failedLogins: number;
+  logouts: number;
+  deletes: number;
+  /** Session cookie value to user. */
+  sessions: Map<string, string>;
+  /** Bearer token to user. */
+  tokens: Map<string, string>;
+}
+export function createPlantedApp(port: number, otherPort?: number): http.Server & { planted: PlantedState };
+export function overTls(app: http.Server, secureContext: tls.SecureContext): net.Server;

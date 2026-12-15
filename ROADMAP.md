@@ -283,8 +283,9 @@ destructive check ran on the default profile. `docs/completed/PHASE_2_COMPLETE.m
 *Goal: scan behind the login, and prove who can reach and change what. This is the capability that
 sets Qaphela apart, so it is built in four parts, each proven before the next starts.*
 
-### 3A. The foundation
-- [ ] **Close two gaps in the egress proxy first.** Found by reading the code on 2026-12-15:
+### 3A. The foundation (built 2026-12-15)
+*What was built, and what was and was not proven: `docs/completed/PHASE_3_PROGRESS.md`.*
+- [x] **Close two gaps in the egress proxy first.** Found by reading the code on 2026-12-15:
   - *The Host header is not checked against the scope.* The proxy decides on the URL and forwards
     whatever Host header the tool sent. On shared hosting, that could reach a site that was never
     registered. Allow only a registered host or a reserved test name (`.invalid`), and refuse the
@@ -295,18 +296,18 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
     held to the profile on https as they are on http. The connection to the target still reports
     its real certificate problems. testssl.sh keeps its raw relay.
   - No scan with an identity runs against an https target until this is in place.
-- [ ] **A credential vault per target:** one or more scan identities (username and password, a
+- [x] **A credential vault per target:** one or more scan identities (username and password, a
       bearer token, or a cookie), each with a label ("user A", "user B", "admin"), a role, and a
       tick that it is a dedicated test account. Encrypted at rest, never logged, never in a finding,
       never shown again after saving (Rule 9).
-- [ ] **Login:** form, JSON or header, with a logged-in check, one re-login when the session drops,
+- [x] **Login:** form, JSON or header, with a logged-in check, one re-login when the session drops,
       and a stop after repeated failures so an account is not locked out. The scan never requests
       the logout address with a session it still needs.
-- [ ] **Recorded exchanges:** store the full request and a redacted response for what the crawl and
+- [x] **Recorded exchanges:** store the full request and a redacted response for what the crawl and
       each identity requested. Today only the URL, the method and the parameter names are kept,
       which is not enough to replay. Credentials are replaced by a reference to the identity before
       anything is written. A size limit and a retention limit apply.
-- [ ] **HAR and Burp import:** recorded traffic a person exports from their browser or from Burp
+- [x] **HAR and Burp import:** recorded traffic a person exports from their browser or from Burp
       seeds the same store. Out-of-scope entries are dropped and credentials are stripped.
 
 ### 3B. Reading what is not yours (read-only)

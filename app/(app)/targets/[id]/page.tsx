@@ -1,0 +1,172 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { Page, TopBar } from "@/components/shell/top-bar";
+import { CheckIdentityButton, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
+import { ScanButton } from "@/components/targets/scan-button";
+import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
+import { Button } from "@/components/ui/button";
+import { LocalTime } from "@/components/ui/local-time";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { Table, Td, Th } from "@/components/ui/table";
+import { getDb } from "@/db/client";
+import { targetDetail } from "@/db/queries";
+import { formatCount } from "@/lib/format";
+import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/validate";
+import { isLive } from "@/lib/scan/progress";
+import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
+import { NO_KEY, vaultReady } from "@/lib/vault";
+
+export const metadata = { title: "Target" };
+
+type Identity = NonNullable<Awaited<ReturnType<typeof targetDetail>>>["identities"][number];
+
+function LastLogin({ identity }: { identity: Identity }) {
+  if (identity.checkRequestedAt) return <span className="text-ink-2">Checking. The worker has to be running.</span>;
+  if (!identity.lastLoginAt) return <span className="text-ink-2">Not tried yet</span>;
+  return (
+    <>
+      <span className={identity.lastLoginOk ? "font-medium text-ink" : "font-medium text-sev-high"}>{identity.lastLoginOk ? "Worked" : "Failed"}</span>{" "}
+      <span className="text-ink-2">
+        <LocalTime iso={identity.lastLoginAt.toISOString()} />
+      </span>
+      {identity.lastLoginNote ? <span className="block text-[13px] break-words text-ink-2">{identity.lastLoginNote}</span> : null}
+    </>
+  );
+}
+
+export default async function TargetPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
+  const detail = await targetDetail(getDb(), id);
+  if (!detail) notFound();
+  const { target, identities, imports, lastScan } = detail;
+  const ready = vaultReady();
+  const inClear = sendsInClear(target.baseUrl);
+
+  return (
+    <>
+      <TopBar title={target.name}>
+        <Link href="/targets" className="font-medium whitespace-nowrap">
+          All targets
+        </Link>
+        <ScanButton targetId={target.id} name={target.name} busy={lastScan ? isLive(lastScan.status) : false} />
+      </TopBar>
+      <Page>
+        <Panel>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 px-5 py-4">
+            <dt className="text-ink-3">Base URL</dt>
+            <dd className="font-mono text-[13px] break-all">{target.baseUrl}</dd>
+            <dt className="text-ink-3">Scope</dt>
+            <dd className="font-mono text-[13px] break-all">{describeScope(target.scope)}</dd>
+            <dt className="text-ink-3">Profile</dt>
+            <dd>
+              {PROFILE_INFO[target.profile].label}
+              {PROFILE_INFO[target.profile].intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
+            </dd>
+          </dl>
+        </Panel>
+
+        <Panel aria-label="Identities">
+          <PanelHeader
+            title="Identities"
+            note="Test accounts a scan signs in with, after it has looked at the target signed out. Signed in, it only reads, on every profile."
+            action={
+              ready && identities.length < MAX_IDENTITIES ? <IdentityDialog targetId={target.id} inClear={inClear} trigger={<Button>Add identity</Button>} /> : undefined
+            }
+          />
+          {!ready ? <p className="px-5 py-4 text-sev-high">{NO_KEY}</p> : null}
+          {identities.length === 0 ? (
+            ready ? (
+              <p className="px-5 py-4 text-ink-2">No identities yet. Without one, a scan sees only what a visitor sees. Use accounts made for testing, never a real person&apos;s.</p>
+            ) : null
+          ) : (
+            <ul>
+              {identities.map((identity) => (
+                <li key={identity.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-rule px-5 py-4 last:border-b-0">
+                  <div className="min-w-0 flex-1 basis-72">
+                    <h3 className="font-semibold break-words text-ink">
+                      {identity.label}
+                      {identity.enabled ? null : <span className="ml-2 font-normal text-ink-2">Not used in scans</span>}
+                    </h3>
+                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
+                      <dt className="text-ink-3">Role</dt>
+                      <dd className="break-words">{identity.role}</dd>
+                      <dt className="text-ink-3">Credential</dt>
+                      <dd className="break-words">
+                        {KIND_INFO[identity.kind].label}
+                        {identity.settings.username ? <span className="text-ink-2">, {identity.settings.username}</span> : null}
+                      </dd>
+                      <dt className="text-ink-3">Last sign-in</dt>
+                      <dd>
+                        <LastLogin identity={identity} />
+                      </dd>
+                    </dl>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <RemoveIdentityDialog id={identity.id} label={identity.label} />
+                    <IdentityDialog
+                      // A saved change gives the form new starting values.
+                      key={identity.updatedAt.toISOString()}
+                      targetId={target.id}
+                      inClear={inClear}
+                      identity={{ id: identity.id, label: identity.label, role: identity.role, kind: identity.kind, settings: identity.settings, enabled: identity.enabled }}
+                      trigger={
+                        <Button size="sm" aria-label={`Edit identity ${identity.label}`}>
+                          Edit
+                        </Button>
+                      }
+                    />
+                    <CheckIdentityButton id={identity.id} label={identity.label} checking={identity.checkRequestedAt !== null} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel aria-label="Recorded traffic">
+          <PanelHeader title="Recorded traffic" note="Requests you recorded in your own browser or in Burp. The next scan starts its crawl from the pages in them." />
+          <div className="flex flex-col gap-3 px-5 py-4">
+            <TrafficImportForm targetId={target.id} />
+            <p className="text-[13px] text-ink-2">
+              Kept: the address, the method, the headers and the fields that were sent. Passwords, cookies and tokens are removed, requests outside the scope are dropped, and what the pages answered is not stored.
+            </p>
+          </div>
+          {imports.length > 0 ? (
+            <Table>
+              <thead>
+                <tr>
+                  <Th>File</Th>
+                  <Th>From</Th>
+                  <Th className="text-right">Requests</Th>
+                  <Th className="text-right">Out of scope</Th>
+                  <Th>Added</Th>
+                  <Th>
+                    <span className="sr-only">Remove</span>
+                  </Th>
+                </tr>
+              </thead>
+              <tbody>
+                {imports.map((item) => (
+                  <tr key={item.id}>
+                    <Td className="min-w-40 break-all">{item.fileName}</Td>
+                    <Td>{item.format === "har" ? "Browser (HAR)" : "Burp"}</Td>
+                    <Td className="text-right font-mono text-[13px] tabular-nums">{formatCount(item.kept)}</Td>
+                    <Td className="text-right font-mono text-[13px] tabular-nums">{formatCount(item.offScope)}</Td>
+                    <Td className="whitespace-nowrap">
+                      <LocalTime iso={item.createdAt.toISOString()} />
+                    </Td>
+                    <Td className="text-right">
+                      <RemoveImportButton targetId={target.id} id={item.id} fileName={item.fileName} />
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : null}
+        </Panel>
+      </Page>
+    </>
+  );
+}

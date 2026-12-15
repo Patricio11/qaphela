@@ -48,7 +48,7 @@ export function validateTarget(input: TargetInput): TargetValidation {
   }
   if (url) {
     if (url.protocol !== "http:" && url.protocol !== "https:") errors.baseUrl = "The URL must start with http:// or https://.";
-    else if (url.username || url.password) errors.baseUrl = "Do not put a username or password in the URL. Scan logins arrive in Phase 3.";
+    else if (url.username || url.password) errors.baseUrl = "Do not put a username or password in the URL. Save the target, then add an identity to it.";
     else if (url.search || url.hash) errors.baseUrl = "Leave out the query string and the fragment.";
     else {
       baseUrl = url.toString();

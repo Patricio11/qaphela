@@ -45,7 +45,11 @@ export default async function TargetsPage() {
                   <Panel aria-label={target.name} className="flex h-full flex-col">
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule px-5 py-3">
                       <div className="min-w-0">
-                        <h2 className="text-[15px] font-semibold text-ink">{target.name}</h2>
+                        <h2 className="text-[15px] font-semibold text-ink">
+                          <Link href={`/targets/${target.id}`} className="text-ink hover:underline">
+                            {target.name}
+                          </Link>
+                        </h2>
                         <p className="font-mono text-[13px] break-all text-ink-2">{target.baseUrl}</p>
                       </div>
                       <ScanButton targetId={target.id} name={target.name} busy={target.lastScan ? isLive(target.lastScan.status) : false} />
@@ -57,6 +61,10 @@ export default async function TargetsPage() {
                       <dd>
                         {profile.label}
                         {profile.intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
+                      </dd>
+                      <dt className="text-ink-3">Identities</dt>
+                      <dd className="break-words">
+                        <Link href={`/targets/${target.id}`}>{target.identities.length > 0 ? target.identities.join(", ") : "None, add one"}</Link>
                       </dd>
                       <dt className="text-ink-3">Last scan</dt>
                       <dd>

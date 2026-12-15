@@ -1,16 +1,19 @@
 import type Docker from "dockerode";
+import type { IdentityRef } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
-import { METHOD_REFUSED, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, SESSION_LOST } from "@/scanner-images/egress-proxy/proxy";
 import type { EgressProxy } from "./egress";
 import type { PersistResult } from "./persist";
-import { type ScanContext, StepError, type StepLogger, type StepOutcome } from "./steps";
+import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSkip } from "./steps";
 
 /** What one scan carries from step to step. */
 export interface ScanState {
   /** The site map so far. The crawl fills it; the scanners after it are pointed at it. */
   siteMap: SiteMapEntry[];
+  /** The proxy address of each identity that is signed in, by identity id. */
+  sessions: Map<string, string>;
 }
 
 /** Everything a tool step is given. A step reaches the target only through `proxy`, on `network`. */
@@ -29,6 +32,8 @@ export interface ToolEnv {
   log: StepLogger;
   signal: AbortSignal;
   state: ScanState;
+  /** Set on the steps that run signed in. */
+  identity?: IdentityRef;
   /** Store observations for this step. */
   store(drafts: ObservationDraft[]): Promise<PersistResult>;
 }
@@ -51,8 +56,40 @@ export async function egressSince(env: ToolEnv, mark: number): Promise<ProxyLogE
   return env.proxy.entries.slice(mark);
 }
 
-/** True when the proxy refused the request for its method, not for where it was going. */
-export const isMethodRefusal = (entry: ProxyLogEntry): boolean => entry.decision === "deny" && entry.reason?.startsWith(METHOD_REFUSED) === true;
+/**
+ * Why the proxy refused a request. Only "address" means the request was going somewhere that is not
+ * the target; the others were going to the target and were stopped for what they were.
+ */
+export type RefusalKind = "address" | "path" | "method" | "host-header" | "signed-in" | "session" | "unsendable";
+
+export function refusalKind(entry: ProxyLogEntry): RefusalKind | null {
+  if (entry.decision !== "deny") return null;
+  const reason = entry.reason ?? "";
+  if (reason.startsWith(METHOD_REFUSED)) return "method";
+  if (reason.startsWith(HOST_REFUSED)) return "host-header";
+  if (reason.startsWith(GUARD_REFUSED)) return "signed-in";
+  if (reason === SESSION_LOST) return "session";
+  if (/^(path|encoded path|malformed path)/.test(reason)) return "path";
+  if (/^(cannot be sent|TLS with the tool|the tunnel carries|absolute URL)/.test(reason)) return "unsendable";
+  return "address";
+}
+
+/**
+ * The same step, signed in: its requests go to the identity's own proxy port. Skips when the
+ * sign-in did not work, and fails when the session has ended since, so a step never reports what a
+ * signed-out visitor saw as what the identity saw.
+ */
+export async function signedIn(env: ToolEnv): Promise<ToolEnv> {
+  const { identity } = env;
+  if (!identity) return env;
+  const proxyUrl = env.state.sessions.get(identity.id);
+  if (!proxyUrl) throw new StepSkip(`Not run: ${identity.label} is not signed in.`);
+  if (!(await env.proxy.verify(identity.id))) {
+    env.state.sessions.delete(identity.id);
+    throw new StepError(`${identity.label}'s session has ended and could not be renewed.`);
+  }
+  return { ...env, proxy: { ...env.proxy, proxyUrl } };
+}
 
 /** True when at least one request reached the target and got a response from it, not from the proxy. */
 export function upstreamAnswered(entries: ProxyLogEntry[]): boolean {
@@ -72,13 +109,21 @@ export function targetWentQuiet(entries: ProxyLogEntry[], window = 10): boolean 
 }
 
 export function refusedSentence(entries: ProxyLogEntry[]): string {
-  const denied = entries.filter((e) => e.decision === "deny");
-  const refused = denied.filter((e) => !isMethodRefusal(e));
-  const methods = [...new Set(denied.filter(isMethodRefusal).map((e) => e.method))].sort();
+  const of = (kind: RefusalKind) => entries.filter((e) => refusalKind(e) === kind);
+  const refused = of("address");
   const hosts = new Set(refused.map((e) => `${e.host}:${e.port}`));
+  const paths = of("path").length;
+  const method = of("method");
+  const hostHeader = of("host-header").length;
+  const guarded = new Set(of("signed-in").map((e) => e.path)).size;
+  const lost = of("session").length;
   return (
     (refused.length > 0 ? ` The proxy refused ${refused.length} request(s) to ${hosts.size} address(es) outside the scope.` : "") +
-    (methods.length > 0 ? ` It refused ${denied.length - refused.length} request(s) for their method (${methods.join(", ")}), which this profile does not send.` : "")
+    (paths > 0 ? ` It refused ${paths} request(s) to paths outside the scope.` : "") +
+    (method.length > 0 ? ` It refused ${method.length} request(s) for their method (${[...new Set(method.map((e) => e.method))].sort().join(", ")}), which ${method.some((e) => e.identity) ? "a signed-in step" : "this profile"} does not send.` : "") +
+    (hostHeader > 0 ? ` It refused ${hostHeader} request(s) whose Host header names another site.` : "") +
+    (guarded > 0 ? ` It did not open ${guarded} address(es) that look like they sign out or change something.` : "") +
+    (lost > 0 ? ` The session was lost during this step: ${lost} request(s) were not sent.` : "")
   );
 }
 

@@ -1,10 +1,13 @@
 import { IMAGES } from "@/lib/docker/images";
-import { buildSiteMap, type DiscoveredUrl } from "@/lib/engine/sitemap";
+import { buildSiteMap, type DiscoveredUrl, scanSeeds } from "@/lib/engine/sitemap";
 import { katanaCommand, type KatanaResult, parseKatanaOutput } from "@/lib/runners/katana";
+import { guardReason } from "@/scanner-images/egress-proxy/identity";
+import { importedUrls } from "../exchanges";
 import { StepError } from "../steps";
-import { egressMark, egressSince, plural, refusedSentence, runTool, type ToolStep } from "../tool-env";
+import { egressMark, egressSince, plural, refusedSentence, runTool, signedIn, type ToolStep } from "../tool-env";
 
 const SOURCE = "katana";
+const MAX_SEEDS = 150;
 
 /** Everything one crawl pass saw, as site map candidates. Forms are listed, never submitted. */
 export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
@@ -36,10 +39,17 @@ export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
  * The crawl, in two passes: plain HTTP first, then a headless browser, which sees what a
  * single-page app requests once its scripts have run. The second pass failing is not fatal:
  * the first pass's map is kept and the step says so.
+ *
+ * It starts from the front page and from every page already on the map: what a person imported, and,
+ * signed in, what the others reached, so each identity is seen trying the same addresses.
  */
-export const katanaStep: ToolStep = async (env) => {
+export const katanaStep: ToolStep = async (given) => {
+  const env = await signedIn(given);
+  const { identity } = env;
   const mark = egressMark(env);
-  const initial = env.state.siteMap;
+  // An imported link was followed by a person who meant to. One that looks like it changes something is not opened again.
+  const imported = identity ? [] : (await importedUrls(env.ctx.db, env.targetId)).filter((url) => guardReason(url.slice(new URL(url).origin.length)) === null);
+  const initial = buildSiteMap(env.scope, imported.map((url) => ({ method: "GET", url, source: "import" })), env.state.siteMap).entries;
   const before = initial.length;
   const seen: DiscoveredUrl[] = [];
   let offScope = 0;
@@ -48,15 +58,17 @@ export const katanaStep: ToolStep = async (env) => {
   // Rebuilt from both passes together: when the map is full, what is kept depends on everything seen.
   const merge = (results: KatanaResult[]) => {
     for (const item of discoveredFromKatana(results)) seen.push(item);
-    const built = buildSiteMap(env.scope, seen, initial);
+    const built = buildSiteMap(env.scope, seen, initial, identity?.label);
     env.state.siteMap = built.entries;
     ({ offScope, proxyAnswered, truncated } = built);
   };
 
+  const seeds = scanSeeds(initial, MAX_SEEDS).map((entry) => entry.url).filter((url) => url !== env.baseUrl);
+  if (seeds.length > 0) env.log.system(`Starting from ${plural(seeds.length, "address", "addresses")} already on the map, beside the base URL.`);
   env.log.system("Pass 1 of 2: plain HTTP crawl.");
   const plain = await runTool(env, {
     image: IMAGES.katana.ref,
-    cmd: katanaCommand({ url: env.baseUrl, proxyUrl: env.proxy.proxyUrl, headless: false, durationSeconds: 90 }),
+    cmd: katanaCommand({ url: env.baseUrl, seeds, proxyUrl: env.proxy.proxyUrl, headless: false, durationSeconds: 90 }),
     memoryMb: 1024,
     timeoutMs: 150_000,
   });
@@ -87,7 +99,7 @@ export const katanaStep: ToolStep = async (env) => {
   if (truncated) env.log.system("The site map is full. Pages that do not exist and paths guessed from script text were left out first.");
   const refused = refusedSentence(await egressSince(env, mark));
   return {
-    summary: `${plural(map.length, "URL")} in scope (${map.length - before} new): ${plural(count("page"), "page")}, ${plural(count("api"), "API route")}, ${plural(count("form"), "form")}, ${plural(count("script"), "script")}.${refused}${headlessNote}`,
+    summary: `${identity ? `As ${identity.label}, ${plural(map.filter((entry) => entry.identity === identity.label).length, "address", "addresses")} answered that had not before. The map holds ` : ""}${plural(map.length, "URL")} in scope (${map.length - before} new): ${plural(count("page"), "page")}, ${plural(count("api"), "API route")}, ${plural(count("form"), "form")}, ${plural(count("script"), "script")}.${refused}${headlessNote}`,
     exitCode: plain.exitCode,
     value: undefined,
   };

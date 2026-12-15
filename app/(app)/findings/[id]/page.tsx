@@ -92,6 +92,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                     <EvidenceBlock evidence={item.evidence} source={item.ruleId} />
                     <p className="text-[13px] text-ink-2">
                       From <Link href={`/scans/${item.scanId}`}>the scan of <LocalTime iso={item.at.toISOString()} /></Link>
+                      {item.identity ? `, signed in as ${item.identity}` : ""}
                       {item.toolSeverity ? `. The tool's own rating: ${item.toolSeverity}.` : "."}
                     </p>
                   </div>

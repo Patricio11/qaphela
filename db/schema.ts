@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigserial,
+  boolean,
   check,
   index,
   integer,
@@ -19,6 +20,7 @@ import type {
   Evidence,
   FindingLocation,
   FindingStatus,
+  IdentityKind,
   LinkKind,
   Profile,
   ScanKind,
@@ -74,12 +76,54 @@ export const targets = pgTable(
   (t) => [index("targets_project_idx").on(t.projectId)],
 );
 
+/** Everything about a scan identity that is not secret. The credential itself is only in `secret`. */
+export type IdentitySettings = {
+  username?: string;
+  headerName?: string;
+  loginPath?: string;
+  usernameField?: string;
+  passwordField?: string;
+  tokenField?: string;
+  checkPath: string;
+  checkText?: string;
+  avoidPaths?: string[];
+};
+
+/** A test account a scan can sign in with (Rule 9: the credential is encrypted, and no query but the worker's reads it). */
+export const scanIdentities = pgTable(
+  "scan_identities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    role: text("role").notNull(),
+    kind: text("kind").$type<IdentityKind>().notNull(),
+    /** The origin the credential was saved for. It is bound into the encryption, and the credential is sent nowhere else. */
+    origin: text("origin").notNull(),
+    settings: jsonb("settings").$type<IdentitySettings>().notNull(),
+    /** `v1:` and the ciphertext (lib/vault). Never selected outside the worker. */
+    secret: text("secret").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    /** When a person confirmed that this is a dedicated test account. Required. */
+    testAccountConfirmedAt: at("test_account_confirmed_at").notNull(),
+    checkRequestedAt: at("check_requested_at"),
+    lastLoginAt: at("last_login_at"),
+    lastLoginOk: boolean("last_login_ok"),
+    lastLoginNote: text("last_login_note"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("scan_identities_target_label_idx").on(t.targetId, sql`lower(${t.label})`)],
+);
+
 export type ImageRecord = { key: string; ref: string; id: string | null };
 
 /** What a finished scan did, in numbers. Written once, when the scan ends. */
 export type ScanSummary = {
   /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
-  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number> };
+  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses a signed-in scan did not open because they look like they sign out or change something. */ guardedPaths?: string[]; /** Why a browser would not trust the target's certificate. */ certError?: string };
   observations: number;
   findingsNew: number;
   findingsSeenBefore: number;
@@ -88,6 +132,10 @@ export type ScanSummary = {
   /** Tool steps that failed while the scan as a whole carried on. */
   stepsFailed?: number;
 };
+
+/** An identity as a scan remembers it: enough to name it after it has been removed. */
+export type IdentityRef = { id: string; label: string; role: string };
+export type ScanConfig = { identities?: IdentityRef[] };
 
 export const scans = pgTable(
   "scans",
@@ -103,7 +151,8 @@ export const scans = pgTable(
     targetSnapshot: jsonb("target_snapshot").$type<{ baseUrl: string; scope: Scope }>(),
     /** Every image the scan used, by pinned reference and resolved image id (Rule 8). */
     imageSet: jsonb("image_set").$type<ImageRecord[]>().notNull().default([]),
-    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    /** What was decided when the scan was queued: the identities it signs in as. No secrets. */
+    config: jsonb("config").$type<ScanConfig>().notNull().default({}),
     summary: jsonb("summary").$type<ScanSummary>(),
     error: text("error"),
     /** Set by the dashboard; the worker sees it and stops the scan's containers. */
@@ -171,8 +220,63 @@ export const scanUrls = pgTable(
     statusCode: integer("status_code"),
     /** Query and form parameter names. */
     params: jsonb("params").$type<string[]>().notNull().default([]),
+    /** The identity whose request the status comes from. Null: nobody was signed in. */
+    identity: text("identity"),
   },
   (t) => [uniqueIndex("scan_urls_scan_method_url_idx").on(t.scanId, t.method, t.url)],
+);
+
+/** A file of recorded traffic a person added to a target. Removing it removes its requests. */
+export const trafficImports = pgTable(
+  "traffic_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    format: text("format").$type<"har" | "burp">().notNull(),
+    kept: integer("kept").notNull(),
+    offScope: integer("off_scope").notNull(),
+    duplicates: integer("duplicates").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: at("created_at").notNull(),
+  },
+  (t) => [index("traffic_imports_target_idx").on(t.targetId)],
+);
+
+/**
+ * Recorded requests, with a redacted answer: from a scan's crawl, or from an import. What a later
+ * check replays. The credentials were removed before the row was written; `identityId` says whose
+ * session the request needs.
+ */
+export const exchanges = pgTable(
+  "exchanges",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").references(() => scans.id, { onDelete: "cascade" }),
+    importId: uuid("import_id").references(() => trafficImports.id, { onDelete: "cascade" }),
+    identityId: uuid("identity_id").references(() => scanIdentities.id, { onDelete: "set null" }),
+    /** Kept when the identity is removed. Null: nobody was signed in. */
+    identityLabel: text("identity_label"),
+    method: text("method").notNull(),
+    url: text("url").notNull(),
+    requestHeaders: jsonb("request_headers").$type<Record<string, string>>().notNull(),
+    requestBody: text("request_body"),
+    status: integer("status"),
+    responseHeaders: jsonb("response_headers").$type<Record<string, string | string[]>>().notNull(),
+    /** Text only, redacted and cut to a fixed length. Always null for an import. */
+    responseBody: text("response_body"),
+    responseBytes: integer("response_bytes"),
+    at: at("at").notNull(),
+  },
+  (t) => [
+    index("exchanges_scan_idx").on(t.scanId, t.id),
+    index("exchanges_target_idx").on(t.targetId),
+    index("exchanges_import_idx").on(t.importId),
+    check("exchanges_source_ck", sql`(${t.scanId} IS NULL) <> (${t.importId} IS NULL)`),
+  ],
 );
 
 export const findings = pgTable(
@@ -219,6 +323,8 @@ export const observations = pgTable(
     ruleId: text("rule_id").notNull(),
     toolSeverity: text("tool_severity"),
     evidence: jsonb("evidence").$type<Evidence>().notNull(),
+    /** The label of the identity it was seen as. Null: nobody was signed in. */
+    identity: text("identity"),
     createdAt: at("created_at").notNull(),
   },
   (t) => [index("observations_finding_idx").on(t.findingId), index("observations_scan_idx").on(t.scanId)],

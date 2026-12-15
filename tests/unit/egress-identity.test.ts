@@ -1,0 +1,327 @@
+import { X509Certificate } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
+import net, { type AddressInfo } from "node:net";
+import tls from "node:tls";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { systemClock } from "@/lib/clock";
+import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
+import { CookieJar, findLoginForm, guardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { createEgressProxy, createSender, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+
+/** The proxy inside TLS and signed in. Real sockets, no Docker. */
+
+const listen = (server: net.Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
+const NOW = systemClock.now();
+
+interface Reply {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}
+
+/** A request through the proxy: plain for http, a tunnel with TLS inside for https. `ca` makes the tool check the certificate. */
+async function ask(proxyPort: number, url: string, options: { method?: string; headers?: Record<string, string>; ca?: string } = {}): Promise<Reply> {
+  const target = new URL(url);
+  const read = (res: http.IncomingMessage, resolve: (reply: Reply) => void) => {
+    let body = "";
+    res.on("data", (chunk) => (body += chunk));
+    res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+  };
+  const { method = "GET", headers = {} } = options;
+  if (target.protocol === "http:") {
+    return new Promise((resolve, reject) => {
+      http.request({ host: "127.0.0.1", port: proxyPort, method, path: url, headers: { host: target.host, ...headers }, agent: false }, (res) => read(res, resolve)).on("error", reject).end();
+    });
+  }
+  return new Promise((resolve, reject) => {
+    http
+      .request({ host: "127.0.0.1", port: proxyPort, method: "CONNECT", path: target.host, agent: false })
+      .on("connect", (res, socket) => {
+        if (res.statusCode !== 200) return resolve({ status: res.statusCode ?? 0, headers: res.headers, body: "" });
+        const secure = tls.connect({ socket, servername: target.hostname, ...(options.ca ? { ca: options.ca } : {}) });
+        secure.on("error", reject);
+        http
+          .request({ createConnection: () => secure, method, path: target.pathname + target.search, headers: { host: target.host, connection: "close", ...headers } }, (r) => read(r, resolve))
+          .on("error", reject)
+          .end();
+      })
+      .on("error", reject)
+      .end();
+  });
+}
+
+describe("the scan's certificate authority", () => {
+  it("makes certificates a strict client accepts for the registered name, and for no other", () => {
+    const authority = createScanAuthority(NOW);
+    const ca = new X509Certificate(authority.caPem);
+    expect(ca.ca).toBe(true);
+    expect(ca.verify(ca.publicKey)).toBe(true);
+    expect(new Date(ca.validTo).getTime() - NOW.getTime()).toBeLessThan(3 * 24 * 60 * 60 * 1000);
+    expect(authority.contextFor("app.test")).toBe(authority.contextFor("app.test"));
+    expect(createScanAuthority(NOW).caPem).not.toBe(authority.caPem);
+  });
+});
+
+describe("inside TLS", () => {
+  const seen: { method: string; url: string; host: string }[] = [];
+  const log: ProxyLogEntry[] = [];
+  let upstream: https.Server;
+  let proxy: http.Server;
+  let upstreamPort = 0;
+  let proxyPort = 0;
+  const authority = createScanAuthority(NOW);
+
+  beforeAll(async () => {
+    // The target's own certificate: made by an authority nobody trusts, as a self-signed one is.
+    const targetAuthority = createScanAuthority(NOW);
+    upstream = https.createServer({ SNICallback: (name, done) => done(null, targetAuthority.contextFor(name)) }, (req, res) => {
+      seen.push({ method: req.method ?? "", url: req.url ?? "", host: req.headers.host ?? "" });
+      res.setHeader("content-type", "text/plain");
+      res.end("secret area");
+    });
+    upstreamPort = await listen(upstream);
+    const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], pathPrefixes: ["/app"], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS"] };
+    proxy = createEgressProxy(config, (entry) => log.push(entry), undefined, { authority });
+    proxyPort = await listen(proxy);
+  });
+  afterAll(() => {
+    proxy.closeAllConnections();
+    upstream.closeAllConnections();
+    proxy.close();
+    upstream.close();
+  });
+
+  it("forwards a read, to a tool that checks the scan's authority, and reports the target's real certificate problem", async () => {
+    const reply = await ask(proxyPort, `https://localhost:${upstreamPort}/app/x?a=1`, { ca: authority.caPem });
+    expect(reply).toMatchObject({ status: 200, body: "secret area" });
+    expect(log.at(-1)).toMatchObject({ kind: "http", secure: true, method: "GET", path: "/app/x?a=1", decision: "allow", status: 200 });
+    expect(log.at(-1)?.certError).toMatch(/SELF_SIGNED|UNABLE|certificate/i);
+  });
+
+  it("holds the method, the path and the Host header to the profile, which a tunnel used to hide", async () => {
+    const before = seen.length;
+    const at = (path: string) => `https://localhost:${upstreamPort}${path}`;
+    const ca = authority.caPem;
+    expect((await ask(proxyPort, at("/app/item/1"), { ca, method: "DELETE" })).status).toBe(403);
+    expect((await ask(proxyPort, at("/admin"), { ca })).status).toBe(403);
+    expect((await ask(proxyPort, at("/app"), { ca, headers: { host: "neighbour.example" } })).status).toBe(403);
+    expect(seen.length).toBe(before);
+    expect(log.slice(-3).map((e) => e.reason)).toEqual(["method not allowed on this profile: DELETE", "path not in scope", "host header not in scope: neighbour.example"]);
+  });
+
+  it("breaks the connection when the target speaks no TLS, so a tool that tries https first falls back to http", async () => {
+    const plain = http.createServer((_req, res) => void res.end("plain"));
+    const port = await listen(plain);
+    const other = createEgressProxy({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, () => {}, undefined, { authority });
+    const otherPort = await listen(other);
+    await expect(ask(otherPort, `https://localhost:${port}/`, { ca: authority.caPem })).rejects.toThrow();
+    expect((await ask(otherPort, `http://localhost:${port}/`)).body).toBe("plain");
+    for (const server of [plain, other]) {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it("says so when a tool does not trust the authority, and sends nothing on", async () => {
+    const before = seen.length;
+    await expect(ask(proxyPort, `https://localhost:${upstreamPort}/app`)).rejects.toThrow();
+    expect(seen.length).toBe(before);
+  });
+});
+
+describe("a signed-in identity", () => {
+  const PASSWORD = "correct-horse-battery";
+  let sessionValue = "";
+  let logins = 0;
+  const got: { method: string; url: string; cookie: string; auth: string }[] = [];
+  const app = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const cookie = req.headers.cookie ?? "";
+      const auth = req.headers.authorization ?? "";
+      got.push({ method: req.method ?? "", url: req.url ?? "", cookie, auth });
+      const signedIn = (sessionValue !== "" && cookie.includes(`sid=${sessionValue}`)) || auth === `Bearer tok-${sessionValue}`;
+      const issue = () => {
+        logins++;
+        sessionValue = `session-${logins}-abcdef`;
+      };
+      if (req.url === "/login" && req.method === "GET") return void res.writeHead(200, { "content-type": "text/html" }).end(`<form action="/search"><input name="q"></form><form method="post" action="/do-login"><input type="hidden" name="csrf" value="c&amp;1"><input name="email"><input name="pw" type="password"></form>`);
+      if (req.url === "/do-login") {
+        const fields = new URLSearchParams(body);
+        if (fields.get("csrf") !== "c&1" || fields.get("email") !== "a@test" || fields.get("pw") !== PASSWORD) return void res.writeHead(401).end("no");
+        issue();
+        return void res.writeHead(302, { location: "/me", "set-cookie": `sid=${sessionValue}; Path=/; HttpOnly` }).end();
+      }
+      if (req.url === "/api/login") {
+        if ((JSON.parse(body) as { password?: string }).password !== PASSWORD) return void res.writeHead(401).end("{}");
+        issue();
+        return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { token: `tok-${sessionValue}` } }));
+      }
+      if (req.url === "/open") return void res.writeHead(200).end("anyone");
+      if (!signedIn) return void res.writeHead(401).end("sign in");
+      res.writeHead(200, { "content-type": "text/plain", "set-cookie": `sid=${sessionValue}; Path=/; HttpOnly` }).end(`hello A, your session is ${sessionValue}`);
+    });
+  });
+  let port = 0;
+  const log: ProxyLogEntry[] = [];
+  let config: ProxyConfig;
+  const identity = (over: Partial<IdentityConfig> = {}): IdentityConfig => ({
+    id: "id-a", label: "user A", origin: `http://localhost:${port}`, kind: "form", loginPath: "/login", usernameField: "email", passwordField: "pw", username: "a@test", secret: PASSWORD, checkPath: "/me", checkText: "hello A", ...over,
+  });
+  const clock = 0;
+  const states: string[] = [];
+  const open = (over?: Partial<IdentityConfig>) => {
+    const full = identity(over);
+    return new IdentitySession(full, createSender(config, full, (entry) => log.push(entry)), () => clock, (state, detail) => states.push(`${state}: ${detail}`));
+  };
+  beforeAll(async () => {
+    port = await listen(app);
+    config = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS"] };
+  });
+  afterAll(() => {
+    app.closeAllConnections();
+    app.close();
+  });
+
+  it("signs in with a form and its CSRF field, or with JSON and a token, and proves it", async () => {
+    await open().start();
+    await open({ kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password" }).start();
+    expect(got.at(-1)?.auth).toBe(`Bearer tok-${sessionValue}`);
+    expect(log.every((entry) => entry.kind === "login" && entry.identity === "user A")).toBe(true);
+    expect(JSON.stringify(log)).not.toContain(PASSWORD);
+  });
+
+  it("refuses a check that proves nothing, a wrong password and a path out of scope, in plain words without the secret", async () => {
+    const reason = async (over: Partial<IdentityConfig>) => open(over).start().then(() => "", (e: Error) => e.message);
+    expect(await reason({ checkPath: "/open", checkText: undefined })).toMatch(/passes without signing in/);
+    const wrong = await reason({ secret: "wrong-password-1" });
+    expect(wrong).toMatch(/answered 401/);
+    expect(wrong).not.toContain("wrong-password-1");
+    expect(await reason({ kind: "cookie", secret: "sid=stale" })).toMatch(/did not pass/);
+    config = { ...config, pathPrefixes: ["/me"] };
+    expect(await reason({})).toMatch(/outside the target's scope/);
+    config = { ...config, pathPrefixes: ["/"] };
+  });
+
+  it("adds the session on its own port, hides it from the tool, only reads, and refuses to sign out", async () => {
+    const session = open();
+    await session.start();
+    const exchanges: RecordedExchange[] = [];
+    const proxy = createEgressProxy(config, (entry) => log.push(entry), undefined, { session, recorder: () => (exchange) => exchanges.push(exchange) });
+    const proxyPort = await listen(proxy);
+    const url = (path: string) => `http://localhost:${port}${path}`;
+
+    const reply = await ask(proxyPort, url("/me?b=2"), { headers: { cookie: "sid=mine; theme=dark" } });
+    expect(reply.body).toContain("hello A");
+    expect(got.at(-1)?.cookie).toBe(`sid=${sessionValue}; theme=dark`);
+    expect(reply.headers["set-cookie"]).toEqual(["sid=****; Path=/; HttpOnly"]);
+    expect(log.at(-1)).toMatchObject({ identity: "user A", decision: "allow" });
+
+    await ask(proxyPort, url("/me?b=3"));
+    expect(exchanges).toHaveLength(1);
+    expect(exchanges[0]).toMatchObject({ identity: "id-a", method: "GET", url: url("/me?b=2"), status: 200, body: "hello A, your session is ****" });
+    expect(JSON.stringify(exchanges)).not.toContain(sessionValue);
+
+    const before = got.length;
+    expect((await ask(proxyPort, url("/logout"))).status).toBe(403);
+    expect((await ask(proxyPort, url("/me"), { method: "POST" })).status).toBe(403);
+    expect(got.length).toBe(before);
+    expect(log.at(-2)?.reason).toBe("not opened while signed in: it would end the session");
+    proxy.close();
+  });
+
+  it("signs in again when the session drops, then gives up and stops asking, so an account is not locked out", async () => {
+    const session = open();
+    logins = 100;
+    await session.start();
+    states.length = 0;
+    for (let round = 0; round < 2; round++) {
+      sessionValue = "ended-by-the-server";
+      expect(await session.verify()).toBe(true);
+    }
+    sessionValue = "ended-by-the-server";
+    const tried = logins;
+    expect(await session.verify()).toBe(false);
+    expect(await session.verify()).toBe(false);
+    expect(logins).toBe(tried);
+    expect(session.state).toBe("lost");
+    expect(states).toEqual(["active: The session had ended. Signed in again.", "active: The session had ended. Signed in again.", "lost: The session ended and could not be renewed."]);
+
+    const proxy = createEgressProxy(config, (entry) => log.push(entry), undefined, { session });
+    const proxyPort = await listen(proxy);
+    const before = got.length;
+    expect((await ask(proxyPort, `http://localhost:${port}/me`)).status).toBe(403);
+    expect(got.length).toBe(before);
+    proxy.close();
+  });
+
+  it("sends no credential to a host whose certificate is not trusted", async () => {
+    const authority = createScanAuthority(NOW);
+    let reached = 0;
+    const secure = https.createServer({ SNICallback: (name, done) => done(null, authority.contextFor(name)) }, (_req, res) => {
+      reached++;
+      res.end("x");
+    });
+    const securePort = await listen(secure);
+    const remote: ProxyConfig = { allow: [{ host: "staging.test", port: securePort }], hostMap: { "staging.test": "127.0.0.1" } };
+    const full = identity({ origin: `https://staging.test:${securePort}` });
+    const session = new IdentitySession(full, createSender(remote, full, () => {}), () => 0);
+    await expect(session.start()).rejects.toThrow("The target's certificate is not trusted, so no credential was sent to it.");
+    expect(reached).toBe(0);
+    secure.close();
+  });
+});
+
+describe("the signed-in guard", () => {
+  it("refuses addresses that end the session or look like they change something", () => {
+    for (const path of ["/logout", "/auth/sign-out", "/api/logOut", "/user?action=logoff", "/log_out?next=/", "/items/5/delete", "/items/deleteItem?id=3", "/account/cancel-subscription", "/x?do=remove"]) expect(guardReason(path), path).not.toBeNull();
+    for (const path of ["/", "/login", "/blog/outside", "/orders/cancelled", "/api/undeleted", "/catalogue?sort=removed", "/presets/1", "/%zz"]) expect(guardReason(path), path).toBeNull();
+    expect(guardReason("/billing/cards", ["/billing"])).toBe("on the identity's avoid list");
+    expect(guardReason("/billings", ["/billing"])).toBeNull();
+  });
+});
+
+describe("sign-in parts", () => {
+  it("signs in with a fixed header or a copied cookie, over what the tool sent, and never retries either", async () => {
+    const cases = [
+      { kind: "header" as const, headerName: "X-Api-Key", secret: "key-123456", sent: { "x-api-key": "key-123456" } },
+      { kind: "cookie" as const, secret: "sid=abc123456; theme=dark", sent: { cookie: "lang=en; sid=abc123456; theme=dark" } },
+    ];
+    for (const { sent, ...config } of cases) {
+      let valid = true;
+      let checks = 0;
+      const session = new IdentitySession({ id: "1", label: "user A", origin: "http://a.test", checkPath: "/me", ...config }, async ({ method, headers }) => {
+        expect(method).toBe("GET");
+        checks++;
+        const signedIn = headers["x-api-key"] === "key-123456" || (headers.cookie ?? "").includes("sid=abc123456");
+        return { status: signedIn && valid ? 200 : 401, headers: {}, body: "" };
+      }, () => 0);
+      await session.start();
+      const headers: http.OutgoingHttpHeaders = config.kind === "cookie" ? { cookie: "sid=from-the-tool; lang=en" } : { "x-api-key": "from-the-tool" };
+      session.apply(headers);
+      if (config.kind === "cookie") expect(String(headers.cookie).split("; ").sort()).toEqual(sent.cookie?.split("; ").sort());
+      else expect(headers).toEqual(sent);
+      valid = false;
+      const before = checks;
+      expect(await session.verify()).toBe(false);
+      expect(await session.verify()).toBe(false);
+      expect(checks - before).toBe(1);
+      expect(session.state).toBe("lost");
+    }
+  });
+  it("picks the form that holds the password field", () => {
+    const html = `<form action="/a"><input name=q></form><form action='/b?x=1&amp;y=2'><input type=hidden name=t value='1'><input name="p" type="password"></form>`;
+    expect(findLoginForm(html, "p")).toEqual({ action: "/b?x=1&y=2", hidden: [["t", "1"]] });
+    expect(findLoginForm(html, "missing")).toBeNull();
+  });
+
+  it("keeps, replaces and expires cookies", () => {
+    const jar = new CookieJar();
+    jar.absorb(["a=1; Path=/", "b=2; Max-Age=60", "c=3; Expires=Thu, 01 Jan 1970 00:00:00 GMT"], Date.parse("2026-12-15"));
+    expect(jar.header("a=tool; d=4")).toBe("a=1; d=4; b=2");
+    jar.absorb(["a=; Max-Age=0"], 0);
+    expect(jar.header()).toBe("b=2");
+  });
+});

@@ -13,6 +13,14 @@ const scope = { origins: [{ host: "localhost", port: 4393 }], pathPrefixes: ["/"
 const entry = (over: Partial<SiteMapEntry>): SiteMapEntry => ({ method: "GET", url: "http://localhost:4393/", kind: "page", source: "katana", statusCode: 200, params: [], ...over });
 
 describe("site map", () => {
+  it("marks what an identity reached and nobody did before it", () => {
+    const scope = { origins: [{ host: "a.test", port: 80 }], pathPrefixes: ["/"] };
+    const at = (path: string, statusCode: number) => ({ method: "GET", url: `http://a.test${path}`, source: "katana", statusCode });
+    const before = buildSiteMap(scope, [at("/", 200), at("/account", 302)]).entries;
+    const asA = buildSiteMap(scope, [at("/", 200), at("/account", 200), at("/orders", 200)], before, "user A").entries;
+    const asB = buildSiteMap(scope, [at("/account", 200), at("/orders", 403)], asA, "user B").entries;
+    expect(asB.map((e) => [new URL(e.url).pathname, e.statusCode, e.identity ?? null])).toEqual([["/", 200, null], ["/account", 200, "user A"], ["/orders", 200, "user A"]]);
+  });
   it("keeps only in-scope URLs the target itself answered, once each", () => {
     const result = buildSiteMap(scope, [
       { method: "get", url: "http://localhost:4393/products?id=1#top", source: "katana", statusCode: 200, headers: { "content-type": "text/html" } },

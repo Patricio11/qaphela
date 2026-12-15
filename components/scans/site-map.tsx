@@ -21,11 +21,12 @@ function EntryRow({ entry }: { entry: SiteMapEntry }) {
         <span className="text-ink-2">{entry.method}</span> {url.pathname}
         {url.search}
       </span>
-      <span className="text-[13px] whitespace-nowrap text-ink-2">
+      <span className="min-w-0 text-[13px] break-words text-ink-2">
         {KIND_WORD[entry.kind]}
         {entry.statusCode !== null ? `, ${entry.statusCode}` : ", not requested"}
         {entry.params.length > 0 ? `, parameters: ${entry.params.join(", ")}` : ""}
         {`, from ${entry.source}`}
+        {entry.identity ? `, as ${entry.identity}` : ""}
       </span>
     </li>
   );
@@ -51,6 +52,7 @@ function Node({ node, depth }: { node: SiteMapNode; depth: number }) {
             {only.method}, {KIND_WORD[only.kind]}
             {only.statusCode !== null ? `, ${only.statusCode}` : ", not requested"}
             {only.params.length > 0 ? `, parameters: ${only.params.join(", ")}` : ""}
+            {only.identity ? `, as ${only.identity}` : ""}
           </span>
         ) : null}
       </li>
@@ -59,9 +61,9 @@ function Node({ node, depth }: { node: SiteMapNode; depth: number }) {
   return (
     <li>
       {/* Open to two levels by default, so a first look shows the shape without a wall of rows. */}
-      <details open={depth < 2} className="group">
+      <details open={depth < 2}>
         <summary className="flex cursor-pointer list-none items-baseline gap-2 rounded-mark py-1 hover:bg-panel-2 [&::-webkit-details-marker]:hidden">
-          <span aria-hidden="true" className="inline-block w-3.5 shrink-0 font-mono text-[13px] text-ink-3 group-open:rotate-90">
+          <span aria-hidden="true" className="inline-block w-3.5 shrink-0 font-mono text-[13px] text-ink-3 [details[open]>summary>&]:rotate-90">
             &gt;
           </span>
           {summary}

@@ -86,10 +86,14 @@ login screen until Phase 11.
   finding page with the status control, the site map panel. Known-answer targets: the planted app
   (`tests/fixtures/planted-app.mjs`) and Juice Shop (`scanner-images/dev-targets`).
   See `docs/completed/PHASE_2_COMPLETE.md`.
-- **Next: Phase 3A. The build order is now 3, 5, 4, then 6 onwards** (roadmap v0.3, agreed
-  2026-12-15). Start with the two egress proxy gaps listed there: the Host header is not checked
-  against the scope, and the method rule does not reach inside TLS. No scan with a login runs
-  against an https target before both are closed.
+- **Phase 3A (The foundation for signed-in scans) built 2026-12-15.** The egress proxy looks inside
+  TLS and checks Host headers. Scan identities in an encrypted vault, sign-in by form, JSON, header
+  or cookie, a crawl and a passive ZAP pass as each identity, recorded requests, HAR and Burp
+  import. Signed in, a scan only reads, on every profile. See `docs/completed/PHASE_3_PROGRESS.md`.
+- **Next: Phase 3B, the access control engine. The build order is 3, 5, 4, then 6 onwards**
+  (roadmap v0.3, agreed 2026-12-15).
+- **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
+  to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
   Content-Security-Policy with a nonce per request, `next.config.ts` sets the other security
   headers. A new inline script or style element must carry the nonce (read `x-nonce` from
@@ -141,9 +145,11 @@ Windows host stays clean.
   enforced; the scope function only decides what the allowlist is. It is also where Rules 2 and 7
   are backed up: a ceiling on requests per second whatever a tool was told, and an allowlist of
   request methods per profile (GET, HEAD, OPTIONS; POST as well on Deep; never PUT, DELETE or
-  PATCH). Inside TLS the proxy cannot see a method, so for an https target the tools' own
-  settings are the control. Raw-TCP tools (testssl.sh) go through a relay whose one destination
-  is fixed when the proxy starts.
+  PATCH). It opens TLS with a certificate authority made for that scan, whose key never leaves the
+  container's memory, so https is held to the same rules as http; a tool that checks certificates
+  is given the authority's certificate. It also holds the signed-in sessions: each identity has its
+  own port on the proxy, and no tool is ever given a credential. Raw-TCP tools (testssl.sh) go
+  through a relay whose one destination is fixed when the proxy starts.
 - **The scanner set (Part A)** (the full table with reasons is appendix A of the roadmap):
   - *Recon and mapping:* `httpx` (live-host and tech fingerprint), `katana` (crawler).
   - *DAST:* `OWASP ZAP` (passive plus active, spider and AJAX spider, OpenAPI import), `nuclei`

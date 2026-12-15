@@ -9,6 +9,8 @@ export interface PersistTarget {
   stepId: string;
   projectId: string;
   targetId: string;
+  /** The label of the identity the step was signed in as. */
+  identity?: string | null;
 }
 
 export interface PersistResult {
@@ -33,7 +35,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
     for (const draft of drafts) {
       const now = clock.now();
       const [existing] = await tx
-        .select({ id: findings.id, status: findings.status })
+        .select({ id: findings.id, status: findings.status, lastSeenScanId: findings.lastSeenScanId })
         .from(findings)
         .where(and(eq(findings.targetId, target.targetId), eq(findings.fingerprint, draft.fingerprint)))
         .limit(1);
@@ -56,9 +58,11 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
       if (existing) {
         findingId = existing.id;
         const reopened = existing.status === "fixed";
+        // Seen already in this scan without signing in: that is the simpler place to look, so it stays.
+        const seenSignedOut = target.identity != null && existing.lastSeenScanId === target.scanId;
         await tx
           .update(findings)
-          .set({ ...described, lastSeenScanId: target.scanId, updatedAt: now, ...(reopened ? { status: "new" as const } : {}) })
+          .set({ ...(seenSignedOut ? {} : described), lastSeenScanId: target.scanId, updatedAt: now, ...(reopened ? { status: "new" as const } : {}) })
           .where(eq(findings.id, existing.id));
         if (reopened) {
           await tx.insert(findingStatusHistory).values({
@@ -101,6 +105,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         ruleId: draft.ruleId,
         toolSeverity: draft.toolSeverity,
         evidence: draft.evidence,
+        identity: target.identity ?? null,
         createdAt: now,
       });
       result.observations++;

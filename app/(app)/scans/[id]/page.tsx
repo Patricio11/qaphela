@@ -7,7 +7,7 @@ import { SiteMap } from "@/components/scans/site-map";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { findingViews, scanProgress, scanSiteMap, scanWithTarget } from "@/db/queries";
+import { findingViews, scanExchanges, scanProgress, scanSiteMap, scanWithTarget } from "@/db/queries";
 import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
@@ -24,12 +24,16 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   if (!meta || !rows || meta.scan.kind !== "scan" || !meta.scan.projectId) notFound();
   const { scan } = meta;
   const ended = !isLive(scan.status);
-  const [found, siteMap] = ended ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id)]) : [[], []];
+  const [found, siteMap, recorded] = ended
+    ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id), scanExchanges(db, id, { limit: 0, offset: 0 })])
+    : [[], [], { total: 0 }];
+  const identities = scan.config.identities ?? [];
+  const egress = scan.summary?.egress;
   const tree = siteMapTree(
     siteMap,
     found.flatMap((finding) => (finding.location.kind === "url" ? [finding.location.value] : [])),
   );
-  const tools = rows.steps.filter((step) => step.tool !== "egress-proxy" && step.status === "done").map((step) => step.tool);
+  const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
   const snapshot = scan.targetSnapshot;
 
   return (
@@ -66,7 +70,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           <Panel aria-label="Site map">
             <PanelHeader
               title="Site map"
-              note={`${formatCount(siteMap.length)} URL${siteMap.length === 1 ? "" : "s"} in scope that the crawl found. This is what the scanners were pointed at. Links that lead out of scope are not listed and were not followed.`}
+              note={`${formatCount(siteMap.length)} URL${siteMap.length === 1 ? "" : "s"} in scope that the crawl found. This is what the scanners were pointed at. Links that lead out of scope are not listed and were not followed.${identities.length > 0 ? " An address marked with an identity answered that identity, and nobody before it." : ""}`}
             />
             <SiteMap roots={tree} />
           </Panel>
@@ -84,6 +88,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               {scan.profile ? PROFILE_INFO[scan.profile].label : ""}
               {scan.profile && PROFILE_INFO[scan.profile].intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
             </dd>
+            <dt className="text-ink-3">Identities</dt>
+            <dd className="break-words">{identities.length > 0 ? identities.map((i) => `${i.label} (${i.role})`).join(", ") : "None: the scan saw what a visitor sees."}</dd>
             {scan.summary ? (
               <>
                 <dt className="text-ink-3">Requests</dt>
@@ -110,7 +116,33 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                       </span>
                     </>
                   ) : null}
+                  {egress?.refusedHostHeaders ? `. Also refused, because the Host header named another site: ${formatCount(egress.refusedHostHeaders)}` : null}
+                  {egress?.refusedPaths ? `. Also refused, because the path is outside the scope: ${formatCount(egress.refusedPaths)}` : null}
+                  {egress?.guardedPaths ? (
+                    <>
+                      . Not opened while signed in, because they look like they sign out or change something:{" "}
+                      <span className="font-mono text-[13px] break-all text-ink-2">{egress.guardedPaths.join(", ")}</span>
+                    </>
+                  ) : null}
                 </dd>
+                {recorded.total > 0 ? (
+                  <>
+                    <dt className="text-ink-3">Recorded</dt>
+                    <dd>
+                      <Link href={`/scans/${id}/requests`}>
+                        {formatCount(recorded.total)} request{recorded.total === 1 ? "" : "s"} with their answers
+                      </Link>
+                    </dd>
+                  </>
+                ) : null}
+                {egress?.certError ? (
+                  <>
+                    <dt className="text-ink-3">Certificate</dt>
+                    <dd>
+                      A browser would not trust it: <span className="font-mono text-[13px]">{egress.certError}</span>
+                    </dd>
+                  </>
+                ) : null}
               </>
             ) : null}
             <dt className="text-ink-3">Images</dt>

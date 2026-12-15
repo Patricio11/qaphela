@@ -2,23 +2,29 @@ import { IMAGES } from "@/lib/docker/images";
 import { normaliseZap } from "@/lib/engine/normalisers/zap";
 import { scanSeeds } from "@/lib/engine/sitemap";
 import { parseZapReport, zapCommand, zapEnv, zapPlan } from "@/lib/runners/zap";
-import { EGRESS_ALIAS, EGRESS_PORT } from "../egress";
-import { StepError } from "../steps";
-import { egressMark, egressSince, plural, refusedSentence, runTool, storedSentence, type ToolStep } from "../tool-env";
+import { StepError, StepSkip } from "../steps";
+import { egressMark, egressSince, plural, refusedSentence, runTool, signedIn, storedSentence, type ToolStep } from "../tool-env";
 
 const MAX_SEEDS = 300;
 
-export const zapStep: ToolStep = async (env) => {
-  const active = env.profile === "deep";
-  const seeds = scanSeeds(env.state.siteMap, MAX_SEEDS).map((entry) => entry.url);
-  if (!seeds.includes(env.baseUrl)) seeds.unshift(env.baseUrl);
-  env.log.system(`${plural(seeds.length, "URL")} from the site map handed to ZAP. Active scan: ${active ? "on (Deep profile)" : "off"}.`);
+/**
+ * Signed in, ZAP is given only the pages that identity reached and nobody before it did, and it only
+ * reads them: no spider, and no active scan on any profile.
+ */
+export const zapStep: ToolStep = async (given) => {
+  const env = await signedIn(given);
+  const { identity } = env;
+  const active = env.profile === "deep" && !identity;
+  const seeds = scanSeeds(identity ? env.state.siteMap.filter((entry) => entry.identity === identity.label) : env.state.siteMap, MAX_SEEDS).map((entry) => entry.url);
+  if (identity && seeds.length === 0) throw new StepSkip(`Not run: ${identity.label} reached no page that was not already scanned.`);
+  if (!identity && !seeds.includes(env.baseUrl)) seeds.unshift(env.baseUrl);
+  env.log.system(`${plural(seeds.length, "URL")} from the site map handed to ZAP. Active scan: ${active ? "on (Deep profile)" : identity ? "off (signed in, the scan only reads)" : "off"}.`);
 
   const mark = egressMark(env);
-  const plan = zapPlan({ baseUrl: env.baseUrl, scope: env.scope, active });
+  const plan = zapPlan({ baseUrl: env.baseUrl, scope: env.scope, active, spider: !identity });
   const result = await runTool(env, {
     image: IMAGES.zap.ref,
-    ...zapCommand(EGRESS_ALIAS, EGRESS_PORT),
+    ...zapCommand(env.proxy.proxyUrl),
     env: zapEnv(plan, seeds),
     // ZAP is a JVM with a 1.5 GB heap, and its session database lives in the in-memory scratch space.
     memoryMb: 3584,
@@ -44,7 +50,7 @@ export const zapStep: ToolStep = async (env) => {
   const stored = await env.store(drafts);
   const refused = refusedSentence(await egressSince(env, mark));
   return {
-    summary: `ZAP ${report.version ?? ""} ${active ? "passive and active scan" : "passive scan"} of ${plural(seeds.length, "URL")}. ${storedSentence(stored)}${refused}${result.timedOut ? " Stopped at the time limit." : ""}`,
+    summary: `ZAP ${report.version ?? ""} ${active ? "passive and active scan" : "passive scan"}${identity ? ` as ${identity.label}` : ""} of ${plural(seeds.length, "URL")}. ${storedSentence(stored)}${refused}${result.timedOut ? " Stopped at the time limit." : ""}`,
     exitCode: result.exitCode,
     value: undefined,
   };

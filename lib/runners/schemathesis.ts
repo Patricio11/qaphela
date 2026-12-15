@@ -50,11 +50,14 @@ export function schemathesisCommand(options: SchemathesisOptions): { entrypoint:
   }
   const script = [
     "cd /tmp",
+    // The proxy looks inside TLS with an authority made for this scan. Without its certificate every https request would fail.
+    'printf "%s" "$QAPHELA_CA" > /tmp/ca.pem',
     [
       "schemathesis run",
       `'${options.specUrl}'`,
       `--origin '${options.origin}'`,
       `--proxy '${options.proxyUrl}'`,
+      "--tls-verify /tmp/ca.pem",
       "--include-method GET",
       "--phases examples,fuzzing",
       "--checks not_a_server_error,status_code_conformance,content_type_conformance,response_schema_conformance",

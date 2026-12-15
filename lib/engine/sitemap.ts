@@ -68,8 +68,14 @@ function certainty(entry: SiteMapEntry, guessed: boolean): number {
   return entry.statusCode === null && guessed ? 1 : 0;
 }
 
-/** Merge discovered URLs into one de-duplicated, in-scope site map. Earlier lines win; a later status fills a gap. */
-export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing: SiteMapEntry[] = []): SiteMapResult {
+const answered = (status: number | null | undefined) => status != null && status >= 200 && status < 300;
+
+/**
+ * Merge discovered URLs into one de-duplicated, in-scope site map. Earlier lines win; a later status
+ * fills a gap. With `identity`, the discovered URLs were requested as that identity: a page that
+ * answered it and nobody before it takes its status and its label.
+ */
+export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing: SiteMapEntry[] = [], identity: string | null = null): SiteMapResult {
   const byKey = new Map<string, SiteMapEntry>();
   for (const entry of existing) byKey.set(entryKey(entry.method, new URL(entry.url), entry.params), entry);
   let offScope = 0;
@@ -101,7 +107,10 @@ export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing
     const known = byKey.get(key);
     if (known) {
       if (!item.guessed) guesses.delete(key);
-      if (known.statusCode === null && item.statusCode != null) known.statusCode = item.statusCode;
+      if (item.statusCode != null && (known.statusCode === null || (identity !== null && answered(item.statusCode) && !answered(known.statusCode)))) {
+        known.statusCode = item.statusCode;
+        known.identity = identity;
+      }
       if (params.length > known.params.length) known.params = [...new Set([...known.params, ...params])].sort();
       continue;
     }
@@ -113,6 +122,7 @@ export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing
       source: item.source,
       statusCode: item.statusCode ?? null,
       params,
+      ...(identity !== null ? { identity } : {}),
     });
   }
   if (byKey.size <= MAX_SITE_MAP_ENTRIES) return { entries: [...byKey.values()], offScope, proxyAnswered, truncated: false };

@@ -37,6 +37,7 @@ export const schemathesisStep: ToolStep = async (env) => {
   const result = await runTool(env, {
     image: IMAGES.schemathesis.ref,
     ...schemathesisCommand({ specUrl, origin: new URL(env.baseUrl).origin, proxyUrl: env.proxy.proxyUrl, maxSeconds }),
+    env: { QAPHELA_CA: env.proxy.ca },
     memoryMb: 768,
     timeoutMs: (maxSeconds + 120) * 1000,
   });

@@ -36,6 +36,8 @@ export interface ZapPlanOptions {
   baseUrl: string;
   scope: Scope;
   active: boolean;
+  /** Default true. Off: only the imported URLs are requested. */
+  spider?: boolean;
   spiderMinutes?: number;
   activeMinutes?: number;
 }
@@ -53,24 +55,25 @@ export function zapIncludePaths(baseUrl: string, scope: Scope): string[] {
 
 /** The Automation Framework plan. ZAP reads YAML, and JSON is YAML, so the plan is plain JSON. */
 export function zapPlan(options: ZapPlanOptions): Record<string, unknown> {
+  const spider = {
+    type: "spider",
+    parameters: {
+      context: "target",
+      url: options.baseUrl,
+      maxDuration: options.spiderMinutes ?? 2,
+      maxDepth: 5,
+      maxChildren: 50,
+      // Never submit a POST form: that can create data on the target.
+      postForm: false,
+      processForm: true,
+      parseRobotsTxt: true,
+      parseSitemapXml: true,
+    },
+  };
   const jobs: Record<string, unknown>[] = [
     { type: "passiveScan-config", parameters: { maxAlertsPerRule: 10, scanOnlyInScope: true } },
     { type: "import", parameters: { type: "url", fileName: "/tmp/urls.txt" } },
-    {
-      type: "spider",
-      parameters: {
-        context: "target",
-        url: options.baseUrl,
-        maxDuration: options.spiderMinutes ?? 2,
-        maxDepth: 5,
-        maxChildren: 50,
-        // Never submit a POST form: that can create data on the target.
-        postForm: false,
-        processForm: true,
-        parseRobotsTxt: true,
-        parseSitemapXml: true,
-      },
-    },
+    ...(options.spider === false ? [] : [spider]),
     { type: "passiveScan-wait", parameters: { maxDuration: 5 } },
   ];
   if (options.active) {
@@ -147,7 +150,8 @@ export function zapEnv(plan: Record<string, unknown>, urls: string[]): Record<st
  * the in-memory scratch space; ZAP's home is there too, because the root filesystem is read-only.
  * The report is printed after a marker line, since nothing can be copied out of a tmpfs.
  */
-export function zapCommand(proxyHost: string, proxyPort: number, heapMb = 1536): { entrypoint: string[]; cmd: string[] } {
+export function zapCommand(proxyUrl: string, heapMb = 1536): { entrypoint: string[]; cmd: string[] } {
+  const { hostname: proxyHost, port: proxyPort } = new URL(proxyUrl);
   const script = [
     "mkdir -p /tmp/zap-out",
     'printf "%s" "$QAPHELA_ZAP_PLAN" > /tmp/plan.yaml',

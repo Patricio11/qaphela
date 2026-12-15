@@ -1,20 +1,22 @@
 import { and, count, countDistinct, eq, inArray } from "drizzle-orm";
 import type Docker from "dockerode";
 import type { Db } from "@/db/client";
-import { findings, observations, type ScanSummary, scans, scanSteps, scanUrls, targets } from "@/db/schema";
+import { findings, type IdentityRef, observations, scanIdentities, type ScanSummary, scans, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
 import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
+import { cleanUrl } from "@/lib/traffic/clean";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
-import { INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
+import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
+import { pruneExchanges, storeExchanges } from "./exchanges";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
-import { imagesFor, stepsFor, toolsFor } from "./plan";
+import { imagesFor, planFor, stepsFor } from "./plan";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
-import { isMethodRefusal, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
+import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
 
 export { upstreamAnswered };
 
@@ -41,6 +43,13 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     .limit(1);
   if (active) throw new ScanRequestError("A scan of this target is already queued or running.");
 
+  // Only what names them. The credentials stay in the vault until the worker signs in.
+  const identities: IdentityRef[] = await db
+    .select({ id: scanIdentities.id, label: scanIdentities.label, role: scanIdentities.role })
+    .from(scanIdentities)
+    .where(and(eq(scanIdentities.targetId, target.id), eq(scanIdentities.enabled, true)))
+    .orderBy(scanIdentities.createdAt);
+
   const [scan] = await db
     .insert(scans)
     .values({
@@ -50,19 +59,20 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       status: "queued",
       profile: target.profile,
       targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope },
+      config: { identities },
       startedBy: input.userId,
       queuedAt: clock.now(),
     })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the scan.");
-  await planSteps({ db, clock, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile));
+  await planSteps({ db, clock, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, identities));
   await logAction(db, clock, {
     action: "scan.started",
     subjectType: "scan",
     subjectId: scan.id,
     userId: input.userId,
     projectId: target.projectId,
-    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile },
+    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}) },
   });
   return scan.id;
 }
@@ -96,16 +106,24 @@ export async function requestCancel(db: Db, clock: Clock, input: { scanId: strin
 }
 
 export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"] {
-  const denied = entries.filter((e) => e.decision === "deny");
-  // Two different refusals: an address outside the scope, and a method the profile does not send.
-  const refused = denied.filter((e) => !isMethodRefusal(e));
+  // "Refused" alone means: it was going somewhere that is not the target. The other refusals are listed for what they are.
+  const of = (kind: RefusalKind) => entries.filter((e) => refusalKind(e) === kind);
+  const address = of("address");
+  const hostHeaders = of("host-header").length;
+  const paths = of("path").length;
   const refusedMethods: Record<string, number> = {};
-  for (const e of denied.filter(isMethodRefusal)) refusedMethods[e.method] = (refusedMethods[e.method] ?? 0) + 1;
+  for (const e of of("method")) refusedMethods[e.method] = (refusedMethods[e.method] ?? 0) + 1;
+  const guardedPaths = [...new Set(of("signed-in").map((e) => cleanUrl(`http://path.invalid${e.path ?? "/"}`).replace("http://path.invalid", "")))].sort().slice(0, 50);
+  const certError = entries.find((e) => e.certError)?.certError;
   return {
-    allowed: entries.length - denied.length,
-    refused: refused.length,
-    refusedHosts: [...new Set(refused.map((e) => `${e.host}:${e.port}`))].sort().slice(0, 50),
+    allowed: entries.filter((e) => e.decision === "allow").length,
+    refused: address.length,
+    refusedHosts: [...new Set(address.map((e) => `${e.host}:${e.port}`))].sort().slice(0, 50),
     ...(Object.keys(refusedMethods).length > 0 ? { refusedMethods } : {}),
+    ...(hostHeaders > 0 ? { refusedHostHeaders: hostHeaders } : {}),
+    ...(paths > 0 ? { refusedPaths: paths } : {}),
+    ...(guardedPaths.length > 0 ? { guardedPaths } : {}),
+    ...(certError ? { certError } : {}),
   };
 }
 
@@ -147,13 +165,19 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
   const ctx: ScanContext = { db, clock, scanId, projectId };
   const steps = await db.select().from(scanSteps).where(eq(scanSteps.scanId, scanId)).orderBy(scanSteps.position);
   const loggers = new Map<string, StepLogger>(steps.map((step) => [step.id, createStepLogger(ctx, step.id)]));
-  const stepFor = (tool: string) => {
-    const step = steps.find((s) => s.tool === tool);
+  const plan = planFor(profile, scan.config.identities);
+  // By position, because a tool can run more than once. The name is checked too: a scan queued before an update may have another plan.
+  const stepAt = (position: number, tool: string) => {
+    const step = steps[position];
     const logger = step ? loggers.get(step.id) : undefined;
-    return step && logger ? { id: step.id, logger } : null;
+    return step && logger && step.tool === tool ? { id: step.id, logger } : null;
   };
-  const proxyStep = stepFor("egress-proxy");
-  if (!proxyStep) return;
+  const proxyStep = stepAt(0, "egress-proxy");
+  if (!proxyStep || steps.length !== plan.length + 1 || plan.some((step, i) => !stepAt(i + 1, step.tool))) {
+    await db.update(scans).set({ status: "failed", error: "This scan was queued by another version of Qaphela. Start it again.", finishedAt: clock.now() }).where(eq(scans.id, scanId));
+    await skipRemainingSteps(ctx, "Not run: the scan was queued by another version of Qaphela.");
+    return;
+  }
 
   await db.update(scans).set({ status: "running", startedAt: clock.now() }).where(eq(scans.id, scanId));
 
@@ -176,7 +200,12 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
   let error: string | null = null;
   let stepsFailed = 0;
   let egress: ProxyLogEntry[] = [];
-  const state: ScanState = { siteMap: [] };
+  const recordings: EgressProxy["exchanges"][] = [];
+  const state: ScanState = { siteMap: [], sessions: new Map() };
+  const keepExchanges = async () => {
+    const recorded = recordings.flatMap((list) => list.splice(0));
+    if (recorded.length > 0) await storeExchanges(db, { projectId, targetId, scanId }, recorded);
+  };
 
   try {
     await recordImages(db, docker, scanId, imagesFor(profile));
@@ -187,14 +216,17 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
       const intrusive = PROFILE_INFO[profile].intrusive;
       const started = await startEgressProxy({ scanId, network, scope, intrusive, onLog: proxyStep.logger.sink }, docker);
       egress = started.entries;
+      recordings.push(started.exchanges);
       const allowed = scope.origins.map((o) => `${o.host}:${o.port}`).join(", ");
       return { summary: `Proxy listening. Allowed: ${allowed}, paths ${scope.pathPrefixes.join(", ")}, methods ${(intrusive ? INTRUSIVE_METHODS : READ_METHODS).join(", ")}.`, value: { ...started, network } };
     });
 
-    for (const tool of toolsFor(profile)) {
+    for (const [index, tool] of plan.entries()) {
       stopIfCancelled();
-      const step = stepFor(tool.tool);
+      const step = stepAt(index + 1, tool.tool);
       if (!step) continue;
+      // What the crawl and each identity request is recorded for replay. What the scanners make up is not.
+      proxy.record(tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana");
       const env: ToolEnv = {
         ctx,
         docker,
@@ -210,7 +242,8 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
         log: step.logger,
         signal: abort.signal,
         state,
-        store: (drafts: ObservationDraft[]) => persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId }, drafts),
+        identity: tool.identity,
+        store: (drafts: ObservationDraft[]) => persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId, identity: tool.identity?.label }, drafts),
       };
       const mark = egress.length;
       try {
@@ -225,8 +258,9 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
       stopIfCancelled();
       // If the target was answering and has now stopped, stop too. Carrying on would only add load.
       await new Promise((resolve) => setTimeout(resolve, 400));
+      await keepExchanges();
       if (targetWentQuiet(egress.slice(mark))) {
-        throw new StepError(`The target stopped answering during the ${tool.tool} step, so the scan was stopped. Check that the target is still running before scanning it again.`);
+        throw new StepError(`The target stopped answering during the step "${tool.title}", so the scan was stopped. Check that the target is still running before scanning it again.`);
       }
     }
   } catch (caught) {
@@ -239,6 +273,8 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
     const cancelled = abort.signal.aborted;
     let summary: ScanSummary = { egress: summariseEgress(egress), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed };
     try {
+      await keepExchanges();
+      await pruneExchanges(db, targetId);
       await storeSiteMap(db, scanId, projectId, state.siteMap);
       summary = { ...summary, ...(await countStored(db, scanId)), urls: state.siteMap.length };
     } catch (caught) {

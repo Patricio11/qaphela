@@ -1,8 +1,10 @@
+import type { IdentityRef } from "@/db/schema";
 import { IMAGES, type PinnedImage } from "@/lib/docker/images";
 import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
 import { httpxStep } from "./tools/httpx";
+import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
@@ -61,9 +63,31 @@ export function toolsFor(profile: Profile): PlannedTool[] {
   return TOOLS.filter((tool) => tool.profiles.includes(profile));
 }
 
-/** The steps of a scan on this profile, the proxy first. */
-export function stepsFor(profile: Profile): StepPlan[] {
-  return [PROXY_STEP, ...toolsFor(profile).map((tool) => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref }))];
+/** One step after the proxy, and what runs it. */
+export interface PlannedStep extends StepPlan {
+  critical: boolean;
+  identity?: IdentityRef;
+  run: ToolStep;
+}
+
+/**
+ * Everything after the proxy, in order. The signed-in steps come last: by then the map of what
+ * anyone can reach is complete, so what only an identity reaches stands out. They read and never
+ * write, on every profile.
+ */
+export function planFor(profile: Profile, identities: IdentityRef[] = []): PlannedStep[] {
+  const anonymous = toolsFor(profile).map((tool) => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
+  const signedIn = identities.flatMap((identity): PlannedStep[] => [
+    { tool: "sign-in", title: `Sign in as ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: signInStep },
+    { tool: "katana", title: `Crawl the target as ${identity.label}`, imageRef: IMAGES.katana.ref, critical: false, identity, run: katanaStep },
+    ...(SCANNING.includes(profile) ? [{ tool: "zap", title: `Scan what only ${identity.label} reached with OWASP ZAP: passive only`, imageRef: IMAGES.zap.ref, critical: false, identity, run: zapStep }] : []),
+  ]);
+  return [...anonymous, ...signedIn];
+}
+
+/** The steps of a scan as the scan page lists them, the proxy first. */
+export function stepsFor(profile: Profile, identities: IdentityRef[] = []): StepPlan[] {
+  return [PROXY_STEP, ...planFor(profile, identities).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
 }
 
 /** Every image a scan on this profile needs, each once. */

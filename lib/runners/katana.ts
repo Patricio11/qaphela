@@ -9,6 +9,8 @@
 
 export interface KatanaOptions {
   url: string;
+  /** More addresses to start from, beside `url`. */
+  seeds?: string[];
   proxyUrl: string;
   headless: boolean;
   depth?: number;
@@ -20,8 +22,8 @@ export interface KatanaOptions {
 
 export function katanaCommand(options: KatanaOptions): string[] {
   const args = [
-    "-u",
-    options.url,
+    // katana reads a comma in -u as a separator, so an address that holds one cannot be a seed.
+    ...[options.url, ...(options.seeds ?? []).filter((seed) => !/[,\s]/.test(seed))].flatMap((url) => ["-u", url]),
     "-proxy",
     options.proxyUrl,
     "-jsonl",
@@ -30,10 +32,10 @@ export function katanaCommand(options: KatanaOptions): string[] {
     "-disable-update-check",
     "-depth",
     String(options.depth ?? 3),
-    // Read endpoints out of JavaScript files, and robots.txt and sitemap.xml.
+    // Read endpoints out of JavaScript files.
     "-js-crawl",
-    "-known-files",
-    "all",
+    // robots.txt and sitemap.xml. katana asks for them under every starting address, so only when there is one.
+    ...(options.seeds?.length ? [] : ["-known-files", "all"]),
     "-form-extraction",
     "-omit-body",
     "-omit-raw",

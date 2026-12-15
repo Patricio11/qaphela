@@ -1,0 +1,145 @@
+"use server";
+
+import { and, count, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getDb } from "@/db/client";
+import { exchanges, scanIdentities, targets, trafficImports } from "@/db/schema";
+import { LOCAL_USER_ID } from "@/db/seed";
+import { type ActionResult, failure } from "@/lib/action-result";
+import { logAction } from "@/lib/audit";
+import { systemClock } from "@/lib/clock";
+import { dockerHealth } from "@/lib/docker/client";
+import { saveIdentity } from "@/lib/identities/store";
+import { getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
+import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
+import { VaultError } from "@/lib/vault";
+
+const Id = z.uuid();
+const Text = z.string().max(10_000);
+const Input = z.object({
+  label: Text,
+  role: Text,
+  kind: Text,
+  username: Text,
+  secret: Text,
+  headerName: Text,
+  loginPath: Text,
+  usernameField: Text,
+  passwordField: Text,
+  tokenField: Text,
+  checkPath: Text,
+  checkText: Text,
+  avoidPaths: Text,
+  enabled: z.boolean(),
+  testAccount: z.boolean(),
+});
+
+export async function saveIdentityAction(targetId: string, identityId: string | null, input: z.input<typeof Input>): Promise<ActionResult<{ id: string }>> {
+  // The input holds a credential, so nothing below puts it, or an error about it, in a log.
+  const parsed = Input.safeParse(input);
+  if (!Id.safeParse(targetId).success || (identityId !== null && !Id.safeParse(identityId).success) || !parsed.success) return { ok: false, error: "The identity could not be read." };
+  try {
+    const result = await saveIdentity(getDb(), systemClock, { targetId, identityId: identityId ?? undefined, userId: LOCAL_USER_ID, input: parsed.data });
+    revalidatePath("/targets", "layout");
+    return result;
+  } catch (error) {
+    // A database error message can quote the values of the query.
+    return { ok: false, error: error instanceof VaultError ? error.message : "The identity was not saved." };
+  }
+}
+
+export async function removeIdentityAction(identityId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(identityId).success) return { ok: false, error: "No such identity." };
+    const db = getDb();
+    const [removed] = await db
+      .delete(scanIdentities)
+      .where(eq(scanIdentities.id, identityId))
+      .returning({ id: scanIdentities.id, label: scanIdentities.label, projectId: scanIdentities.projectId, targetId: scanIdentities.targetId });
+    if (!removed) return { ok: false, error: "No such identity." };
+    await logAction(db, systemClock, { action: "identity.removed", subjectType: "identity", subjectId: removed.id, projectId: removed.projectId, userId: LOCAL_USER_ID, detail: { targetId: removed.targetId, label: removed.label } });
+    revalidatePath("/targets", "layout");
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Ask the worker to try the sign-in. The outcome is read from the identity's row. */
+export async function checkIdentityAction(identityId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(identityId).success) return { ok: false, error: "No such identity." };
+    const health = await dockerHealth();
+    if (health.state === "down") return { ok: false, error: "Blocked: Docker engine not reachable. Start Docker Desktop, then try again." };
+    const db = getDb();
+    const [identity] = await db
+      .update(scanIdentities)
+      .set({ checkRequestedAt: systemClock.now() })
+      .where(eq(scanIdentities.id, identityId))
+      .returning({ id: scanIdentities.id, label: scanIdentities.label, projectId: scanIdentities.projectId, targetId: scanIdentities.targetId });
+    if (!identity) return { ok: false, error: "No such identity." };
+    await (await getSendQueue()).send(QUEUES.identityCheck, { identityId } satisfies IdentityCheckJob);
+    await logAction(db, systemClock, { action: "identity.checked", subjectType: "identity", subjectId: identity.id, projectId: identity.projectId, userId: LOCAL_USER_ID, detail: { targetId: identity.targetId, label: identity.label } });
+    revalidatePath(`/targets/${identity.targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export interface ImportOutcome {
+  kept: number;
+  offScope: number;
+  duplicates: number;
+  unreadable: number;
+  truncated: boolean;
+}
+
+/** Read a HAR file or saved Burp items into the target's recorded requests. The file itself is not kept. */
+export async function importTrafficAction(targetId: string, data: FormData): Promise<ActionResult<ImportOutcome>> {
+  try {
+    const file = data.get("file");
+    if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Choose a file first." };
+    if (file.size > MAX_IMPORT_BYTES) return { ok: false, error: `The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB. Export a shorter recording.` };
+    const db = getDb();
+    const [target] = await db.select().from(targets).where(eq(targets.id, targetId)).limit(1);
+    if (!target) return { ok: false, error: "No such target." };
+    const [held] = await db.select({ n: count() }).from(trafficImports).where(eq(trafficImports.targetId, target.id));
+    if ((held?.n ?? 0) >= MAX_IMPORTS) return { ok: false, error: `A target keeps at most ${MAX_IMPORTS} imports. Remove one first.` };
+
+    const { format, kept, offScope, duplicates, unreadable, truncated } = readTraffic(await file.text(), target.scope);
+    if (kept.length === 0) return { ok: false, error: `Nothing was imported: ${offScope} request(s) were outside this target's scope and ${unreadable} could not be read.` };
+
+    const now = systemClock.now();
+    const owner = { projectId: target.projectId, targetId: target.id };
+    const fileName = file.name.replace(/[\p{Cc}]/gu, "").slice(0, 200) || "recording";
+    await db.transaction(async (tx) => {
+      const [created] = await tx.insert(trafficImports).values({ ...owner, fileName, format, kept: kept.length, offScope, duplicates, createdBy: LOCAL_USER_ID, createdAt: now }).returning({ id: trafficImports.id });
+      if (!created) throw new Error("The import was not saved.");
+      for (let i = 0; i < kept.length; i += 100) {
+        await tx.insert(exchanges).values(kept.slice(i, i + 100).map((request) => ({ ...owner, ...request, importId: created.id, at: now })));
+      }
+    });
+    await logAction(db, systemClock, { action: "traffic.imported", subjectType: "target", subjectId: target.id, projectId: target.projectId, userId: LOCAL_USER_ID, detail: { fileName, format, kept: kept.length, offScope } });
+    revalidatePath(`/targets/${target.id}`);
+    return { ok: true, value: { kept: kept.length, offScope, duplicates, unreadable, truncated } };
+  } catch (error) {
+    return { ok: false, error: error instanceof ImportError ? error.message : "The file was not imported." };
+  }
+}
+
+export async function removeImportAction(targetId: string, importId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success || !Id.safeParse(importId).success) return { ok: false, error: "No such import." };
+    const db = getDb();
+    const [removed] = await db.delete(trafficImports).where(and(eq(trafficImports.id, importId), eq(trafficImports.targetId, targetId))).returning();
+    if (!removed) return { ok: false, error: "No such import." };
+    await logAction(db, systemClock, { action: "traffic.removed", subjectType: "target", subjectId: targetId, projectId: removed.projectId, userId: LOCAL_USER_ID, detail: { fileName: removed.fileName, kept: removed.kept } });
+    revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}

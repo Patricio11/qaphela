@@ -44,6 +44,10 @@ export type ScanKind = (typeof SCAN_KINDS)[number];
 export const PROFILES = ["recon", "standard", "deep"] as const;
 export type Profile = (typeof PROFILES)[number];
 
+/** How an identity signs in. `header` is a fixed header such as a bearer token; `cookie` is a session a person copied. */
+export const IDENTITY_KINDS = ["form", "json", "header", "cookie"] as const;
+export type IdentityKind = (typeof IDENTITY_KINDS)[number];
+
 export const LINK_KINDS = ["correlates", "confirms", "duplicates"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
@@ -58,6 +62,8 @@ export interface SiteMapEntry {
   source: string;
   statusCode: number | null;
   params: string[];
+  /** The identity whose request the status comes from. Null or absent: nobody was signed in. */
+  identity?: string | null;
 }
 
 export type FindingLocation =

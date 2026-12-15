@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, gt, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import type { Db } from "./client";
-import { findings, findingStatusHistory, observations, projects, scans, scanStepLogs, scanSteps, scanUrls, targets, users } from "./schema";
+import { exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
@@ -48,7 +48,8 @@ export async function listTargets(db: Db, projectId: string) {
   const rows = await db.select().from(targets).where(eq(targets.projectId, projectId)).orderBy(asc(targets.createdAt));
   if (rows.length === 0) return [];
   const ids = rows.map((t) => t.id);
-  const [lastScans, severityRows] = await Promise.all([
+  const [identityRows, lastScans, severityRows] = await Promise.all([
+    db.select({ targetId: scanIdentities.targetId, label: scanIdentities.label }).from(scanIdentities).where(inArray(scanIdentities.targetId, ids)).orderBy(asc(scanIdentities.createdAt)),
     db
       .selectDistinctOn([scans.targetId], { targetId: scans.targetId, id: scans.id, status: scans.status, queuedAt: scans.queuedAt })
       .from(scans)
@@ -63,8 +64,34 @@ export async function listTargets(db: Db, projectId: string) {
   return rows.map((target) => {
     const open = emptyCounts();
     for (const row of severityRows) if (row.targetId === target.id) open[row.severity] = row.n;
-    return { ...target, lastScan: lastScans.find((s) => s.targetId === target.id) ?? null, open };
+    return { ...target, lastScan: lastScans.find((s) => s.targetId === target.id) ?? null, identities: identityRows.filter((i) => i.targetId === target.id).map((i) => i.label), open };
   });
+}
+
+/** A target with its identities and imports. The credential column is left out here, so no page can be handed it. */
+export async function targetDetail(db: Db, targetId: string) {
+  const [target] = await db.select().from(targets).where(eq(targets.id, targetId)).limit(1);
+  if (!target) return null;
+  const { id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, updatedAt } = getTableColumns(scanIdentities);
+  const [identities, imports, [lastScan]] = await Promise.all([
+    db
+      .select({ id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, updatedAt })
+      .from(scanIdentities)
+      .where(eq(scanIdentities.targetId, targetId))
+      .orderBy(asc(scanIdentities.createdAt)),
+    db.select().from(trafficImports).where(eq(trafficImports.targetId, targetId)).orderBy(desc(trafficImports.createdAt)),
+    db.select({ status: scans.status }).from(scans).where(eq(scans.targetId, targetId)).orderBy(desc(scans.queuedAt)).limit(1),
+  ]);
+  return { target, identities, imports, lastScan: lastScan ?? null };
+}
+
+/** The requests a scan recorded. `as`: an identity's label, or "" for signed out. */
+export async function scanExchanges(db: Db, scanId: string, options: { as?: string; limit: number; offset: number }) {
+  const byIdentity = await db.select({ label: exchanges.identityLabel, n: count() }).from(exchanges).where(eq(exchanges.scanId, scanId)).groupBy(exchanges.identityLabel).orderBy(sql`${exchanges.identityLabel} nulls first`);
+  const who = options.as === undefined ? undefined : options.as === "" ? isNull(exchanges.identityLabel) : eq(exchanges.identityLabel, options.as);
+  const rows = await db.select().from(exchanges).where(and(eq(exchanges.scanId, scanId), who)).orderBy(asc(exchanges.id)).limit(options.limit).offset(options.offset);
+  const total = byIdentity.filter((group) => options.as === undefined || (group.label ?? "") === options.as).reduce((n, group) => n + group.n, 0);
+  return { rows, total, byIdentity };
 }
 
 export function listScans(db: Db, projectId: string, limit = 100) {
@@ -175,6 +202,7 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
       tool: observations.tool,
       ruleId: observations.ruleId,
       evidence: observations.evidence,
+      identity: observations.identity,
     })
     .from(observations)
     .where(
@@ -201,7 +229,7 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     status: finding.status,
     targetName,
     isNew: filter.scanId ? finding.firstSeenScanId === filter.scanId : null,
-    evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence }) => ({ tool, ruleId, evidence })),
+    evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence, identity }) => ({ tool, ruleId, evidence, identity })),
   }));
 }
 
@@ -237,6 +265,7 @@ export async function findingDetail(db: Db, findingId: string) {
         ruleId: observations.ruleId,
         toolSeverity: observations.toolSeverity,
         evidence: observations.evidence,
+        identity: observations.identity,
         scanId: observations.scanId,
         at: observations.createdAt,
       })
@@ -267,7 +296,7 @@ export type FindingDetail = NonNullable<Awaited<ReturnType<typeof findingDetail>
 /** A scan's site map, in the order it was stored. */
 export async function scanSiteMap(db: Db, scanId: string): Promise<SiteMapEntry[]> {
   return db
-    .select({ method: scanUrls.method, url: scanUrls.url, kind: scanUrls.kind, source: scanUrls.source, statusCode: scanUrls.statusCode, params: scanUrls.params })
+    .select({ method: scanUrls.method, url: scanUrls.url, kind: scanUrls.kind, source: scanUrls.source, statusCode: scanUrls.statusCode, params: scanUrls.params, identity: scanUrls.identity })
     .from(scanUrls)
     .where(eq(scanUrls.scanId, scanId))
     .orderBy(asc(scanUrls.id))

@@ -23,6 +23,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "pg-boss", "dockerode"],
   // Do not name the framework in a response header. Found by Qaphela's first scan of itself.
   poweredByHeader: false,
+  // A browser's recorded traffic (a HAR file) is imported through a server action, and is larger than the 1 MB default.
+  experimental: { serverActions: { bodySizeLimit: "32mb" }, proxyClientMaxBodySize: "32mb" },
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },

@@ -18,7 +18,8 @@ export interface FindingView {
   targetName: string;
   /** True when the scan being shown is the first that saw it. Null outside a scan page. */
   isNew: boolean | null;
-  evidence: { tool: string; ruleId: string; evidence: Evidence }[];
+  /** `identity`: the label of the identity the tool was signed in as, or null. */
+  evidence: { tool: string; ruleId: string; evidence: Evidence; identity: string | null }[];
 }
 
 /** The explorer's filter bar, as it arrives in the URL. Every field is optional and untrusted. */

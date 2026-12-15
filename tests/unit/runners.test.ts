@@ -104,6 +104,16 @@ describe("nuclei runner", () => {
   });
 });
 
+describe("katana with starting addresses", () => {
+  const command = (seeds?: string[]) => katanaCommand({ url: "http://a.test/", seeds, proxyUrl: "http://egress:8080", headless: false });
+  it("starts from each one, leaves out what katana would split, and then asks for no robots.txt under each", () => {
+    const args = command(["http://a.test/b", "http://a.test/c?d=1,2"]);
+    expect(args.filter((_, i) => args[i - 1] === "-u")).toEqual(["http://a.test/", "http://a.test/b"]);
+    expect(args).not.toContain("-known-files");
+    expect(command()).toContain("-known-files");
+  });
+});
+
 describe("ZAP runner", () => {
   const report = parseZapReport(fixture("zap-report.txt"));
 
@@ -159,12 +169,12 @@ describe("ZAP runner", () => {
   });
 
   it("sends ZAP through the proxy and drops URL lines that could break the list", () => {
-    expect(zapCommand("egress", 8080).cmd[0]).toContain("network.connection.httpProxy.host=egress");
+    expect(zapCommand("http://egress:8080").cmd[0]).toContain("network.connection.httpProxy.host=egress");
     const env = zapEnv({ jobs: [] }, ["http://localhost:4393/a", "http://localhost:4393/b\nhttp://evil.test/"]);
     expect(env.QAPHELA_ZAP_URLS).toBe("http://localhost:4393/a");
     // The report's bodies are cut to the part around the evidence inside the container; if that fails the whole report is printed.
     expect(env.QAPHELA_ZAP_TRIM).toContain("json.dump(d, sys.stdout)");
-    expect(zapCommand("egress", 8080).cmd[0]).toContain('python3 -c "$QAPHELA_ZAP_TRIM" 2>/dev/null || cat /tmp/zap-out/report.json');
+    expect(zapCommand("http://egress:8080").cmd[0]).toContain('python3 -c "$QAPHELA_ZAP_TRIM" 2>/dev/null || cat /tmp/zap-out/report.json');
   });
 });
 

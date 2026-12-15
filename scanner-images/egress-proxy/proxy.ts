@@ -5,16 +5,25 @@
  * It forwards a request only when the host and port are on the allowlist it was started with,
  * and it writes one JSON line to stdout for every request it allowed or refused.
  *
- * It is a single file with no dependencies, so the container can run it directly with Node
- * (type stripping) and the unit tests can import the same file. Keep it free of imports from the
- * rest of the codebase and of any TypeScript syntax that needs compiling (enums, namespaces).
+ * It also looks inside TLS (certs.ts): without that, the method, the path and the Host header of an
+ * https request could not be checked. And it holds the signed-in identities of a scan (identity.ts),
+ * each on its own port, so no scanner is ever given a credential.
+ *
+ * No dependencies, so the container can run it directly with Node (type stripping) and the unit
+ * tests can import the same files. Keep it free of imports from the rest of the codebase and of any
+ * TypeScript syntax that needs compiling (enums, namespaces).
  *
  * It never follows a redirect itself: the scanner receives the 3xx and must ask again through
  * the proxy, where the new host is checked like any other.
  */
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
+import readline from "node:readline";
 import type { Duplex } from "node:stream";
+import tls from "node:tls";
+import { createScanAuthority, type ScanAuthority } from "./certs.ts";
+import { type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
 
 export interface AllowedOrigin {
   host: string;
@@ -43,13 +52,12 @@ export interface ProxyConfig {
    * scan, until the target's own timeout.
    */
   idleMs?: number;
+  /** A connection to the target that is not open after this long (default 5 s) is dropped and tried once more. */
+  connectMs?: number;
   /**
    * The request methods that may be forwarded, upper case. Anything else is refused. This is how a
    * profile that promises to only read is held to it, whatever a tool, or the target's own
    * JavaScript running in the crawler's browser, tries to send. Default: every method.
-   *
-   * The method is visible in a plain proxy request, and in a tunnel that carries plain HTTP. It is
-   * not visible inside TLS: for an https target the tools' own settings are the only control.
    */
   methods?: string[];
 }
@@ -57,7 +65,8 @@ export interface ProxyConfig {
 export interface ProxyLogEntry {
   event: "request";
   at: string;
-  kind: "http" | "connect" | "relay";
+  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. */
+  kind: "http" | "connect" | "relay" | "login";
   method: string;
   host: string;
   port: number;
@@ -65,6 +74,28 @@ export interface ProxyLogEntry {
   decision: "allow" | "deny";
   reason?: string;
   status?: number;
+  /** True when the request went to the target over TLS. */
+  secure?: boolean;
+  /** Why the target's certificate would not be trusted by a browser. The request is still sent: a scan tests the target, it does not trust it. */
+  certError?: string;
+  /** The label of the signed-in identity the request was made as. Absent: nobody. */
+  identity?: string;
+}
+
+/** One request and its answer, as recorded for replay. Never carries the session: the identity is named instead. */
+export interface RecordedExchange {
+  event: "exchange";
+  at: string;
+  identity: string | null;
+  method: string;
+  url: string;
+  requestHeaders: Record<string, string>;
+  status: number;
+  responseHeaders: Record<string, string | string[]>;
+  /** Text only, cut to a fixed length. Null when the body was not text. */
+  body: string | null;
+  bodyBytes: number;
+  truncated: boolean;
 }
 
 export type Decision = { allow: true; upstreamHost: string } | { allow: false; reason: string };
@@ -129,12 +160,24 @@ export function methodAllowed(config: ProxyConfig, method: string): boolean {
   return !config.methods || config.methods.includes(method.toUpperCase());
 }
 
-/** The method, when the bytes start with an HTTP/1 request line; null for anything else (TLS, a body, a fragment). */
-export function requestLineMethod(chunk: Buffer): string | null {
-  const head = chunk.subarray(0, 2048).toString("latin1");
-  const end = head.indexOf("\n");
-  const match = /^([A-Za-z]+) \S.* HTTP\/1\.[01]\r?$/.exec(end < 0 ? head : head.slice(0, end));
-  return match?.[1] ? match[1].toUpperCase() : null;
+/** How a refusal for the Host header starts in the log. */
+export const HOST_REFUSED = "host header not in scope:";
+/** How a refusal by the signed-in guard starts in the log. */
+export const GUARD_REFUSED = "not opened while signed in:";
+/** The reason once an identity's session is gone for good. */
+export const SESSION_LOST = "the identity's session was lost";
+
+/**
+ * The Host header decides which site a shared server answers as, so it is held to the scope like
+ * the address is. A registered host passes, on any port. So does a name under `.invalid`, which is
+ * reserved (RFC 2606) and can never be anybody's site: a Host header test can use one.
+ */
+export function hostHeaderAllowed(config: ProxyConfig, header: string | undefined): boolean {
+  if (header === undefined) return true;
+  const match = /^(\[[0-9a-f:.]+\]|[^:@/\\\s,]+)(?::\d{1,5})?$/i.exec(header.trim());
+  if (!match?.[1]) return false;
+  const host = normaliseHost(match[1]);
+  return host === "invalid" || host.endsWith(".invalid") || config.allow.some((o) => normaliseHost(o.host) === host);
 }
 
 /** Close both ends of a piped pair once neither has carried a byte for `idleMs`. */
@@ -154,6 +197,10 @@ function closeWhenIdle(a: Duplex & { setTimeout?: (ms: number, cb: () => void) =
   b.on("close", () => clearTimeout(timer));
   touch();
 }
+
+const READ_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
+const RECORD_BODY = 16 * 1024;
+const RECORD_LIMIT = 500;
 
 /** Headers that belong to one hop and must not be forwarded. */
 const HOP_HEADERS = new Set([
@@ -176,21 +223,224 @@ function forwardHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHttpHea
   return out;
 }
 
+interface Target {
+  secure: boolean;
+  host: string;
+  port: number;
+  /** Path and query, as they go on the request line. */
+  path: string;
+}
+
+const originOf = (t: Target) => {
+  const host = t.host.includes(":") ? `[${t.host}]` : t.host;
+  return `${t.secure ? "https" : "http"}://${host}${t.port === (t.secure ? 443 : 80) ? "" : `:${t.port}`}`;
+};
+
+/** Reused connections to the target. The certificate is recorded, not enforced. */
+const plainAgent = new http.Agent({ keepAlive: true });
+const secureAgent = new https.Agent({ keepAlive: true, rejectUnauthorized: false });
+
+function certErrorOf(res: http.IncomingMessage): string | undefined {
+  const socket = res.socket as tls.TLSSocket;
+  return socket.encrypted && !socket.authorized ? String(socket.authorizationError ?? "not trusted") : undefined;
+}
+
+const strictAgent = new https.Agent({ keepAlive: true });
+
+/** Where a self-signed certificate is normal, and a session can be sent all the same. */
+const LOCAL = new Set(["localhost", "127.0.0.1", "::1", "host.docker.internal"]);
+
+function openUpstream(target: Target, upstreamHost: string, method: string, headers: http.OutgoingHttpHeaders, signedIn: boolean): http.ClientRequest {
+  const options = { host: upstreamHost, port: target.port, method, path: target.path, headers };
+  if (!target.secure) return http.request({ ...options, agent: plainAgent });
+  // The name asked for in the handshake is the registered host, never one a tool chose.
+  return https.request({ ...options, agent: signedIn && !LOCAL.has(target.host) ? strictAgent : secureAgent, ...(net.isIP(target.host) ? {} : { servername: target.host }) });
+}
+
+const CONNECT_MS = 5_000;
+
+/**
+ * Drop a request whose connection is not open in time. A request's own timeout starts counting only
+ * once it is connected, so a firewall (or Docker's host gateway) that swallows the first packet
+ * would otherwise hold it for minutes. Nothing has been sent by then, so asking again is safe.
+ */
+function limitConnect(request: http.ClientRequest, ms: number, onStall: () => void): void {
+  request.once("socket", (socket) => {
+    if (!socket.connecting) return;
+    const timer = setTimeout(() => {
+      onStall();
+      request.destroy(new Error("no connection in time"));
+    }, ms);
+    const clear = () => clearTimeout(timer);
+    socket.once("connect", clear);
+    socket.once("close", clear);
+  });
+}
+
+export interface ProxyExtras {
+  /** Everything through this listener is sent as this identity. Absent: as nobody. */
+  session?: IdentitySession;
+  /** Receives exchanges while it returns a function. */
+  recorder?: () => ((exchange: RecordedExchange) => void) | null;
+  /** The scan's certificate authority. Made on first use when absent. */
+  authority?: ScanAuthority;
+  /** One pacer for every listener of a scan, so the ceiling is the scan's and not each port's. */
+  pace?: () => number;
+}
+
+const isText = (type: string) => /^(text\/|application\/(json|xml|javascript|x-javascript|xhtml|[a-z.+-]*\+(json|xml)))/i.test(type);
+
 export function createEgressProxy(
   config: ProxyConfig,
   log: (entry: ProxyLogEntry) => void,
   now: () => Date = () => new Date(),
+  extras: ProxyExtras = {},
 ): http.Server {
   const idleMs = config.idleMs ?? 10_000;
-  const pace = createPacer(config.maxRps);
+  const { session } = extras;
+  const pace = extras.pace ?? createPacer(config.maxRps);
   const paced = (run: () => void) => {
     const wait = pace();
     if (wait <= 0) run();
     else setTimeout(run, wait);
   };
+  let authority = extras.authority;
+  const recorded = new Set<string>();
+
+  /** Check one request against the profile and the scope, then forward it. The one way out for every request, plain or from inside a tunnel. */
+  const handle = (target: Target, req: http.IncomingMessage, res: http.ServerResponse) => {
+    const method = req.method ?? "GET";
+    const base = {
+      event: "request" as const,
+      at: now().toISOString(),
+      kind: "http" as const,
+      method,
+      host: target.host,
+      port: target.port,
+      path: target.path,
+      ...(target.secure ? { secure: true } : {}),
+      ...(session ? { identity: session.config.label } : {}),
+    };
+    const guarded = session?.guard(target.path);
+    const address = decide(config, target.host, target.port, target.path.split("?")[0]);
+    const decision: Decision = !address.allow
+      ? address
+      : !methodAllowed(config, method)
+      ? { allow: false, reason: `${METHOD_REFUSED} ${method.toUpperCase()}` }
+      : !hostHeaderAllowed(config, req.headers.host)
+        ? { allow: false, reason: `${HOST_REFUSED} ${(req.headers.host ?? "").slice(0, 120)}` }
+        : session?.state === "lost"
+          ? { allow: false, reason: SESSION_LOST }
+          : guarded
+            ? { allow: false, reason: `${GUARD_REFUSED} ${guarded}` }
+            : address;
+
+    if (!decision.allow) {
+      log({ ...base, decision: "deny", reason: decision.reason });
+      req.resume();
+      res
+        .writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" })
+        .end(`Qaphela egress proxy: refused (${decision.reason})`);
+      return;
+    }
+
+    const upstreamHost = decision.upstreamHost;
+    const headers = forwardHeaders(req.headers);
+    const toolHeaders = { ...headers };
+    session?.apply(headers);
+
+    // One recording per method, path and set of parameter names: what is replayed is the route, not each visit.
+    const record = extras.recorder?.() ?? null;
+    const [pathname = "", search = ""] = target.path.split("?");
+    const key = `${method} ${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")}`;
+    const recording = record !== null && recorded.size < RECORD_LIMIT && !recorded.has(key);
+    if (recording) {
+      recorded.add(key);
+      headers["accept-encoding"] = "identity"; // a body that can be read back
+    }
+
+    const repeatable = READ_ONLY.has(method.toUpperCase()) && req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined;
+    const send = (retried: boolean) => {
+      let upstream: http.ClientRequest;
+      try {
+        upstream = openUpstream(target, upstreamHost, method, headers, session !== undefined);
+      } catch (error) {
+        // A request line Node will not write, e.g. a raw control character in the path.
+        log({ ...base, decision: "deny", reason: `cannot be sent: ${error instanceof Error ? error.message : "invalid request"}` });
+        req.resume();
+        res.writeHead(400, { "content-type": "text/plain", [DENIED_HEADER]: "denied" }).end("Qaphela egress proxy: this request cannot be sent");
+        return;
+      }
+      let timedOut = false;
+      let stalled = false;
+      limitConnect(upstream, config.connectMs ?? CONNECT_MS, () => (stalled = true));
+      upstream.on("response", (upstreamRes) => {
+        const status = upstreamRes.statusCode ?? 0;
+        const certError = certErrorOf(upstreamRes);
+        log({ ...base, decision: "allow", status, ...(certError ? { certError } : {}) });
+        const answer = forwardHeaders(upstreamRes.headers);
+        if (session) {
+          const masked = session.absorb(upstreamRes.headers["set-cookie"]);
+          if (masked) answer["set-cookie"] = masked;
+          session.noteStatus(status);
+        }
+        // Over https, HSTS from the target would stick in a crawler's browser. Harmless, and evidence, so it is left alone.
+        res.writeHead(status || 502, answer);
+        upstreamRes.pipe(res);
+        if (recording && record) collect(upstreamRes, (body, bytes, truncated) => record(exchange(body, bytes, truncated)));
+
+        const exchange = (body: string | null, bodyBytes: number, truncated: boolean): RecordedExchange => {
+          const strike = (text: string) => (session?.secrets() ?? []).reduce((out, secret) => out.split(secret).join("****"), text);
+          const plain = (from: http.OutgoingHttpHeaders) =>
+            Object.fromEntries(Object.entries(from).map(([name, value]) => [name, Array.isArray(value) ? value.map(strike) : strike(String(value ?? ""))]));
+          return {
+            event: "exchange",
+            at: base.at,
+            identity: session?.config.id ?? null,
+            method,
+            url: strike(originOf(target) + target.path),
+            requestHeaders: plain(toolHeaders) as Record<string, string>,
+            status,
+            responseHeaders: plain(answer),
+            body: body === null ? null : strike(body),
+            bodyBytes,
+            truncated,
+          };
+        };
+      });
+      upstream.setTimeout(idleMs * 3, () => {
+        timedOut = true;
+        upstream.destroy(new Error("no answer in time"));
+      });
+      upstream.on("error", (error) => {
+        // The target may close a kept connection just as it is reused. That is not an answer; ask once more.
+        if ((upstream.reusedSocket || stalled) && repeatable && !retried && !timedOut && !res.headersSent && !res.destroyed) {
+          send(true);
+          return;
+        }
+        timedOut ||= stalled;
+        // "timeout" is its own word in the log: a slow answer is not the same as a target that is down.
+        if (!res.headersSent) log({ ...base, decision: "allow", status: timedOut ? 504 : 502, reason: `${timedOut ? "upstream timeout" : "upstream error"}: ${error.message}` });
+        // The target does not speak TLS on this port. A tool that tried https first must see a broken
+        // connection, as it would without a proxy, or it takes our 502 for an https site and never tries http.
+        if (target.secure && (error as NodeJS.ErrnoException).code === "EPROTO" && !res.headersSent) {
+          req.socket.destroy();
+          return;
+        }
+        if (!res.headersSent) res.writeHead(timedOut ? 504 : 502, { "content-type": "text/plain", [DENIED_HEADER]: timedOut ? "timeout" : "unreachable" });
+        res.end(timedOut ? "Qaphela egress proxy: upstream did not answer in time" : "Qaphela egress proxy: upstream unreachable");
+      });
+      res.once("close", () => {
+        if (!res.writableFinished) upstream.destroy();
+      });
+      if (repeatable) upstream.end();
+      else req.pipe(upstream);
+    };
+    if (repeatable) req.resume();
+    paced(() => send(false));
+  };
 
   const server = http.createServer((req, res) => {
-    const method = req.method ?? "GET";
     let url: URL;
     try {
       url = new URL(req.url ?? "");
@@ -203,56 +453,41 @@ export function createEgressProxy(
       }
       return;
     }
-
-    const port = url.port ? Number(url.port) : 80;
-    const path = url.pathname + url.search;
-    const base = { event: "request" as const, at: now().toISOString(), kind: "http" as const, method, host: url.hostname, port, path };
-    const decision: Decision =
-      url.protocol !== "http:"
-        ? { allow: false, reason: "only http is proxied in plain form" }
-        : url.username !== "" || url.password !== ""
-          ? { allow: false, reason: "URL carries credentials" }
-          : !methodAllowed(config, method)
-            ? { allow: false, reason: `${METHOD_REFUSED} ${method.toUpperCase()}` }
-            : decide(config, url.hostname, port, url.pathname);
-
-    if (!decision.allow) {
-      log({ ...base, decision: "deny", reason: decision.reason });
+    const target: Target = { secure: false, host: url.hostname, port: url.port ? Number(url.port) : 80, path: url.pathname + url.search };
+    const refused = url.protocol !== "http:" ? "only http is proxied in plain form" : url.username !== "" || url.password !== "" ? "URL carries credentials" : null;
+    if (refused) {
+      log({ event: "request", at: now().toISOString(), kind: "http", method: req.method ?? "GET", host: target.host, port: target.port, path: target.path, decision: "deny", reason: refused });
       req.resume();
-      res
-        .writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" })
-        .end(`Qaphela egress proxy: refused (${decision.reason})`);
+      res.writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" }).end(`Qaphela egress proxy: refused (${refused})`);
       return;
     }
-
-    const upstreamHost = decision.upstreamHost;
-    paced(() => {
-      const upstream = http.request({ host: upstreamHost, port, method, path, headers: forwardHeaders(req.headers) }, (upstreamRes) => {
-        log({ ...base, decision: "allow", status: upstreamRes.statusCode ?? 0 });
-        res.writeHead(upstreamRes.statusCode ?? 502, forwardHeaders(upstreamRes.headers));
-        upstreamRes.pipe(res);
-      });
-      let timedOut = false;
-      upstream.setTimeout(idleMs * 3, () => {
-        timedOut = true;
-        upstream.destroy(new Error("no answer in time"));
-      });
-      upstream.on("error", (error) => {
-        // "timeout" is its own word in the log: a slow answer is not the same as a target that is down.
-        log({ ...base, decision: "allow", status: timedOut ? 504 : 502, reason: `${timedOut ? "upstream timeout" : "upstream error"}: ${error.message}` });
-        if (!res.headersSent) res.writeHead(timedOut ? 504 : 502, { "content-type": "text/plain", [DENIED_HEADER]: timedOut ? "timeout" : "unreachable" });
-        res.end(timedOut ? "Qaphela egress proxy: upstream did not answer in time" : "Qaphela egress proxy: upstream unreachable");
-      });
-      req.pipe(upstream);
-    });
+    handle(target, req, res);
   });
 
-  // HTTPS and any other tunnelled traffic: only the host and port are visible, so only they are checked.
-  server.on("connect", (req: http.IncomingMessage, client: Duplex, head: Buffer) => {
-    const target = req.url ?? "";
-    const split = target.lastIndexOf(":");
-    const host = split > 0 ? target.slice(0, split) : target;
-    const port = split > 0 ? Number(target.slice(split + 1)) : NaN;
+  // What comes out of a tunnel, decrypted or plain, is parsed as HTTP here and checked like any other request.
+  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number }>();
+  const inside = http.createServer((req, res) => {
+    const tunnel = tunnels.get(req.socket);
+    const path = req.url ?? "/";
+    if (!tunnel || (!path.startsWith("/") && path !== "*")) {
+      // An absolute URL inside a tunnel asks the target to be a proxy itself, to somewhere we would not see.
+      if (tunnel) log({ event: "request", at: now().toISOString(), kind: "connect", method: req.method ?? "GET", host: tunnel.host, port: tunnel.port, decision: "deny", reason: "absolute URL inside a tunnel" });
+      req.resume();
+      res.writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" }).end("Qaphela egress proxy: refused (absolute URL inside a tunnel)");
+      return;
+    }
+    handle({ ...tunnel, path }, req, res);
+  });
+  inside.keepAliveTimeout = idleMs;
+  // Longer than the wait for a slow target, so the 504 reaches the tool.
+  inside.setTimeout(idleMs * 4);
+  server.on("close", () => inside.close());
+
+  server.on("connect", (req: http.IncomingMessage, client: net.Socket, head: Buffer) => {
+    const asked = req.url ?? "";
+    const split = asked.lastIndexOf(":");
+    const host = split > 0 ? asked.slice(0, split) : asked;
+    const port = split > 0 ? Number(asked.slice(split + 1)) : NaN;
     const base = { event: "request" as const, at: now().toISOString(), kind: "connect" as const, method: "CONNECT", host, port };
     const decision = decide(config, host, port);
     client.on("error", () => {});
@@ -263,42 +498,118 @@ export function createEgressProxy(
       return;
     }
 
-    const upstreamHost = decision.upstreamHost;
-    paced(() => {
-      if (client.destroyed) return;
-      const upstream = net.connect(port, upstreamHost, () => {
-        log({ ...base, decision: "allow", status: 200 });
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        upstream.pipe(client);
-        // Plain HTTP inside a tunnel shows its request lines. A chunk that starts with one for a
-        // method the profile does not allow closes the tunnel before the chunk is sent on.
-        const pass = (chunk: Buffer): boolean => {
-          const method = config.methods ? requestLineMethod(chunk) : null;
-          if (method === null || methodAllowed(config, method)) return true;
-          log({ ...base, at: now().toISOString(), method, decision: "deny", reason: `${METHOD_REFUSED} ${method}` });
+    client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    const name = normaliseHost(host);
+    client.setTimeout(idleMs, () => client.destroy());
+    // The first byte says what the tunnel carries: 0x16 opens a TLS handshake, a letter opens an HTTP request. Nothing else goes out.
+    const begin = (first: Buffer) => {
+      client.setTimeout(0);
+      client.pause();
+      client.unshift(first);
+      const opening = first[0] ?? 0;
+      if (opening === 0x16) {
+        authority ??= createScanAuthority(now());
+        const secure = new tls.TLSSocket(client, { isServer: true, secureContext: authority.contextFor(name), ALPNProtocols: ["http/1.1"] });
+        let open = false;
+        secure.once("secure", () => (open = true));
+        secure.on("error", (error) => {
+          // Before the handshake ends, this is most often a tool that checks certificates and was not given the scan's authority.
+          if (!open) log({ ...base, decision: "deny", reason: `TLS with the tool failed: ${error.message.slice(0, 160)}` });
           client.destroy();
-          upstream.destroy();
-          return false;
-        };
-        if (head.length > 0 && pass(head)) upstream.write(head);
-        client.on("data", (chunk: Buffer) => {
-          if (pass(chunk) && !upstream.write(chunk)) {
-            client.pause();
-            upstream.once("drain", () => client.resume());
-          }
         });
-        client.on("end", () => upstream.end());
-        closeWhenIdle(client, upstream, idleMs);
-      });
-      upstream.on("error", (error) => {
-        log({ ...base, decision: "allow", status: 502, reason: `upstream error: ${error.message}` });
-        client.end(`HTTP/1.1 502 Bad Gateway\r\n${DENIED_HEADER}: unreachable\r\ncontent-length: 0\r\n\r\n`);
-      });
-      client.on("close", () => upstream.destroy());
-    });
+        tunnels.set(secure, { secure: true, host: name, port });
+        inside.emit("connection", secure);
+      } else if (/[A-Za-z]/.test(String.fromCharCode(opening))) {
+        tunnels.set(client, { secure: false, host: name, port });
+        inside.emit("connection", client);
+        client.resume();
+      } else {
+        log({ ...base, decision: "deny", reason: "the tunnel carries neither TLS nor HTTP" });
+        client.destroy();
+      }
+    };
+    if (head.length > 0) begin(head);
+    else client.once("data", begin);
   });
 
   return server;
+}
+
+/** Read up to a fixed length of a response body that is also being piped to the tool. */
+function collect(res: http.IncomingMessage, done: (body: string | null, bytes: number, truncated: boolean) => void): void {
+  const text = isText(String(res.headers["content-type"] ?? "")) && !res.headers["content-encoding"];
+  const chunks: Buffer[] = [];
+  let kept = 0;
+  let bytes = 0;
+  res.on("data", (chunk: Buffer) => {
+    bytes += chunk.length;
+    if (text && kept < RECORD_BODY) {
+      chunks.push(chunk.subarray(0, RECORD_BODY - kept));
+      kept += Math.min(chunk.length, RECORD_BODY - kept);
+    }
+  });
+  res.on("end", () => done(text ? Buffer.concat(chunks).toString("utf8") : null, bytes, bytes > kept));
+}
+
+/**
+ * The proxy's own requests, for signing an identity in and checking that it still is. They pass the
+ * same scope check and are logged. The POST of a sign-in is allowed on every profile: the person
+ * gave Qaphela the account to sign in with, and it goes only to the address they configured.
+ */
+export function createSender(config: ProxyConfig, identity: IdentityConfig, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date()) {
+  const origin = new URL(identity.origin);
+  const secure = origin.protocol === "https:";
+  return (request: SentRequest): Promise<ReceivedResponse> =>
+    new Promise((resolve, reject) => {
+      const target: Target = { secure, host: normaliseHost(origin.hostname), port: Number(origin.port || (secure ? 443 : 80)), path: request.path };
+      const [logPath = ""] = request.path.split("?");
+      const base = { event: "request" as const, at: now().toISOString(), kind: "login" as const, method: request.method, host: target.host, port: target.port, path: logPath, identity: identity.label, ...(secure ? { secure } : {}) };
+      const decision = decide(config, target.host, target.port, logPath);
+      if (!decision.allow) {
+        log({ ...base, decision: "deny", reason: decision.reason });
+        reject(new Error(`${logPath} is outside the target's scope.`));
+        return;
+      }
+      const headers: http.OutgoingHttpHeaders = { host: origin.host, "user-agent": "Qaphela", "accept-encoding": "identity", ...request.headers };
+      if (request.body !== undefined) headers["content-length"] = Buffer.byteLength(request.body);
+      // Credentials never go over a connection that could be anyone's. A local address is exempt: there a self-signed certificate is normal.
+      const options = { host: decision.upstreamHost, port: target.port, method: request.method, path: target.path, headers, agent: false as const };
+      const local = LOCAL.has(target.host);
+      const attempt = (retried: boolean) => {
+        const outgoing = secure ? https.request({ ...options, rejectUnauthorized: !local, ...(net.isIP(target.host) ? {} : { servername: target.host }) }) : http.request(options);
+        let stalled = false;
+        const fail = (message: string) => {
+          log({ ...base, decision: "allow", status: 502, reason: `upstream error: ${message}` });
+          const untrusted = /certificate|self-signed|self signed|altname/i.test(message);
+          reject(new Error(untrusted ? "The target's certificate is not trusted, so no credential was sent to it." : `No answer from ${logPath}: ${message}.`));
+        };
+        limitConnect(outgoing, config.connectMs ?? CONNECT_MS, () => (stalled = true));
+        outgoing.setTimeout((config.idleMs ?? 10_000) * 3, () => outgoing.destroy(new Error("no answer in time")));
+        outgoing.on("error", (error) => {
+          if (stalled && !retried) attempt(true);
+          else fail(error.message);
+        });
+        outgoing.on("response", (res) => {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          res.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size <= 1024 * 1024) chunks.push(chunk);
+          });
+          res.on("end", () => {
+            log({ ...base, decision: "allow", status: res.statusCode ?? 0 });
+            resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") });
+          });
+          // Cut off in the middle of the body: there is no "end", and the request itself may report nothing.
+          res.on("error", () => {});
+          res.on("close", () => {
+            if (!res.complete) fail("the answer was cut off");
+          });
+        });
+        outgoing.end(request.body);
+      };
+      attempt(false);
+    });
 }
 
 /**
@@ -338,15 +649,26 @@ export function createTcpRelay(
       return;
     }
     const upstreamHost = decision.upstreamHost;
-    const open = () => {
+    const open = (retried = false) => {
       if (client.destroyed) return;
+      let stalled = false;
+      const timer = setTimeout(() => {
+        stalled = true;
+        upstream.destroy(new Error("no connection in time"));
+      }, config.connectMs ?? CONNECT_MS);
       const upstream = net.connect(origin.port, upstreamHost, () => {
         log({ ...base, decision: "allow", status: 200 });
         upstream.pipe(client);
         client.pipe(upstream);
         closeWhenIdle(client, upstream, config.idleMs ?? 10_000);
       });
+      upstream.on("close", () => clearTimeout(timer));
+      upstream.once("connect", () => clearTimeout(timer));
       upstream.on("error", (error) => {
+        if (stalled && !retried) {
+          open(true);
+          return;
+        }
         log({ ...base, decision: "allow", status: 502, reason: `upstream error: ${error.message}` });
         client.destroy();
       });
@@ -358,13 +680,30 @@ export function createTcpRelay(
   });
 }
 
+/** What the worker can ask of a running proxy, one JSON line each on stdin. Credentials arrive this way and no other: not in the environment, not on a command line. */
+export type ProxyCommand =
+  | { cmd: "identity"; config: IdentityConfig }
+  | { cmd: "verify"; id: string }
+  | { cmd: "record"; on: boolean };
+
+/** The answers, one JSON line each on stdout. */
+export type ProxyReply =
+  | { event: "identity"; id: string; ok: true; port: number }
+  | { event: "identity"; id: string; ok: false; reason: string }
+  | { event: "verified"; id: string; ok: boolean }
+  | { event: "session"; id: string; state: string; detail: string };
+
 // Container entry point. The unit tests import this file without the variable set, so nothing starts.
 const rawConfig = process.env.QAPHELA_PROXY_CONFIG;
 if (rawConfig) {
   const config = JSON.parse(rawConfig) as ProxyConfig;
   const port = Number(process.env.QAPHELA_PROXY_PORT ?? 8080);
-  const server = createEgressProxy(config, (entry) => process.stdout.write(JSON.stringify(entry) + "\n"));
-  const write = (entry: ProxyLogEntry) => process.stdout.write(JSON.stringify(entry) + "\n");
+  const write = (entry: ProxyLogEntry | RecordedExchange | ProxyReply) => process.stdout.write(JSON.stringify(entry) + "\n");
+  const authority = createScanAuthority(new Date());
+  const pace = createPacer(config.maxRps);
+  let recording = false;
+  const recorder = () => (recording ? write : null);
+  const server = createEgressProxy(config, write, undefined, { authority, recorder, pace });
   const relays = relayPlan(config, port);
   for (const origin of relays) {
     const relay = createTcpRelay(config, origin, write);
@@ -372,8 +711,40 @@ if (rawConfig) {
     relay.on("error", (error) => process.stderr.write(`relay ${origin.port}: ${error.message}\n`));
     relay.listen(origin.port, "0.0.0.0");
   }
+
+  const sessions = new Map<string, IdentitySession>();
+  const addIdentity = async (identity: IdentityConfig) => {
+    try {
+      const session = new IdentitySession(identity, createSender(config, identity, write), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
+      await session.start();
+      // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
+      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace });
+      sessions.set(identity.id, session);
+      listener.listen(0, "0.0.0.0", () => write({ event: "identity", id: identity.id, ok: true, port: (listener.address() as net.AddressInfo).port }));
+    } catch (error) {
+      write({ event: "identity", id: identity.id, ok: false, reason: error instanceof Error ? error.message : "The sign-in failed." });
+    }
+  };
+  readline.createInterface({ input: process.stdin }).on("line", (line) => {
+    if (line.trim() === "") return;
+    let command: ProxyCommand;
+    try {
+      command = JSON.parse(line) as ProxyCommand;
+    } catch {
+      // Never echoed: a broken line could hold a credential.
+      process.stderr.write("A command could not be read.\n");
+      return;
+    }
+    if (command.cmd === "identity") void addIdentity(command.config);
+    else if (command.cmd === "record") recording = command.on;
+    else if (command.cmd === "verify") {
+      const { id } = command;
+      void (sessions.get(id)?.verify() ?? Promise.resolve(false)).then((ok) => write({ event: "verified", id, ok }));
+    }
+  });
+
   server.listen(port, "0.0.0.0", () => {
-    process.stdout.write(JSON.stringify({ event: "listening", port, allow: config.allow, relays: relays.map((o) => o.port) }) + "\n");
+    process.stdout.write(JSON.stringify({ event: "listening", port, allow: config.allow, relays: relays.map((o) => o.port), ca: authority.caPem }) + "\n");
   });
   const stop = () => server.close(() => process.exit(0));
   process.on("SIGTERM", stop);
