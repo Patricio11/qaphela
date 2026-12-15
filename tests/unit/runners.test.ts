@@ -241,3 +241,30 @@ describe("nuclei finding identity", () => {
     expect(b?.location.value).toBe("http://localhost:4393//events../.git/config");
   });
 });
+
+describe("ZAP's session id rule on socket.io", () => {
+  const alert = (uri: string, param: string) => ({
+    pluginId: 3,
+    alertRef: "3-1",
+    name: "Session ID in URL Rewrite",
+    risk: 2,
+    confidence: 3,
+    description: "URL rewrite is used to track user session ID.",
+    solution: "",
+    references: [],
+    cwe: 598,
+    count: 1,
+    instances: [{ uri, method: "GET", param, attack: "", evidence: "abc", otherInfo: "", requestHeader: `GET ${uri} HTTP/1.1\r\n\r\n`, requestBody: "", responseHeader: "HTTP/1.1 200 OK\r\n\r\n", responseBody: "" }],
+  });
+
+  it("is Info for the transport's connection id, with the reason, and unchanged anywhere else", () => {
+    const [polling] = normaliseZap([alert("http://localhost:4393/socket.io/?EIO=4&transport=polling&sid=AVF2Bv5c", "sid")], scope).drafts;
+    expect(polling?.severity).toBe("info");
+    expect(polling?.toolSeverity).toBe("Medium");
+    expect(polling?.severityReasons.join(" ")).toContain("socket.io");
+    const [login] = normaliseZap([alert("http://localhost:4393/account;jsessionid=AVF2Bv5c", "jsessionid")], scope).drafts;
+    expect(login?.severity).toBe("medium");
+    const [other] = normaliseZap([alert("http://localhost:4393/shop?sid=AVF2Bv5c", "sid")], scope).drafts;
+    expect(other?.severity).toBe("medium");
+  });
+});

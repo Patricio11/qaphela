@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { headers } from "next/headers";
+import { StyleNonce } from "@/components/shell/style-nonce";
 import { SHELL_INIT_SCRIPT } from "@/components/shell/theme-switch";
 import "./globals.css";
 
@@ -12,13 +14,18 @@ export const metadata: Metadata = {
   description: "Web application security scanner.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Set per request in proxy.ts. The one inline script carries it, or the policy would block it.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: SHELL_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SHELL_INIT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <StyleNonce nonce={nonce} />
+        {children}
+      </body>
     </html>
   );
 }

@@ -37,9 +37,11 @@ Only HTTP templates are kept (anything else would bypass the proxy). Password gu
 stuffing, token checks against third-party services, OSINT lookups and wordlist fuzzing are not
 shipped at all. When the image is built every template is sorted by the request methods it sends
 (`classify.awk`): of 10,527 HTTP templates, 7,891 send only GET, HEAD or OPTIONS and 10,426 send
-nothing beyond those and POST. Standard runs 4,778 (exposures, misconfigurations, technologies,
-panels, takeovers and the CVE templates for vulnerabilities known to be exploited, read-only
-ones only, nothing tagged `intrusive`). Deep runs 10,426. The 101 templates that send PUT, DELETE,
+nothing beyond those and POST. Standard ran 4,778 when the phase shipped and runs 2,038 now (exposures,
+misconfigurations, takeovers, the generic vulnerability checks and the CVE templates for
+vulnerabilities known to be exploited, read-only ones only, nothing tagged `intrusive`; the
+product login-panel and technology fingerprints moved to Deep, see "Fixed after the phase
+shipped"). Deep runs 10,426. The 101 templates that send PUT, DELETE,
 PATCH or a method that could not be read are run by no profile. The hosted interactsh service is
 off (`-no-interactsh`).
 
@@ -169,7 +171,8 @@ minutes. Deep: 23 findings in about 6 minutes.
    scan data, so some of this is the scanner reading its own reports), and one High from ZAP,
    "PII Disclosure", on a finding page. That High has not been triaged. ZAP's rule flags any run
    of digits that passes a card-number checksum, and the page is full of digests and ids, so it
-   is probably a false positive, but it was not checked by hand.
+   is probably a false positive, but it was not checked by hand. *(Since checked and the
+   header findings fixed: see "Fixed after the phase shipped".)*
 9. **Small screens and dark mode.** No new screen scrolls sideways at 1280, 820 or 360px.
 10. **Audit.** The status change is in the audit log.
 
@@ -282,7 +285,8 @@ for both, with a heap raised to 6 GB, and reached 5.6 GB at the end of the Deep 
   fact). What it should do is send less: choose templates by the technology that was detected,
   and take a request budget per target. Both are now on the roadmap under Phase 5. Until then,
   the profile descriptions say how many requests to expect, and Standard should be pointed at a
-  staging copy before it is pointed at anything that matters.
+  staging copy before it is pointed at anything that matters. *(Partly addressed the same day:
+  see "Fixed after the phase shipped".)*
 - **Inside TLS the proxy cannot see a method or a path.** For an https target the method rule
   rests on template selection and each tool's settings, not on the proxy. Host and port are
   always enforced.
@@ -301,8 +305,8 @@ for both, with a heap raised to 6 GB, and reached 5.6 GB at the end of the Deep 
 - **ZAP and nuclei overlap.** The same exposed file, missing header or cookie flag is reported by
   both as separate findings. Phase 5 links them.
 - **ZAP's "Session ID in URL Rewrite" on Juice Shop is a false positive** (it is the socket.io
-  session parameter). It is stored as the tool reported it. Marking it False positive with a note
-  is what the status control is for, and it stays that way on later scans.
+  session parameter). When the phase shipped it was stored as the tool reported it, at Medium.
+  It is now stored at Info with the reason: see "Fixed after the phase shipped".
 - **No authenticated scanning.** Everything here sees the target as a visitor who is not logged
   in. Phase 3.
 - **DOM XSS is not tested.** ZAP's rule for it is off until a browser inside the ZAP container is
@@ -314,6 +318,51 @@ for both, with a heap raised to 6 GB, and reached 5.6 GB at the end of the Deep 
 - **The browser crawl asks for Google's services** (Chrome's own background calls). The proxy
   refuses them, and they show in the refused list of every scan.
 - **CI has still not run.** There is no remote yet.
+
+## Fixed after the phase shipped (2026-12-15)
+
+The phase left a list of things its own testing had found. These were fixed the same day.
+
+- **The dashboard's own findings.** The Standard scan of Qaphela's dashboard reported no
+  Content-Security-Policy, no anti-clickjacking header and `X-Powered-By: Next.js`. Fixed:
+  `proxy.ts` sets a Content-Security-Policy with a fresh nonce on every page (scripts run only
+  with the nonce, nothing may frame the dashboard, forms post only to it), `next.config.ts`
+  sends `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, the three
+  cross-origin policies, `X-Permitted-Cross-Domain-Policies` and `Permissions-Policy` on every
+  response, gives the API and the static files a policy that allows nothing, and switches
+  `X-Powered-By` off. The dialog primitive adds one style element while it is open; it gets the
+  nonce through `get-nonce`, the package it already read it from (now named in `package.json`,
+  nothing new is installed). Checked in a real browser over every screen, with a dialog opened
+  and the theme switched: nothing blocked.
+- **The rescan.** A second Standard scan of the dashboard: the three findings are gone. The first
+  rescan still found the policy missing on one address (`/api1`, a 404 page the matcher skipped
+  because it starts with "api") and a policy on the API with no `form-action`. Both fixed.
+  What a scan of the dashboard still reports, and why:
+  - *Recommended security headers are not set* (nuclei, Info): `Strict-Transport-Security`. The
+    dashboard is served over plain HTTP on this machine, where a browser ignores that header. It
+    belongs with HTTPS, when Qaphela is deployed (Phase 11).
+  - *PII Disclosure* (ZAP, High). Checked by hand this time: it is a false positive. The page is
+    a scan page showing the proxy log of a Juice Shop scan, and the "card numbers" are Juice
+    Shop asset paths such as `/assets/6838955282856250676`, long runs of digits that happen to
+    pass the card checksum.
+  - *Application Error Disclosure*, *Debug Error Messages*, *Private IP Disclosure*, *Timestamp
+    Disclosure* (ZAP): the Findings pages showing the evidence of other scans (Juice Shop's SQL
+    error page, for one). The scanner is reading its own reports.
+  These are stored as the tools reported them. Nothing marks them False positive automatically:
+  a person does that, with a note (rule 4).
+- **Standard sends less.** nuclei's Standard list went from 4,778 templates to 2,038: the
+  fingerprints for other products' login panels and technologies are most of what asks a target
+  for paths it does not have, and they find little that a missing header or an exposed file does
+  not. They still run on Deep. Measured on Juice Shop: 5,650 requests forwarded instead of 7,175,
+  16 findings instead of 17, and it finished on Node's default heap, which it did not do before
+  (twice). The margin is thin: the container reached 2.45 GB, and that is one run. The compose
+  file keeps the 6 GB heap because Deep needs it. On the planted app Standard still finds the
+  four planted flaws it should (18 findings; the two fewer are fingerprints). Choosing
+  templates by detected technology and a request budget per target are still open (Phase 5).
+- **The socket.io false positive.** ZAP's "Session ID in URL Rewrite" on a socket.io polling
+  address with the parameter `sid` is now stored at Info, with a sentence saying why: that id
+  names a transport connection, not a login session. Anywhere else the rule keeps ZAP's severity.
+- **The target form** no longer carries the dead "(not built yet)" branch for profiles.
 
 ## Running it
 

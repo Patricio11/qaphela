@@ -316,8 +316,11 @@ page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPL
       them as one finding with both evidences.
 - [ ] **Send less** (carried from Phase 2): choose nuclei templates by the technologies httpx and
       the crawl detected, so an Express app is not asked for four thousand other products' paths.
-      A Standard scan sends about 7,000 requests today, and that was enough to exhaust a target
-      that leaks memory per request (Juice Shop). Add a per-target request budget beside it.
+      A Standard scan sent about 7,000 requests when Phase 2 shipped, and that was enough to
+      exhaust a target that leaks memory per request (Juice Shop). Add a per-target request
+      budget beside it. *(First step done 2026-12-15: the product panel and technology
+      fingerprints moved from Standard to Deep, about 5,700 requests now. Selection by detected
+      technology and the budget are still open.)*
 - [ ] **Correlation through the route inventory:** a SAST observation in a file that serves a
       route, and a DAST observation on that route in a matching category, are linked as one
       finding with both evidences and a higher confidence.

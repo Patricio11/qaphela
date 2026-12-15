@@ -16,8 +16,9 @@ services:
       # Measured on this version: Juice Shop keeps about half a megabyte for every request that
       # falls through to its single-page fallback or its error handler, and never frees it. With
       # Node's default heap (about 2.2 GB here) it dies after roughly 4,000 such requests, which
-      # is fewer than a Standard scan sends. The larger heap lets a scan finish. It does not fix
-      # the leak: see docs/completed/PHASE_2_COMPLETE.md, "What was not proven".
+      # is fewer than a Deep scan sends, and close to what a Standard scan sends (Standard has
+      # finished on the default heap once, at 2.45 GB). The larger heap lets a scan finish. It
+      # does not fix the leak: see docs/completed/PHASE_2_COMPLETE.md, "What was not proven".
       NODE_OPTIONS: "--max-old-space-size=6144"
     cap_drop:
       - ALL

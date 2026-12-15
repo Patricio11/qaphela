@@ -249,8 +249,10 @@ test("a real Next.js app: a Standard scan of Qaphela's own dashboard returns a r
   await expect(page.getByText(/ZAP 2\.17\.1 passive scan of/)).toBeVisible();
   await expect(page.getByText(/Step failed/)).toHaveCount(0);
   const findings = page.getByRole("listitem");
-  await expect(findings.filter({ hasText: "X-Powered-By header names the framework" })).toBeVisible();
-  await expect(findings.filter({ hasText: "Content Security Policy (CSP) Header Not Set" })).toBeVisible();
+  // The first Standard scan of the dashboard reported these three. They were fixed, so they must stay gone.
+  for (const fixed of ["X-Powered-By header names the framework", "Content Security Policy (CSP) Header Not Set", "Missing Anti-clickjacking Header"]) {
+    await expect(findings.filter({ hasText: fixed })).toHaveCount(0);
+  }
   await expect(page.getByRole("region", { name: "Site map" })).toContainText("/findings");
   await page.screenshot({ path: `${SHOTS}/p2-scan-nextjs.png`, fullPage: true });
   // The dashboard has buttons that start scans and delete targets. A scan that only reads pressed none of them.
@@ -261,6 +263,8 @@ test("a real Next.js app: a Standard scan of Qaphela's own dashboard returns a r
 });
 
 test("the new screens do not scroll sideways at 1280, 820 or 360px, in either theme", async ({ page }) => {
+  // Nine page loads, each with every finding opened.
+  test.setTimeout(120_000);
   const scanId = await scanIdOf("Planted app, deep");
   await page.goto("/findings?status=false_positive");
   const findingHref = (await page.getByRole("link", { name: "Cross Site Scripting (Reflected)" }).getAttribute("href")) ?? "/findings";

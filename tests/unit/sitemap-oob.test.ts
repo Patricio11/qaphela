@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normaliseOob } from "@/lib/engine/normalisers/oob";
 import { redactHttpMessage } from "@/lib/engine/redact";
-import { buildSiteMap, classifyUrl, scanSeeds, siteMapTree } from "@/lib/engine/sitemap";
+import { buildSiteMap, classifyUrl, MAX_SITE_MAP_ENTRIES, scanSeeds, siteMapTree } from "@/lib/engine/sitemap";
 import type { SiteMapEntry } from "@/lib/engine/types";
 import { matchOobCallbacks, oobCandidates, oobProbes, parseOobCallback } from "@/lib/runners/oob";
 import { stepsFor, TOOLS, toolsFor } from "@/lib/scan/plan";
@@ -38,6 +38,16 @@ describe("site map", () => {
       "POST http://localhost:4393/socket.io/?EIO=4&t=c3",
       "GET http://localhost:4393/socket.io/?EIO=4",
     ]);
+  });
+
+  it("keeps real links over guesses and missing pages when there are too many URLs", () => {
+    const missing = Array.from({ length: MAX_SITE_MAP_ENTRIES }, (_, i) => ({ method: "GET", url: `http://localhost:4393/missing/${i}`, source: "katana", statusCode: 404, guessed: true }));
+    const guess = { method: "GET", url: "http://localhost:4393/r.dom.offsetHeight", source: "katana", guessed: true };
+    const promoted = { method: "GET", url: "http://localhost:4393/orders", source: "katana", guessed: true };
+    const result = buildSiteMap(scope, [...missing, guess, promoted, { method: "GET", url: "http://localhost:4393/targets", source: "katana" }, { ...promoted, guessed: false }]);
+    expect(result.truncated).toBe(true);
+    expect(result.entries).toHaveLength(MAX_SITE_MAP_ENTRIES);
+    expect(result.entries.slice(0, 4).map((e) => new URL(e.url).pathname)).toEqual(["/orders", "/targets", "/r.dom.offsetHeight", "/missing/0"]);
   });
 
   it("classifies by path and content type", () => {

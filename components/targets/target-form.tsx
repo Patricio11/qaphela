@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { PROFILES } from "@/lib/engine/types";
 import { AVAILABLE_PROFILES, DEEP_CONFIRMATION, PROFILE_INFO } from "@/lib/targets/validate";
 
 export interface TargetFormValues {
@@ -22,11 +21,7 @@ export interface TargetFormValues {
   notes: string;
 }
 
-const PROFILE_OPTIONS = PROFILES.map((profile) => ({
-  value: profile,
-  label: AVAILABLE_PROFILES.includes(profile) ? PROFILE_INFO[profile].label : `${PROFILE_INFO[profile].label} (not built yet)`,
-  disabled: !AVAILABLE_PROFILES.includes(profile),
-}));
+const PROFILE_OPTIONS = AVAILABLE_PROFILES.map((profile) => ({ value: profile, label: PROFILE_INFO[profile].label }));
 
 export function TargetDialog({ target, trigger }: { target?: TargetFormValues; trigger: ReactNode }) {
   const router = useRouter();

@@ -59,7 +59,12 @@ function confidenceOf(alert: ZapAlert): Confidence {
   return alert.confidence === 2 ? "medium" : "low";
 }
 
-function severityOf(alert: ZapAlert): { severity: Severity; reasons: string[] } {
+/** ZAP rule 3, "Session ID in URL Rewrite". */
+const SESSION_IN_URL = 3;
+/** Engine.IO (the transport under socket.io) puts its connection id in the query string as `sid`, by design. */
+const isEngineIoSid = (instance: ZapInstance) => instance.param.toLowerCase() === "sid" && /\/(socket|engine)\.io\//i.test(instance.uri);
+
+function severityOf(alert: ZapAlert, instance: ZapInstance): { severity: Severity; reasons: string[] } {
   const risk = Math.min(Math.max(alert.risk, 0), 3);
   let severity = RISK[risk] ?? "info";
   const reasons = [`ZAP rates this ${RISK_WORD[risk]} (rule ${alert.alertRef}).`];
@@ -67,6 +72,12 @@ function severityOf(alert: ZapAlert): { severity: Severity; reasons: string[] } 
     severity = "medium";
     reasons.push(
       "Lowered to Medium: it rests only on a version number in a response header. Distributions often fix issues without changing that number, so check the installed version before treating this as proven.",
+    );
+  }
+  if (alert.pluginId === SESSION_IN_URL && isEngineIoSid(instance)) {
+    severity = "info";
+    reasons.push(
+      "Lowered to Info: on this path `sid` is the socket.io (Engine.IO) connection id, which that protocol carries in the URL by design. It names one transport connection, not a login session. Check that the application does not also use it to decide who the user is.",
     );
   }
   return { severity, reasons };
@@ -89,7 +100,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 function draft(alert: ZapAlert, instance: ZapInstance, fp: string, extraDescription: string): ObservationDraft {
   const category = zapCategory(alert.cwe);
-  const { severity, reasons } = severityOf(alert);
+  const { severity, reasons } = severityOf(alert, instance);
   const other = instance.otherInfo.trim();
   return {
     tool: TOOL,

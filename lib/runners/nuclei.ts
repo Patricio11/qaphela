@@ -11,9 +11,10 @@
  *
  * Which templates a profile runs is a list file written when the image is built, where every
  * template is sorted by the request methods it sends (scanner-images/nuclei/classify.awk):
- *   Standard  exposure, misconfiguration, technology, panel and takeover templates plus the CVE
- *             templates for vulnerabilities known to be exploited; only those whose every request
- *             is GET, HEAD or OPTIONS; nothing tagged `intrusive`
+ *   Standard  exposure, misconfiguration and takeover templates plus the CVE templates for
+ *             vulnerabilities known to be exploited; only those whose every request is GET, HEAD
+ *             or OPTIONS; nothing tagged `intrusive`. Product panel and technology detection is
+ *             left to Deep, to keep what the default scan sends small.
  *   Deep      the whole HTTP set, `intrusive` included, limited to GET, HEAD, OPTIONS and POST
  */
 

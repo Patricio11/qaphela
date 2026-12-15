@@ -225,10 +225,9 @@ test("a real Next.js app: Qaphela scans its own dashboard", async ({ page }) => 
   await registerTarget(page, { name: "Qaphela dashboard", baseUrl: "http://localhost:4310" });
   await scan(page, "Qaphela dashboard");
   await expect(scanStatus(page)).toContainText("Done", { timeout: 420_000 });
-  const row = page.getByRole("listitem").filter({ hasText: "X-Powered-By header names the framework" });
-  await row.getByRole("button", { name: /Show the evidence/ }).click();
-  await expect(row).toContainText("x-powered-by: Next.js");
-  await expect(row).toContainText("poweredByHeader: false");
+  // The first scan of the dashboard found this header. It was switched off, so a scan must no longer report it.
+  await expect(page.getByRole("region", { name: "Site map" })).toContainText("/targets");
+  await expect(page.getByRole("listitem").filter({ hasText: "X-Powered-By header names the framework" })).toHaveCount(0);
   await page.screenshot({ path: "screenshots/phase-1/p1-scan-nextjs.png", fullPage: true });
 });
 

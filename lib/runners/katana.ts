@@ -77,6 +77,8 @@ export interface KatanaResult {
   statusCode: number | null;
   /** The page the link was found on. */
   source: string | null;
+  /** True when katana matched the URL in script or page text, rather than reading it from a link. */
+  guessed: boolean;
   /** Response headers, lower-case names. */
   headers: Record<string, string>;
   forms: KatanaForm[];
@@ -133,6 +135,7 @@ export function parseKatanaOutput(stdout: string): KatanaResult[] {
       url,
       statusCode: typeof response.status_code === "number" ? response.status_code : null,
       source: str(request.source),
+      guessed: request.attribute === "regex" || request.attribute === "text",
       headers: headersOf(response.headers),
       forms,
       xhr,

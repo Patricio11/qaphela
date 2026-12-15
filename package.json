@@ -21,6 +21,7 @@
   "dependencies": {
     "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",
+    "get-nonce": "1.0.1",
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
     "pg": "^8.23.1",

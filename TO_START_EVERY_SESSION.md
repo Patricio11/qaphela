@@ -86,6 +86,10 @@ login screen until Phase 11.
   finding page with the status control, the site map panel. Known-answer targets: the planted app
   (`tests/fixtures/planted-app.mjs`) and Juice Shop (`scanner-images/dev-targets`).
   See `docs/completed/PHASE_2_COMPLETE.md`. Next: Phase 3.
+- **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
+  Content-Security-Policy with a nonce per request, `next.config.ts` sets the other security
+  headers. A new inline script or style element must carry the nonce (read `x-nonce` from
+  `headers()`), or the browser blocks it. Style attributes are allowed.
 - **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build` (the proxy, nuclei
   with its templates, the out-of-band listener), pull the other images from the Integrations
   screen, then `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.

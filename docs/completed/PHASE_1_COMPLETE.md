@@ -120,8 +120,9 @@ scan failed, the Next.js scan, scans, findings in light and dark, dashboard, the
 - **Recon and Standard run the same thing today:** httpx. The form says so.
 - **The Findings screen is a plain list.** Filters, search, the finding page and the status control
   are Phase 2. Nothing can change a finding's status from the interface yet.
-- **The dashboard's own `X-Powered-By` finding is left in place** as the worked example. The fix
-  is one line in `next.config.ts`.
+- **The dashboard's own `X-Powered-By` finding was left in place** as the worked example when
+  this phase shipped. It was fixed after Phase 2 (2026-12-15), and the test now checks that a
+  scan no longer reports it.
 - **CI has still not run.** There is no remote yet.
 
 ## Running it

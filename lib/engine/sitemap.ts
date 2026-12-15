@@ -27,6 +27,8 @@ export interface DiscoveredUrl {
   /** Parameter names beyond those in the query string (form fields). */
   params?: string[];
   kind?: SiteMapKind;
+  /** True when the tool cut the URL out of text that looked like a path, rather than following a link. */
+  guessed?: boolean;
 }
 
 const SCRIPT = /\.(js|mjs|cjs|jsx|ts)$/i;
@@ -50,7 +52,7 @@ export interface SiteMapResult {
   offScope: number;
   /** Lines dropped because the answer came from the proxy, not the target. */
   proxyAnswered: number;
-  /** True when the cap was reached and later URLs were left out. */
+  /** True when there were more URLs than the cap, and the least certain were left out. */
   truncated: boolean;
 }
 
@@ -60,13 +62,20 @@ export interface SiteMapResult {
  */
 const entryKey = (method: string, url: URL, params: string[]) => `${method} ${url.origin}${url.pathname}?${params.join("&")}`;
 
+/** What to keep first when there are more URLs than the map holds: what exists, then guesses, then what does not. */
+function certainty(entry: SiteMapEntry, guessed: boolean): number {
+  if (entry.statusCode === 404 || entry.statusCode === 410) return 2;
+  return entry.statusCode === null && guessed ? 1 : 0;
+}
+
 /** Merge discovered URLs into one de-duplicated, in-scope site map. Earlier lines win; a later status fills a gap. */
 export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing: SiteMapEntry[] = []): SiteMapResult {
   const byKey = new Map<string, SiteMapEntry>();
   for (const entry of existing) byKey.set(entryKey(entry.method, new URL(entry.url), entry.params), entry);
   let offScope = 0;
   let proxyAnswered = 0;
-  let truncated = false;
+  /** Keys seen only as text that looked like a path. */
+  const guesses = new Set<string>();
 
   for (const item of discovered) {
     let parsed: URL;
@@ -91,14 +100,12 @@ export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing
     const key = entryKey(method, parsed, params);
     const known = byKey.get(key);
     if (known) {
+      if (!item.guessed) guesses.delete(key);
       if (known.statusCode === null && item.statusCode != null) known.statusCode = item.statusCode;
       if (params.length > known.params.length) known.params = [...new Set([...known.params, ...params])].sort();
       continue;
     }
-    if (byKey.size >= MAX_SITE_MAP_ENTRIES) {
-      truncated = true;
-      continue;
-    }
+    if (item.guessed) guesses.add(key);
     byKey.set(key, {
       method,
       url,
@@ -108,7 +115,10 @@ export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing
       params,
     });
   }
-  return { entries: [...byKey.values()], offScope, proxyAnswered, truncated };
+  if (byKey.size <= MAX_SITE_MAP_ENTRIES) return { entries: [...byKey.values()], offScope, proxyAnswered, truncated: false };
+  // The sort is stable, so the order of discovery holds within each rank.
+  const ranked = [...byKey].map(([key, entry]) => ({ entry, rank: certainty(entry, guesses.has(key)) })).sort((a, b) => a.rank - b.rank);
+  return { entries: ranked.slice(0, MAX_SITE_MAP_ENTRIES).map((r) => r.entry), offScope, proxyAnswered, truncated: true };
 }
 
 /**

@@ -10,7 +10,7 @@ const SOURCE = "katana";
 export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
   const out: DiscoveredUrl[] = [];
   for (const result of results) {
-    out.push({ method: result.method, url: result.url, source: SOURCE, statusCode: result.statusCode, headers: result.headers });
+    out.push({ method: result.method, url: result.url, source: SOURCE, statusCode: result.statusCode, headers: result.headers, guessed: result.guessed });
     for (const form of result.forms) {
       if (form.method === "GET") {
         // A GET form is a URL with parameters. Written out with empty values, it can be requested and tested.
@@ -39,16 +39,18 @@ export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
  */
 export const katanaStep: ToolStep = async (env) => {
   const mark = egressMark(env);
-  const before = env.state.siteMap.length;
+  const initial = env.state.siteMap;
+  const before = initial.length;
+  const seen: DiscoveredUrl[] = [];
   let offScope = 0;
   let proxyAnswered = 0;
   let truncated = false;
+  // Rebuilt from both passes together: when the map is full, what is kept depends on everything seen.
   const merge = (results: KatanaResult[]) => {
-    const built = buildSiteMap(env.scope, discoveredFromKatana(results), env.state.siteMap);
+    for (const item of discoveredFromKatana(results)) seen.push(item);
+    const built = buildSiteMap(env.scope, seen, initial);
     env.state.siteMap = built.entries;
-    offScope += built.offScope;
-    proxyAnswered += built.proxyAnswered;
-    truncated ||= built.truncated;
+    ({ offScope, proxyAnswered, truncated } = built);
   };
 
   env.log.system("Pass 1 of 2: plain HTTP crawl.");
@@ -82,7 +84,7 @@ export const katanaStep: ToolStep = async (env) => {
   const count = (kind: string) => map.filter((entry) => entry.kind === kind).length;
   if (offScope > 0) env.log.system(`Left out ${offScope} link(s) that point outside the scope.`);
   if (proxyAnswered > 0) env.log.system(`Left out ${proxyAnswered} URL(s) that the egress proxy answered instead of the target.`);
-  if (truncated) env.log.system("The site map is full. Later URLs were left out.");
+  if (truncated) env.log.system("The site map is full. Pages that do not exist and paths guessed from script text were left out first.");
   const refused = refusedSentence(await egressSince(env, mark));
   return {
     summary: `${plural(map.length, "URL")} in scope (${map.length - before} new): ${plural(count("page"), "page")}, ${plural(count("api"), "API route")}, ${plural(count("form"), "form")}, ${plural(count("script"), "script")}.${refused}${headlessNote}`,

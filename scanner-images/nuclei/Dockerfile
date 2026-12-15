@@ -13,8 +13,11 @@
 #
 # The templates are then sorted by the HTTP methods they send (classify.awk), and each profile is
 # given a list file, so what a profile may send is decided here and not at run time:
-#   standard.txt  exposures, misconfiguration, technologies, panels, takeovers and the KEV CVEs,
-#                 and only those whose every request is GET, HEAD or OPTIONS (Rule 2: only reads)
+#   standard.txt  exposures, misconfiguration, takeovers and the KEV CVEs, and only those whose
+#                 every request is GET, HEAD or OPTIONS (Rule 2: only reads). The 2,740 templates
+#                 that only ask "is this some other product's login panel or technology" are
+#                 left to Deep: they were more than half of what Standard sent, almost all of it
+#                 to paths that do not exist, and that volume alone took a fragile target down.
 #   deep.txt      the whole HTTP set, less every template that sends PUT, DELETE, PATCH or any
 #                 method other than GET, HEAD, OPTIONS and POST (Rule 7: nothing that overwrites
 #                 or deletes)
@@ -31,7 +34,7 @@ RUN mkdir -p /opt/nuclei-templates \
  && grep -rlE '^\s*tags:.*\bkev\b' http/cves | sort | sed 's#^#/opt/nuclei-templates/#' > kev.txt \
  && find /opt/nuclei-templates/http -name '*.yaml' | sort | xargs awk -f /tmp/classify.awk \
  && sort -o read-only.txt read-only.txt && sort -o no-write.txt no-write.txt \
- && { grep -E '^/opt/nuclei-templates/http/(exposures|misconfiguration|miscellaneous|technologies|takeovers|exposed-panels|vulnerabilities/generic)/' read-only.txt; grep -Fxf kev.txt read-only.txt; } | sort -u > standard.txt \
+ && { grep -E '^/opt/nuclei-templates/http/(exposures|misconfiguration|miscellaneous|takeovers|vulnerabilities/generic)/' read-only.txt; grep -Fxf kev.txt read-only.txt; } | sort -u > standard.txt \
  && cp no-write.txt deep.txt \
  && echo "templates: $(find http -name '*.yaml' | wc -l) http, $(wc -l < read-only.txt) read-only, $(wc -l < no-write.txt) no-write, $(wc -l < standard.txt) standard, $(wc -l < deep.txt) deep, $(wc -l < kev.txt) kev" | tee counts.txt \
  && test -s standard.txt && test -s deep.txt \
