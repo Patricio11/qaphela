@@ -232,6 +232,23 @@ does not nag once Docker is back.
   with one checkbox carrying the full sentence of consent. The form cannot be saved without it,
   and the server checks it again. A Deep scan carries the word "Intrusive" on its page.
 
+- **Identity list (Phase 3A).** On the target page: label, role, kind of credential, and the last login
+  result in words. A saved credential is never shown again, only replaced or removed.
+
+- **Disposable setting (Phase 3D).** Its own ruled warning block on the target form, separate from the
+  profile, with one checkbox carrying the full sentence: this target holds only test data and can be
+  reset, and Qaphela may create, change and delete its own test records on it. Off by default. A
+  scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
+
+- **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
+  never colour alone: Allowed, Refused, Not tested, and "Not expected" where what happened differs
+  from what a person confirmed. The cell opens the finding. It scrolls inside itself at 360px.
+
+- **Attack path (Phase 5).** A numbered list of steps, each linking to its finding and evidence, with
+  the link to the next step marked Proven, Supported or Unproven in words. A drawing of the same
+  steps sits beside it and is never the only way to read it. The parts' own severities are always
+  shown beside the path's rating.
+
 - **Status control.** A finding's state: New, Triaged, Confirmed, False positive, Accepted, Fixed,
   each a menu item, each needing a note for the suppressing ones. A suppressed finding stays
   suppressed on the next scan (Part B, Phase 13) and says so. As built (Phase 2): a select, a
@@ -287,7 +304,7 @@ Edit, and New project. Reached from the project name in the rail head (and from 
 ### Targets (`/targets`)
 The registry. Each target is a card: base URL, scope, profile, last scan and its summary, Scan.
 New target is a short form: URL, host and path scope, profile, optional repo path to mount, and
-(Phase 8) a scan login. The scope fields are the control that keeps the scanner in bounds, so they
+(Phase 3A) its scan identities. The scope fields are the control that keeps the scanner in bounds, so they
 are explained in plain words on the form.
 
 ### Scans (`/scans`, `/scans/[id]`)

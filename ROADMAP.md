@@ -1,4 +1,4 @@
-# QAPHELA - ROADMAP (v0.2)
+# QAPHELA - ROADMAP (v0.3)
 
 > Read with `TO_START_EVERY_SESSION.md` (context, rules, stack) and `DESIGN.md` (dashboard look
 > and behaviour). *Qaphela* is a working name.
@@ -11,6 +11,18 @@
 > - **Part B (Phases 11 to 15)** turns it into a service: accounts, scheduling, CI integration,
 >   scan-over-time regression, hardening.
 > - **Part C** is a list of things to build only when they are actually needed.
+>
+> **What changed in v0.3** (after the architecture review of 2026-12-15):
+>
+> - **Build order: 3, then 5, then 4, then 6 onwards.** The phase numbers stay as they are so that
+>   links in the code and the documents keep working.
+> - Phase 3 grew into four parts: foundation, reading, headers and sessions, and changing. The route
+>   inventory moved into it from Phase 4.
+> - Write tests are allowed on targets marked disposable, and nowhere else (Phase 3D, Rule 7).
+> - Attack paths moved from Part C into Phase 5. Correlation can ask for a missing link to be tested.
+> - Two gaps in the egress proxy were found and are the first work in Phase 3.
+> - nmap is on hold for its licence, our own Opengrep rules replace Semgrep's rulepacks, and TShark
+>   is limited to disposable targets that run in Docker.
 >
 > **What changed in v0.2** (after the design review of 2026-12-15):
 >
@@ -34,6 +46,22 @@ returns one de-duplicated, explained, ranked list of findings with evidence and 
 both the running app (DAST) and the source (SAST) and correlates the two through a route inventory.
 It is built and proven on your own projects first.
 
+### How the parts fit together
+
+```
+Identities + recorded exchanges + routes from source
+        |
+Detection: the scanners, and our own access control engine
+        |
+Verification with control requests  <-------+
+        |                                   |  "test this missing link"
+Attack paths (rules, not AI)  --------------+
+        |
+Impact, fix, retest, report
+```
+
+Success is measured by how often a finding is right and what it leads to, not by how many there are.
+
 ### The rules in one table
 
 | Rule | In short |
@@ -44,7 +72,7 @@ It is built and proven on your own projects first.
 | A person decides | Qaphela reports; it never changes the target or the code, never auto-acts |
 | AI is narrow and grounded | Triage, rank, explain, suggest, propose a test; never confirms a finding on its own |
 | Honest findings | Confidence and verification shown, false positives sticky, severity never inflated |
-| Nothing destructive | No data-changing payloads, no DoS, no brute-force in the default profile |
+| Nothing destructive | No DoS, no brute-force in the default profile; writes only to records Qaphela created, on a target marked disposable |
 | Reproducible | Image digests, profile, target and config recorded; re-runs diff against the last |
 | Secrets stay safe | Scan credentials and keys encrypted, never logged, never in findings |
 | Audit what matters | Scans, scope and profile changes, finding-status changes, key changes |
@@ -77,9 +105,9 @@ Finding {                      the persistent issue; one row per (target, finger
 
 Observation {                  one tool saying one thing in one scan
   id, project_id, finding_id, scan_id, step_id
-  tool               httpx | katana | zap | nuclei | testssl | semgrep | trivy | osv | syft |
-                     gitleaks | schemathesis | naabu | nmap | config | replay | verifier
-  rule_id            the tool's own id (a nuclei template id, a semgrep rule, a CVE)
+  tool               httpx | katana | zap | nuclei | testssl | opengrep | trivy | osv | syft |
+                     gitleaks | schemathesis | naabu | config | access | verifier
+  rule_id            the tool's own id (a nuclei template id, an opengrep rule, a CVE)
   tool_severity      what the tool said, before the rubric
   evidence           request/response, or code snippet, or package@version (secrets redacted)
   created_at
@@ -251,36 +279,107 @@ destructive check ran on the default profile. `docs/completed/PHASE_2_COMPLETE.m
 
 ---
 
-## Phase 3: Authenticated scans and access control testing
-*Goal: scan the parts of the app behind a login, and test who can reach what.*
+## Phase 3: Identities, access control and session testing
+*Goal: scan behind the login, and prove who can reach and change what. This is the capability that
+sets Qaphela apart, so it is built in four parts, each proven before the next starts.*
 
-- [ ] **A credential vault per target:** one or more scan identities (username and password, or a
-      bearer token, or a cookie), each with a label such as "user A", "user B", "admin". Encrypted
-      at rest, never logged, never in a finding (Rule 9).
-- [ ] **ZAP authentication:** a recorded login (form, JSON, or header) and a logged-in indicator,
-      so ZAP holds a session through the scan. A re-authentication rule for when the session
-      drops, and a logout-detection guard so the scanner does not thrash a login it lost.
-- [ ] **Multi-identity replay (`lib/runners/replay`, our own):** take the requests recorded for
-      identity A, replay each as identity B and as anonymous, and compare the responses. A
-      response that still returns A's data is an `access_control` observation with both responses
-      as evidence. Safe methods only (GET, HEAD) unless the profile is intrusive.
-- [ ] **Scope stays hard:** an authenticated scan goes through the same proxy and still runs the
-      safe profile unless intrusive is chosen.
-- [ ] Known-answer targets: Juice Shop behind its login, and **crAPI** for the access control
-      cases.
+### 3A. The foundation
+- [ ] **Close two gaps in the egress proxy first.** Found by reading the code on 2026-12-15:
+  - *The Host header is not checked against the scope.* The proxy decides on the URL and forwards
+    whatever Host header the tool sent. On shared hosting, that could reach a site that was never
+    registered. Allow only a registered host or a reserved test name (`.invalid`), and refuse the
+    rest.
+  - *The method rule cannot be enforced inside TLS.* For an https target the proxy sees only the
+    host and port. Add inspection with a certificate authority made for that scan and thrown away
+    with it, trusted only by the scan's own containers. Then methods, paths and Host headers are
+    held to the profile on https as they are on http. The connection to the target still reports
+    its real certificate problems. testssl.sh keeps its raw relay.
+  - No scan with an identity runs against an https target until this is in place.
+- [ ] **A credential vault per target:** one or more scan identities (username and password, a
+      bearer token, or a cookie), each with a label ("user A", "user B", "admin"), a role, and a
+      tick that it is a dedicated test account. Encrypted at rest, never logged, never in a finding,
+      never shown again after saving (Rule 9).
+- [ ] **Login:** form, JSON or header, with a logged-in check, one re-login when the session drops,
+      and a stop after repeated failures so an account is not locked out. The scan never requests
+      the logout address with a session it still needs.
+- [ ] **Recorded exchanges:** store the full request and a redacted response for what the crawl and
+      each identity requested. Today only the URL, the method and the parameter names are kept,
+      which is not enough to replay. Credentials are replaced by a reference to the identity before
+      anything is written. A size limit and a retention limit apply.
+- [ ] **HAR and Burp import:** recorded traffic a person exports from their browser or from Burp
+      seeds the same store. Out-of-scope entries are dropped and credentials are stripped.
 
-**Done when:** an authenticated scan reaches routes an unauthenticated scan could not, the replay
-finds the planted broken-authorisation cases in crAPI, the credentials never appear in any log or
-finding, and scope still holds. `docs/completed/PHASE_3_COMPLETE.md`.
+### 3B. Reading what is not yours (read-only)
+- [ ] **The route inventory (`lib/engine/routes`)**, moved here from Phase 4: routes read from
+      source (the Next.js `app/` and `pages/` trees first, Laravel's route list after) as route
+      template, methods and source file. It finds the routes the interface never links to.
+- [ ] **The access table:** for every route and every identity, what is expected and what happened.
+      Qaphela proposes the expected side, a person confirms it, because some sharing is deliberate.
+- [ ] **The access control engine (`lib/engine/access`, our own).** For an object that belongs to A,
+      ask as A, as A again (is the answer stable), as B, as nobody, and for an object that does not
+      exist. Confirmed only when A's marker, a value that appears nowhere else, reaches someone who
+      should not have it. A `200` alone is never a finding. Covers objects (BOLA, IDOR), functions
+      (BFLA) and fields (BOPLA).
+- [ ] **Identifiers of every kind:** integers, UUIDs, slugs and usernames, in the path, the query, a
+      header or a body. Predictable ids are reported as something that makes a missing check easier
+      to abuse, not as the weakness. No mass enumeration: only ids that belong to the test
+      identities are used, plus one that does not exist.
+- [ ] **Inconsistency checks:** the same resource refused on one route, API version or format and
+      given on another, and a function the interface hides from a role that the server still answers.
+- [ ] **Minimal evidence:** which fields leaked and the marker that proves it. Another person's data
+      is not stored: values that are not the marker are masked.
+
+### 3C. Headers, origins and sessions
+- [ ] **A short list of header tests, each with a control request**, not every combination: Host and
+      the forwarded headers, the rewrite headers some proxies trust, Origin and Referer, CORS with
+      credentials, a missing, malformed or expired token. A difference counts only when it repeats
+      and the control does not show it.
+- [ ] **Cache safety:** every such request carries a unique cache key, so a test can never leave a
+      poisoned page for a real visitor.
+- [ ] **Session checks with our own identities:** does logout end the session on the server, does the
+      session id change at login, are the cookie flags and the token's expiry and signature checked.
+- [ ] Our own checks for security headers, cookie flags and CORS, moved here from Phase 4.
+
+### 3D. Changing what is not yours (disposable targets only)
+*Agreed on 2026-12-15. In one study of disclosed reports, 84 confirmed as broken object level
+authorisation, about 42% were unauthorised changes (arXiv 2605.25865). Read-only tests cannot prove
+those.*
+- [ ] **The disposable setting on a target:** off by default, with its own confirmation, checked on
+      the server and audited. It says the target holds only test data and can be reset. It is
+      separate from Deep: Deep does not turn it on.
+- [ ] **Write tests touch only canaries:** records Qaphela created in that scan, as one identity,
+      each with a marker. Another identity then tries to change or delete that record, and the owner
+      reads it back to see whether it changed. The read-back is the proof, not the status code.
+- [ ] **The proxy enforces it:** POST, PUT, PATCH and DELETE pass only for the scan's write step, only
+      to the addresses of that scan's canaries, and only up to a fixed number. Everything else is
+      refused as before.
+- [ ] **Never:** a change to a role, a permission or a password of an existing account, a payment, a
+      message to a person, or a record Qaphela did not create. Those are reported as "needs manual
+      testing".
+- [ ] **Clean-up:** canaries are removed at the end, and whatever could not be removed is listed.
+- [ ] **Password reset and account recovery**, against a throwaway account and a local mailbox only.
+
+**Known-answer targets:** crAPI (Docker), Juice Shop behind its login, and **two copies of the planted
+app, one vulnerable and one fixed**. The fixed copy is what measures false positives.
+
+**Done when:** an authenticated scan reaches routes an anonymous one could not; the engine finds the
+planted object, function and field cases and the crAPI cases it claims to cover, with the misses
+listed; it reports nothing on the fixed copy; a write test is refused by the server and by the proxy
+on a target that is not marked disposable; no request in the proxy log touched a record Qaphela did
+not create; and no credential is in any log, exchange or finding.
+`docs/completed/PHASE_3_COMPLETE.md`.
 
 ---
 
 ## Phase 4: The SAST, dependency, secret and config layer
+*Built after Phase 5.*
+
 *Goal: read the source and the dependencies for the same bugs at their origin.*
 
-- [ ] **`semgrep` (or Opengrep, decided by a short comparison on the planted repo):** the JS, TS
-      and PHP rulepacks against the mounted repo. Each result is an observation with the file, the
-      line and the code snippet as evidence.
+- [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
+      observation with the file, the line and the code snippet as evidence. Semgrep's own rulepacks
+      are left out: their licence allows internal use only, not offering them as a service, which
+      Part B would do. Any third-party rule needs its licence checked and recorded.
 - [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
       package is an observation of category `deps` with the package, the version, the fixed
       version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.
@@ -290,24 +389,24 @@ finding, and scope still holds. `docs/completed/PHASE_3_COMPLETE.md`.
       actually imports it. An unimported package is marked and ranked lower, never hidden.
 - [ ] **Secrets:** `gitleaks` over the repo and its history. Category `secrets`, with the match
       **redacted** in the evidence (never store the live secret, Rule 9).
-- [ ] **Our own config checks (`lib/runners/config`):** security headers, cookie flags (HttpOnly,
-      Secure, SameSite), CORS policy, exposed `.git`, exposed `.env`, directory listing, verbose
-      error pages, source maps in production. These run against the live target.
-- [ ] **The route inventory (`lib/engine/routes`):** read the routes from source (the Next.js
-      `app/` and `pages/` trees, Laravel's route list) into one table of route template, methods
-      and source file. It seeds the DAST with routes the crawler missed, and it is the join key
-      for correlation in Phase 5.
+- [ ] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
+      listing, verbose error pages, source maps in production. These run against the live target.
+      (Security headers, cookie flags and CORS moved to Phase 3C.)
+- [ ] **Correlation through the route inventory** (the inventory itself is built in Phase 3B): a
+      SAST observation in a file that serves a route, and a DAST observation on that route in a
+      matching category, are linked as one finding with both evidences and a higher confidence.
 - [ ] **A deliberately vulnerable repo** (a small checked-in app with known planted SAST bugs and a
       planted leaked key in history) is the known-answer target: the scan must find each.
 
 **Done when:** scanning the planted repo finds every planted SAST bug, every vulnerable dependency
-and the leaked key (redacted), the route inventory lists every route of your own app, and the scan
-page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPLETE.md`.
+and the leaked key (redacted), a known SAST-plus-DAST pair is one finding with both evidences, and
+the scan page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPLETE.md`.
 
 ---
 
-## Phase 5: Correlation, verification and risk scoring
-*Goal: turn many tools' overlapping noise into one clean, proven, ranked list.*
+## Phase 5: Verification, attack paths and risk scoring
+*Goal: turn many tools' overlapping noise into one clean, proven, ranked list, and show how the
+findings connect. Built straight after Phase 3.*
 
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
@@ -321,15 +420,26 @@ page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPL
       budget beside it. *(First step done 2026-12-15: the product panel and technology
       fingerprints moved from Standard to Deep, about 5,700 requests now. Selection by detected
       technology and the budget are still open.)*
-- [ ] **Correlation through the route inventory:** a SAST observation in a file that serves a
-      route, and a DAST observation on that route in a matching category, are linked as one
-      finding with both evidences and a higher confidence.
 - [ ] **The verification stage:** before a candidate is called confirmed, an independent method
       re-tests it. Reflected and stored XSS: a headless browser loads the page and checks that a
       harmless marker ran (`dalfox` may supply the payload). SQL injection on the intrusive
       profile: `sqlmap` at its lowest risk settings, detection only, no data read. Exposed files:
       a second fetch and a content check. The result sets `verification` to verified or refuted,
       and the verifier's own evidence is stored as an observation.
+- [ ] **Attack paths (`lib/engine/paths`, our own, pure):** each kind of finding declares what an
+      attacker needs for it and what it gives them (a leaked id, a session, a role, a reachable
+      address). Rules join one finding's gain to another's need. No AI decides a link.
+  - Every link is marked **proven** (a verifier showed the gain used in the next step),
+    **supported** (both findings are verified, the join is not) or **unproven**.
+  - A missing link can be sent back to verification as a test, inside the same scope and profile.
+  - A path is rated by its proven steps only, its parts' own severities are listed beside it, and no
+    finding's severity is raised because it appears in a path. No CVSS score is made up for a path.
+  - Shown as a list of steps with evidence first, and a drawing of the same steps beside it.
+- [ ] **Impact on the finding page:** what it is, how it was found, the evidence, how it could be
+      abused, what it leads to, how to reproduce it safely, how to fix it and how to check the fix. A
+      person labels what matters on the target (payments, personal data, admin) by route. Qaphela
+      traces which findings reach it and never guesses business impact.
+- [ ] **Retest:** run one finding's check again, without a whole scan.
 - [ ] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and
@@ -338,8 +448,9 @@ page shows routes in source against routes tested. `docs/completed/PHASE_4_COMPL
       resolved. **Screens:** the Dashboard home with the summary strip and trend, the diff view.
 
 **Done when:** a scan that previously produced forty raw results produces a de-duplicated list, a
-known SAST-plus-DAST pair is one finding with both evidences, a planted false positive is refuted
-by the verifier, a planted true positive is verified, and every severity shows its reasons.
+planted false positive is refuted by the verifier, a planted true positive is verified, every severity
+shows its reasons, crAPI's leaked vehicle id is joined to the vehicle it opens as one proven path, and
+two unrelated findings on the same target are not joined.
 `docs/completed/PHASE_5_COMPLETE.md`.
 
 ---
@@ -350,11 +461,11 @@ by the verifier, a planted true positive is verified, and every severity shows i
 - [ ] **Next.js pack:** server actions reachable without auth, API route handlers missing
       authorisation, `NEXT_PUBLIC_` secrets, `dangerouslySetInnerHTML` sinks, unvalidated `fetch`
       targets (SSRF), middleware that does not cover a route, exposed source maps, debug and
-      telemetry endpoints. Built as semgrep rules plus targeted live checks.
+      telemetry endpoints. Built as Opengrep rules plus targeted live checks.
 - [ ] **Laravel and PHP pack:** `APP_DEBUG=true` in production, exposed `.env`, mass-assignment on
       models, `DB::raw` and raw query concatenation, Blade `{!! !!}` unescaped output, missing CSRF
       middleware, default or published `APP_KEY`, storage and vendor directories served, Telescope
-      or Horizon exposed. Semgrep PHP rules plus live checks.
+      or Horizon exposed. Opengrep PHP rules plus live checks.
 - [ ] **A stack detector** picks the right packs from what httpx and the repo say, and the scan
       records which packs ran.
 - [ ] Each pack has planted cases in the known-answer repos and a test per rule.
@@ -394,8 +505,17 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 ## Phase 8: Network services and infrastructure
 *Goal: the same care for what listens beside the web app.*
 
-- [ ] **`naabu`** for open ports on the registered hosts only, then **`nmap`** service and version
-      detection on what is open. Both go through the proxy's scoped TCP relay. Rate-limited.
+- [ ] **`naabu`** for open ports on the registered hosts only, then service and version detection on
+      what is open, through the proxy's scoped TCP relay. Rate-limited. **`nmap` is on hold:** its
+      licence counts software built to run it and parse its results as a derivative work, which
+      matters as soon as Qaphela is given to anyone else. Compare openly licensed fingerprinting
+      tools first, and take legal advice before choosing nmap.
+- [ ] **Traffic of a disposable target (TShark):** for a target that runs in Docker on this machine and
+      is marked disposable, capture what the target itself sends: DNS, unexpected outbound
+      connections, plain-text credentials and database traffic, joined to the scan step that caused
+      them. The capture container needs a network privilege the sandbox removes, so it is its own
+      image, attached only to that target's network, with no route out. Captures are redacted, size
+      limited and deleted after they are parsed. Scan traffic does not need this: the proxy sees it.
 - [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
 - [ ] Observations of category `network`: an unexpected open port, a service with a known CVE, a
       database or cache reachable without authentication, an outdated protocol.
@@ -530,8 +650,6 @@ container running, and the review's findings are closed or written down as accep
       normaliser. Candidates: Joern for cross-file data flow, a GraphQL checker.
 - [ ] **An agent runner** installed on a target's own network, for apps not reachable from the
       dashboard host, reporting back over an authenticated channel.
-- [ ] **Finding chains:** a graph of findings that combine into one path (an information leak that
-      feeds an SSRF), shown as one story.
 - [ ] **Learned prioritisation** beside the rubric, only once there is enough triaged real data,
       only as a second opinion a person can see, never replacing the evidence.
 - [ ] **Team integrations:** file a ticket from a finding (Jira, Linear), post to a channel, with
@@ -554,21 +672,24 @@ container running, and the review's findings are closed or written down as accep
 | testssl.sh | DAST | the full TLS and certificate report | 2 |
 | schemathesis | DAST | API faults found by generating requests from the OpenAPI spec | 2 |
 | out-of-band listener (our own) | DAST | callbacks from blind SSRF and XXE probes, kept local | 2 |
-| replay (our own) | DAST | broken authorisation, by replaying one identity's requests as another | 3 |
-| semgrep or Opengrep | SAST | source-level bugs in JS, TS and PHP, with the file and line | 4 |
+| access control engine (our own) | DAST | broken authorisation on objects, functions and fields, proven with markers and control requests | 3 |
+| Opengrep, our own rules | SAST | source-level bugs in JS, TS and PHP, with the file and line | 4 |
 | trivy, osv-scanner | supply chain | vulnerable dependencies and fixed versions; trivy also config files | 4 |
 | syft | supply chain | the SBOM (CycloneDX) stored with each scan | 4 |
 | gitleaks | secrets | leaked keys and credentials in the repo and its history (redacted) | 4 |
-| config (our own) | DAST | headers, cookie flags, CORS, exposed .git/.env, listings, debug pages | 4 |
+| config (our own) | DAST | headers, cookie flags and CORS (3); exposed .git/.env, listings, debug pages (4) | 3, 4 |
 | dalfox, sqlmap, headless browser | verifier | confirm or refute a candidate; never used for discovery | 5 |
-| naabu, nmap | network | open ports and service versions on registered hosts | 8 |
+| naabu, a service fingerprinter (to be chosen) | network | open ports and service versions on registered hosts | 8 |
+| TShark | network | what a disposable Docker target itself sends | 8 |
 
 Each is a Docker image pinned **by digest**, run in the sandbox through `lib/runners/`, reaching
 the target only through the egress proxy, normalised by `lib/engine/`.
 
 **Left out on purpose:** nikto (noisy, overlaps nuclei and ZAP), grype and `npm audit` (the same
 advisories trivy and osv-scanner already report), CodeQL (its licence does not cover private code
-without a paid plan).
+without a paid plan), Semgrep's rulepacks (internal use only), Burp as an engine (licensed per
+person; its recorded traffic can be imported), ZAP's access control add-on (no sign that it works with
+the Automation Framework we run ZAP under), and nmap until its licence question is settled.
 
 ## B. Scan profiles
 
@@ -577,13 +698,15 @@ without a paid plan).
 | Recon | httpx, katana, config, testssl | no | |
 | Standard | Recon plus ZAP passive, nuclei (read-only templates), schemathesis (read-only), all SAST and supply chain | no | yes |
 | Deep | Standard plus ZAP active scan, nuclei intrusive templates, the out-of-band SSRF probe, the sqlmap verifier | yes (opt-in, rate-limited) | |
-| Authenticated | any of the above, with scan identities (Phase 3); adds the replay | as chosen | |
+| Authenticated | any of the above, with scan identities (Phase 3); adds the access control and session checks | as chosen | |
+| Write tests | not a profile: a separate setting on a target marked disposable (Phase 3D) | yes (its own confirmation) | |
 
 Nothing destructive runs in any profile (Rule 7). "Intrusive" means active probing that sends
 crafted but non-destructive requests, and it is always opt-in and labelled.
 
 The egress proxy holds each profile to its request methods (built in Phase 2): Recon and Standard
-may send GET, HEAD and OPTIONS; Deep may also send POST; nothing may send PUT, DELETE or PATCH.
+may send GET, HEAD and OPTIONS; Deep may also send POST; no profile may send PUT, DELETE or PATCH.
+The one planned exception is the write step of Phase 3D, on a disposable target, to its own canaries.
 Saving a target on Deep needs a ticked confirmation, checked on the server.
 
 ## C. Known-answer targets (the planted bugs)
@@ -591,7 +714,8 @@ Saving a target on Deep needs a ticked confirmation, checked on the server.
 | Target | For | Proves |
 |--------|-----|--------|
 | OWASP Juice Shop (Docker) | DAST, authenticated | the dynamic scanners find the planted web vulnerabilities |
-| crAPI (Docker) | access control | the replay finds broken object and function level authorisation |
+| crAPI (Docker) | access control, attack paths | broken object and function level authorisation, and a leaked id that opens another user's vehicle |
+| The planted app, a vulnerable and a fixed copy | access control | every planted case is found, and the fixed copy stays silent |
 | A small DVWA-style PHP app (Docker) | DAST, Laravel/PHP pack | PHP-side dynamic and framework checks |
 | A checked-in vulnerable repo (JS/TS and PHP) | SAST, deps, secrets | source bugs, vulnerable packages, a leaked key in history |
 | A planted-services compose | network | open and outdated services are found |
@@ -600,4 +724,4 @@ Saving a target on Deep needs a ticked confirmation, checked on the server.
 Every scanning phase is proven against the relevant known-answer target, and the find rate and the
 false-positive count go in that phase's document.
 
-*Last updated: 2026-12-15 · v0.2 · Qaphela (working name)*
+*Last updated: 2026-12-15 · v0.3 · Qaphela (working name)*

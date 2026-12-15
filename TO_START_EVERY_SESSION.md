@@ -85,7 +85,11 @@ login screen until Phase 11.
   ceiling, idle timeouts and the request methods a profile may send. The Findings explorer, the
   finding page with the status control, the site map panel. Known-answer targets: the planted app
   (`tests/fixtures/planted-app.mjs`) and Juice Shop (`scanner-images/dev-targets`).
-  See `docs/completed/PHASE_2_COMPLETE.md`. Next: Phase 3.
+  See `docs/completed/PHASE_2_COMPLETE.md`.
+- **Next: Phase 3A. The build order is now 3, 5, 4, then 6 onwards** (roadmap v0.3, agreed
+  2026-12-15). Start with the two egress proxy gaps listed there: the Host header is not checked
+  against the scope, and the method rule does not reach inside TLS. No scan with a login runs
+  against an https target before both are closed.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
   Content-Security-Policy with a nonce per request, `next.config.ts` sets the other security
   headers. A new inline script or style element must carry the nonce (read `x-nonce` from
@@ -121,7 +125,7 @@ Windows host stays clean.
 - **Running the scanners:** the worker drives Docker through the Docker Engine API (the
   `dockerode` library). Each tool has an image pinned **by digest** (a tag can be moved, a digest
   cannot). Two patterns:
-  - **One-shot tools** (nuclei, semgrep, trivy, httpx, katana, gitleaks, testssl): run the image
+  - **One-shot tools** (nuclei, opengrep, trivy, httpx, katana, gitleaks, testssl): run the image
     against the target or a read-only mount of the repo, capture JSON on stdout or a mounted
     output file, parse it.
   - **Service tools** (the egress proxy, the out-of-band listener): run as a long-lived container
@@ -144,10 +148,11 @@ Windows host stays clean.
   - *Recon and mapping:* `httpx` (live-host and tech fingerprint), `katana` (crawler).
   - *DAST:* `OWASP ZAP` (passive plus active, spider and AJAX spider, OpenAPI import), `nuclei`
     (template-based CVE and misconfiguration checks), `testssl.sh` (TLS), `schemathesis` (API
-    testing from an OpenAPI spec), our own out-of-band listener and multi-identity replay.
-  - *SAST and supply chain:* `semgrep` or Opengrep (JS, TS and PHP rulepacks), `trivy` and
+    testing from an OpenAPI spec), our own out-of-band listener and access control engine.
+  - *SAST and supply chain:* Opengrep with our own rules (JS, TS and PHP), `trivy` and
     `osv-scanner` (dependencies and config), `syft` (the SBOM), `gitleaks` (secrets).
-  - *Network:* `naabu` and `nmap` service detection, on registered hosts only.
+  - *Network:* `naabu` and a service fingerprinter, on registered hosts only. `nmap` is on hold for
+    its licence (roadmap Phase 8).
   - *Verifiers only:* `dalfox`, `sqlmap` at its lowest risk settings, a headless browser.
   - *Config checks (our own code):* security headers, cookie flags, CORS, exposed `.git` and
     `.env`, directory listing, debug endpoints.
@@ -227,10 +232,17 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    real counts.
 
 7. **Nothing destructive, ever.** No check that writes, changes or deletes target data as its
-   method. No denial-of-service, no stress or load testing, no password brute-force against a live
+   method, with the one exception at the end of this rule. No denial-of-service, no stress or load testing, no password brute-force against a live
    login except as an explicit, rate-limited, opt-in check on a target the user confirmed is
    theirs, and never in the default profile. If a check's only way to prove a bug is to cause harm,
    it is reported as "needs manual testing", not run.
+
+   **One exception, agreed 2026-12-15: write tests on a disposable target** (roadmap Phase 3D, not
+   built yet). A disposable target holds only test data and can be reset. The person says so in a
+   separate, audited confirmation, off by default, which Deep does not switch on. There, a check may
+   change or delete **only a record Qaphela itself created in that scan**. It never changes a role, a
+   permission or a password of an existing account, never makes a payment, never messages a person,
+   and never touches a record it did not create. The proxy enforces this, not only the check.
 
 8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
    target, the start and end time, and the config. Re-running records a new scan and diffs it
