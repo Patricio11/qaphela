@@ -36,7 +36,7 @@ export async function createProject(page: Page, name: string): Promise<void> {
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Current");
+  await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: `Edit project ${name}`, exact: true }) })).toContainText("Current");
 }
 
 export async function registerTarget(page: Page, target: { name: string; baseUrl: string; paths?: string; profile: "Recon" | "Standard" | "Deep"; confirmDeep?: boolean }) {

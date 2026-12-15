@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import type Docker from "dockerode";
 import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
-import type { ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import type { AskAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 
 export const EGRESS_ALIAS = "egress";
 export const EGRESS_PORT = 8080;
@@ -57,6 +58,8 @@ export interface EgressProxy {
   signIn(identity: IdentityConfig): Promise<string>;
   /** Is the identity still signed in? The proxy signs it in again if it can. */
   verify(identityId: string): Promise<boolean>;
+  /** Send one GET, as an identity or as nobody, under every rule a tool's request is held to. The answer is never logged. */
+  ask(as: string | null, url: string, headers?: Record<string, string>): Promise<AskAnswer>;
   service: ServiceHandle;
 }
 
@@ -110,6 +113,7 @@ export async function startEgressProxy(
             // Holds a whole response body. It goes to the recorded exchanges, redacted, and never to the step log.
             exchanges.push(parsed);
             return;
+          case "answer":
           case "identity":
           case "verified":
             waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed);
@@ -182,6 +186,12 @@ export async function startEgressProxy(
     async verify(identityId) {
       const reply = await ask(`verified:${identityId}`, { cmd: "verify", id: identityId });
       return reply.event === "verified" && reply.ok;
+    },
+    async ask(as, url, headers) {
+      const id = randomUUID();
+      const reply = await ask(`answer:${id}`, { cmd: "ask", id, as, url, ...(headers ? { headers } : {}) });
+      if (reply.event !== "answer" || !reply.ok) throw new Error(reply.event === "answer" && !reply.ok ? reply.reason : "No answer.");
+      return { status: reply.status, headers: reply.headers, body: reply.body, truncated: reply.truncated };
     },
   };
 }

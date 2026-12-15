@@ -33,6 +33,9 @@ export function vaultReady(value: string | undefined = process.env.QAPHELA_SECRE
 /** What a credential is bound to. */
 export const identityContext = (identityId: string, origin: string) => `${identityId}|${origin}`;
 
+/** The setup key of the same identity. Its own context, so the two cannot be swapped. */
+export const otpContext = (identityId: string, origin: string) => `${identityContext(identityId, origin)}|otp`;
+
 export function encryptSecret(plain: string, context: string, key: string | undefined = process.env.QAPHELA_SECRET_KEY): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", keyFrom(key), iv);

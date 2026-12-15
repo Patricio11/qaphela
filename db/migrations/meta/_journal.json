@@ -29,6 +29,20 @@
       "when": 1797332986047,
       "tag": "0003_identities_exchanges",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797347448924,
+      "tag": "0004_access_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797348992585,
+      "tag": "0005_two_factor_and_hand_sign_in",
+      "breakpoints": true
     }
   ]
 }

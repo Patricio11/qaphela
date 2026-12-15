@@ -247,8 +247,10 @@ does not nag once Docker is back.
   scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
 
 - **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
-  never colour alone: Allowed, Refused, Not tested, and "Not expected" where what happened differs
-  from what a person confirmed. The cell opens the finding. It scrolls inside itself at 360px.
+  never colour alone: Allowed, Withheld (it answered, without the private value), Refused, Not tested,
+  and "Not expected" where what happened differs from what a person confirmed, or where a leak was
+  proven. Open questions say "Needs a decision". Order: not expected, then records that more than
+  their owner can open, then other questions, then the rest. "Not expected" opens the finding. It scrolls inside itself at 360px.
 
 - **Attack path (Phase 5).** A numbered list of steps, each linking to its finding and evidence, with
   the link to the next step marked Proven, Supported or Unproven in words. A drawing of the same

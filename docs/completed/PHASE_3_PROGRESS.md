@@ -34,7 +34,7 @@ proxy on its stdin, not in its environment or command line, and Docker keeps no 
 - No credential goes to an https host whose certificate is not trusted, unless it is this machine.
 - **Check sign-in** tries one identity without a scan.
 
-**Signed-in steps** run last: sign in, crawl, and on Standard and Deep a passive ZAP pass over only
+**Signed-in steps** run after the visitor's crawl (last, until 3B): sign in, crawl, and on Standard and Deep a passive ZAP pass over only
 the pages that identity reached and nobody before it. Three limits hold on every profile, in the
 proxy: only GET, HEAD and OPTIONS; nothing that looks like a sign-out; nothing whose address looks
 like it deletes, cancels or resets. What was not opened is listed on the scan page.
@@ -89,6 +89,8 @@ On a production build with the worker running, Windows 11, Docker Desktop.
 
 ### What is not proven, and what it cannot do
 
+*As it stood when 3A was built. Several of these were closed with 3B, see below.*
+
 - **Only the planted app has been scanned signed in.** No real application yet, and no Deep scan with
   an identity. That Deep stays read-only while signed in rests on the proxy's rule and unit tests.
 - **The import was tested with files written for the tests**, not with an export from a real browser
@@ -102,3 +104,124 @@ On a production build with the worker running, Windows 11, Docker Desktop.
 - **WebSockets are not passed through**, and the proxy speaks HTTP/1.1 to the target.
 - Redaction goes by names and known shapes. A secret under an ordinary name in a page body can be
   stored in a recorded request.
+
+---
+
+## Signing in to accounts that are harder to sign in to (built 2026-12-15, with 3B)
+
+- **Two-factor codes** (`scanner-images/egress-proxy/otp.ts`, RFC 6238). The person saves the test
+  account's setup key, encrypted like the password and never shown again. Qaphela makes the codes. The
+  code can go in the same form, in a second form, or in a second JSON request that brings back what the
+  first one answered. A server takes each code once, so a refused code is tried once more with the next
+  one, and no further.
+- **By hand, in a browser window** (`lib/identities/browser.ts`). For a CAPTCHA, single sign-on or a
+  passkey. The worker opens the installed Chrome or Edge with a new profile, the person signs in, and
+  presses **I am signed in**. What is kept is what that browser sends to the target. What it sends to
+  the sign-on provider is never read. The profile is deleted, also after a crash. No port is opened.
+  **Qaphela does not solve a CAPTCHA and does not hide that the window is automated.**
+- **The guard reads links too.** An address behind the words "Delete order" is refused while signed
+  in, however innocent the address looks. It reads the text, the title, the label and the picture's
+  alternative text, in the proxy, before the crawler sees the page.
+
+## 3B. Reading what is not yours (built 2026-12-15)
+
+**The engine** (`lib/engine/access.ts`, `access-parts.ts`, `access-findings.ts`). It asks for the same
+thing as each identity and as a visitor, and compares. Only GET, only records of the test accounts,
+and one that does not exist. No list of numbers is ever walked through.
+
+- **Proof is a private text**: something made up, put in one test account's own records. A finding is
+  verified when that text reaches somebody else, twice, and a request for something that does not
+  exist does not show it. A `200` alone is never a finding.
+- **Objects** (CWE-639, high), **functions** (CWE-285, high), **fields** (CWE-213, medium).
+- **Identifiers** in the path, the query and a header: numbers, UUIDs, hex and readable names. That one
+  is easy to guess is written down as making it worse, not as the weakness.
+- **Inconsistencies:** a record refused on one route, version or format and given on another, and a
+  page the interface hides from a role that the server still answers.
+- **A record without a private text.** When two accounts get the same record and a visitor does not, it
+  can belong to one of them at most. That is asked in the table, first in the list. If a person says it
+  is not shared, the next scan reports it as medium and not verified.
+- **Evidence** holds the private text. Every other value is masked and not stored.
+
+**The access table** (`/targets/[id]/access`, tables `access_rules` and `access_routes`, migration
+0004). Routes down, readers across, what happened, and what a person decided. A decision is audited and
+the next scan goes by it.
+
+**The route inventory** (`lib/engine/routes.ts`) reads the Next.js `app` and `pages` trees from the
+project's folder. A route that nothing links to and whose name says it does something (`cron`, `send`)
+is listed and not opened. **Laravel is not read yet.**
+
+**The order of a scan changed.** Crawl, then sign in and compare, then the tools that send thousands of
+requests. Those tools get only what a visitor reached.
+
+### What real scans taught us
+
+Each of these passed the unit tests at first, and was found by running a scan and reading the result.
+
+- *The planted app, first run:* the second account's crawl was started from the first one's addresses,
+  so its leaks looked like ordinary links. The recorder kept only one request per address. Random
+  tokens counted as words when two pages were compared.
+- *A finding named one person's record and showed another's as evidence.* Its text came from the first
+  observation in a scan and its evidence from the last. This touched every tool. Both now follow one
+  rule.
+- *Juice Shop, Standard:* an imported address was tried only as the first account that reached it. And
+  any customer can open any basket there, which the table showed as a plain "Allowed". A basket holds no
+  private text, which is why the question above was added.
+- *Juice Shop, Deep:* after 12,605 requests from one tool, a sign-in took more than 40 seconds, and the
+  whole signed-in half was lost. Hence the new order.
+- *Eight ordinary public addresses* asked for a decision beside the one that mattered, because they
+  were in the recording. What the browser crawl comes to by itself now counts as linked.
+- The identity form remembered the choices made for the account before.
+
+### Juice Shop v20.5.0, signed in as two customers
+
+One account has two-factor codes. The recording came from Chrome, driven by Playwright.
+
+| | Standard | Deep |
+|---|---|---|
+| Time | about 7 minutes | 22 minutes |
+| Failed steps | none | none (the first try failed, see above) |
+| Findings | 15: 4 medium, 4 low, 7 info | 17: 1 high, 4 medium, 4 low, 8 info |
+| Access control, proven | none | none |
+| Access control, asked | `/rest/basket/{id}` | `/rest/basket/{id}` |
+
+The basket is a known flaw and was **asked, not proven**. Addresses are checked properly there, and
+nothing was said about them. The high finding is the known SQL injection in the product search, not
+verified: that is Phase 5. **Missed:** what no link and no recording led to, such as the user list at
+`/api/Users`. With the source or a fuller recording it would be in the table.
+
+### How it was proven
+
+On a production build with the worker running, Windows 11, Docker Desktop.
+
+| Check | Result |
+|-------|--------|
+| `npm run typecheck`, `npm run lint`, `npm run build` | clean |
+| `npm test` | 308 tests in 18 files, all passing |
+| `npm run test:e2e` | 44 tests, all passing on the same build, in two runs (see below) |
+
+The full end-to-end run passed 33 tests. Two failed on mistakes in the tests themselves (a project
+looked up by part of its name, a wrong count) and kept 9 more from running. The tests were corrected,
+the product was not changed, and both Phase 3 files were run again in full: 13 of 13. The two Juice
+Shop tests run only on request and passed on this build with Standard. The Deep scan in the table ran
+one build earlier, before the last change to which addresses count as linked.
+
+`tests/fixtures/access-app.mjs` is one app in two copies. In the vulnerable copy all seven planted
+reads with a private text are proven, and the two without one are asked. **In the fixed copy nothing is
+reported.** The app's own counters show that no stranger's record was asked for, no job was started and
+nothing was written. `tests/e2e/phase3-sign-in.spec.ts` signs in with two-factor codes, then through
+single sign-on in a real Chrome window. `tests/e2e/juice-shop.spec.ts` repeats the table above when
+`JUICE_PROFILE` is set.
+
+### What is not proven, and what it cannot do
+
+- **No real CAPTCHA and no real sign-on provider** has been tried. The test's provider is a stand-in.
+  Some, such as Google, may refuse an automated window. A session made by hand cannot be renewed.
+- **No Burp export and no file saved from Chrome's own tools.** Burp is not installed here.
+- **crAPI has not been run yet** (Phase 3D).
+- **Without a private text a leak cannot be proven**, only asked about.
+- **Identifiers in a request body, and reads made with POST, are not compared.**
+- **Reading only.** Whether a record can be changed is Phase 3D.
+- **The guard reads the page as it was sent.** A button that a script builds, or a link in another
+  language, is not recognised. Use dedicated test accounts.
+- **Single-page apps that keep a token in browser storage** are only partly covered: their API calls
+  carry the session, but their scripts do not know they are signed in. A recording helps.

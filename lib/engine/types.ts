@@ -45,7 +45,7 @@ export const PROFILES = ["recon", "standard", "deep"] as const;
 export type Profile = (typeof PROFILES)[number];
 
 /** How an identity signs in. `header` is a fixed header such as a bearer token; `cookie` is a session a person copied. */
-export const IDENTITY_KINDS = ["form", "json", "header", "cookie"] as const;
+export const IDENTITY_KINDS = ["form", "json", "browser", "header", "cookie"] as const;
 export type IdentityKind = (typeof IDENTITY_KINDS)[number];
 
 export const LINK_KINDS = ["correlates", "confirms", "duplicates"] as const;
@@ -110,4 +110,8 @@ export interface ObservationDraft {
   /** Only when the tool or an advisory supplies it. Never worked out here. */
   cvssVector?: string;
   evidence: Evidence;
+  /** Set only by a check that proved it with a control. Absent: unverified. */
+  verification?: Verification;
+  /** The label of who saw it, for a step that asks as several people. Null: nobody was signed in. */
+  seenAs?: string | null;
 }

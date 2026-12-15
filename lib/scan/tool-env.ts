@@ -1,6 +1,7 @@
 import type Docker from "dockerode";
 import type { IdentityRef } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
+import type { Reached } from "@/lib/engine/access";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
 import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, SESSION_LOST } from "@/scanner-images/egress-proxy/proxy";
@@ -14,6 +15,12 @@ export interface ScanState {
   siteMap: SiteMapEntry[];
   /** The proxy address of each identity that is signed in, by identity id. */
   sessions: Map<string, string>;
+  /** What answered whom during the crawls. Held in memory for the access step, before it is cleaned for storage, and never logged. */
+  reached: Reached[];
+  /** Addresses that came from a recording and not from a link. Nobody knows whose session it was. */
+  imported: Set<string>;
+  /** What the browser crawl, which starts from the front page alone, came to by itself: "identity address". An address can be in both. */
+  linked: Set<string>;
 }
 
 /** Everything a tool step is given. A step reaches the target only through `proxy`, on `network`. */

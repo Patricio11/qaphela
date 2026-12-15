@@ -10,6 +10,8 @@ import { scanIdentities, scans, scanSteps } from "@/db/schema";
 import { systemClock } from "@/lib/clock";
 import { engineStatus, getDocker } from "@/lib/docker/client";
 import { cleanupScan } from "@/lib/docker/run";
+import { removeLeftoverProfiles } from "@/lib/identities/browser";
+import { runHandSignIn } from "@/lib/scan/hand-sign-in";
 import { runIdentityCheck } from "@/lib/scan/identity-check";
 import { type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
 import { runScan } from "@/lib/scan/run-scan";
@@ -42,6 +44,10 @@ async function recoverFromCrash(): Promise<void> {
     .update(scanIdentities)
     .set({ checkRequestedAt: null, lastLoginOk: false, lastLoginNote: "The worker stopped during the check. Run it again." })
     .where(lt(scanIdentities.checkRequestedAt, new Date(clock.now().getTime() - 5 * 60_000)));
+
+  // The window went with the worker. One that is only asked for is still in the queue, and will open.
+  await db.update(scanIdentities).set({ handSignIn: null }).where(inArray(scanIdentities.handSignIn, ["open", "save", "cancel"]));
+  await removeLeftoverProfiles();
 
   const engine = await engineStatus();
   if (!engine.reachable) {
@@ -85,6 +91,12 @@ async function main() {
     for (const job of jobs) {
       log(`identity check ${job.data.identityId} started`);
       await runIdentityCheck({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.identityId);
+    }
+  });
+  await boss.work<IdentityCheckJob>(QUEUES.handSignIn, async (jobs) => {
+    for (const job of jobs) {
+      log(`sign-in by hand ${job.data.identityId} started`);
+      await runHandSignIn({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.identityId);
     }
   });
   log(`Ready. Dashboard expected at ${webUrl}.`);

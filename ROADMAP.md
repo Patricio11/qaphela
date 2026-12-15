@@ -1,4 +1,4 @@
-# QAPHELA - ROADMAP (v0.3)
+# QAPHELA - ROADMAP (v0.4)
 
 > Read with `TO_START_EVERY_SESSION.md` (context, rules, stack) and `DESIGN.md` (dashboard look
 > and behaviour). *Qaphela* is a working name.
@@ -11,6 +11,14 @@
 > - **Part B (Phases 11 to 15)** turns it into a service: accounts, scheduling, CI integration,
 >   scan-over-time regression, hardening.
 > - **Part C** is a list of things to build only when they are actually needed.
+>
+> **What changed in v0.4** (2026-12-15, what a larger organisation will ask for):
+>
+> - Added: company single sign-on for Qaphela's own users (11), a tamper-evident audit log (11),
+>   allowed scan hours and an emergency stop (12), key rotation and an outside key service (14), and
+>   compliance mapping in reports (9).
+> - Moved up from Part C: Jira and chat integration (13) and the scan agent (14).
+> - Ownership proof for targets stays a platform setting, off by default (Phase 11). Confirmed again.
 >
 > **What changed in v0.3** (after the architecture review of 2026-12-15):
 >
@@ -310,25 +318,34 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
 - [x] **HAR and Burp import:** recorded traffic a person exports from their browser or from Burp
       seeds the same store. Out-of-scope entries are dropped and credentials are stripped.
 
-### 3B. Reading what is not yours (read-only)
-- [ ] **The route inventory (`lib/engine/routes`)**, moved here from Phase 4: routes read from
+### 3B. Reading what is not yours (read-only, built 2026-12-15)
+*What was built, what real scans showed and what is not proven: `docs/completed/PHASE_3_PROGRESS.md`.*
+- [x] **The route inventory (`lib/engine/routes`)**, moved here from Phase 4: routes read from
       source (the Next.js `app/` and `pages/` trees first, Laravel's route list after) as route
-      template, methods and source file. It finds the routes the interface never links to.
-- [ ] **The access table:** for every route and every identity, what is expected and what happened.
+      template, methods and source file. It finds the routes the interface never links to. *(Next.js)*
+- [ ] **The route inventory for Laravel.** Not built.
+- [x] **The access table:** for every route and every identity, what is expected and what happened.
       Qaphela proposes the expected side, a person confirms it, because some sharing is deliberate.
-- [ ] **The access control engine (`lib/engine/access`, our own).** For an object that belongs to A,
+- [x] **The access control engine (`lib/engine/access`, our own).** For an object that belongs to A,
       ask as A, as A again (is the answer stable), as B, as nobody, and for an object that does not
       exist. Confirmed only when A's marker, a value that appears nowhere else, reaches someone who
       should not have it. A `200` alone is never a finding. Covers objects (BOLA, IDOR), functions
       (BFLA) and fields (BOPLA).
-- [ ] **Identifiers of every kind:** integers, UUIDs, slugs and usernames, in the path, the query, a
-      header or a body. Predictable ids are reported as something that makes a missing check easier
+- [x] **Identifiers of every kind:** integers, UUIDs, slugs and usernames, in the path, the query or
+      a header (a body is open, see below). Predictable ids are reported as something that makes a missing check easier
       to abuse, not as the weakness. No mass enumeration: only ids that belong to the test
       identities are used, plus one that does not exist.
-- [ ] **Inconsistency checks:** the same resource refused on one route, API version or format and
+- [x] **Inconsistency checks:** the same resource refused on one route, API version or format and
       given on another, and a function the interface hides from a role that the server still answers.
-- [ ] **Minimal evidence:** which fields leaked and the marker that proves it. Another person's data
+- [x] **Minimal evidence:** which fields leaked and the marker that proves it. Another person's data
       is not stored: values that are not the marker are masked.
+
+- [ ] **Identifiers in a request body, and reads made with POST.** A signed-in scan sends no POST, so
+      this belongs with the write step and its rules in 3D.
+- [x] **Added while building: harder sign-ins.** Two-factor codes from a setup key, and a sign-in by
+      hand in a browser window for a CAPTCHA or single sign-on. No CAPTCHA is ever solved.
+- [x] **Added while building: signed-in steps before the heavy tools**, and the guard reads what a link
+      says, not only its address.
 
 ### 3C. Headers, origins and sessions
 - [ ] **A short list of header tests, each with a control request**, not every combination: Host and
@@ -421,6 +438,9 @@ findings connect. Built straight after Phase 3.*
       budget beside it. *(First step done 2026-12-15: the product panel and technology
       fingerprints moved from Standard to Deep, about 5,700 requests now. Selection by detected
       technology and the budget are still open.)*
+- [ ] **API documentation pages:** read the specification out of a Swagger UI page, not only from a
+      specification file. *(Found on Juice Shop, 2026-12-15: its `/api-docs` holds one in a script,
+      and the API test was skipped.)*
 - [ ] **The verification stage:** before a candidate is called confirmed, an independent method
       re-tests it. Reflected and stored XSS: a headless browser loads the page and checks that a
       harmless marker ran (`dalfox` may supply the payload). SQL injection on the intrusive
@@ -537,10 +557,14 @@ never touches a host or port range outside the registered scope.
 - [ ] **A target-over-time report:** what was found, fixed and newly introduced across scans.
 - [ ] **Machine export:** the findings as JSON and as SARIF, CSV for a spreadsheet, the SBOM as
       CycloneDX. Findings carry their CWE and OWASP Top 10 mapping where the tool supplied it.
+- [ ] **Compliance mapping:** findings are mapped to OWASP ASVS, PCI DSS and ISO 27001 controls by a
+      versioned table a person maintains, from the CWE and the category. The report says which
+      controls had evidence against them, which were tested without a finding, and which a scan cannot
+      test. It never says that a target complies: a scan cannot show that.
 - [ ] Every export is audited.
 
-**Done when:** a scan produces a clean printable report and a valid SARIF file, and the
-over-time report shows the fix history for a target. `docs/completed/PHASE_9_COMPLETE.md`.
+**Done when:** a scan produces a clean printable report and a valid SARIF file, the
+over-time report shows the fix history for a target, and a mapped report lists what was not tested. `docs/completed/PHASE_9_COMPLETE.md`.
 
 ---
 
@@ -580,16 +604,34 @@ report, in either theme, on a laptop and a phone, with no dead end. **Part A gat
       private address must prove ownership (a DNS TXT record or a token file under
       `/.well-known/`) before it can be scanned. When it is off, registering the target is the
       authorisation, as in Part A. Changing the switch is audited.
+- [ ] **Company single sign-on** for Qaphela's own users: OpenID Connect and SAML, per organisation,
+      with a setting that turns passwords off. **SCIM** adds people and removes them: someone removed
+      in the company's directory loses their sessions and API tokens at once, not at the next sign-in.
+      One break-glass owner account stays, with 2FA, and its use is always audited and notified.
+- [ ] **A tamper-evident audit log:** each row holds a hash over itself and the row before it, and the
+      application's database role can add rows but not change or delete them. A command checks the
+      chain. The latest hash is written regularly to a place outside the database, because a chain
+      alone does not stop someone who can rewrite all of it.
 - [ ] The single-user Part A mode stays available behind a flag for local use.
 
 **Done when:** each role signs in to the right view, a viewer is refused a scan by the server not
 just the screen, a second project's user sees none of the first's scans or findings, and with the
-ownership switch on an unproven public target is refused a scan.
+ownership switch on an unproven public target is refused a scan. A user removed through SCIM is
+refused on the next request, and an audit row changed straight in the database is found by the check.
 
 ---
 
 ## Phase 12: Scheduling and CI integration
 - [ ] **Scheduled scans:** a target can run on a schedule (the weekly or nightly safe profile).
+- [ ] **Allowed scan hours** per target, with a time zone. Outside them a scan waits, and one that is
+      still running when they end stops cleanly and says what was not tested. The worker decides this,
+      not the screen.
+- [ ] **An emergency stop** for one target, one project or everything. It closes the egress proxies
+      first, so no request leaves from that moment, then stops the containers. Nothing starts again
+      until a person lifts it. Both are audited.
+- [ ] **Back off by itself:** a scan slows down, then pauses, when the target's answers become much
+      slower or turn into errors. *(Seen needed on 2026-12-15: a Deep scan brought Juice Shop to more
+      than 40 seconds for one sign-in.)*
 - [ ] **A CI entry point:** a GitHub Action (and a plain webhook) that triggers a scan of a target
       on a push or a pull request, waits for it, and **fails the build when a new finding at or
       above a chosen severity appears**. The SARIF export feeds the platform's code-scanning view.
@@ -597,8 +639,9 @@ ownership switch on an unproven public target is refused a scan.
       finds something new at or above a threshold. Never a secret in the notification body.
 
 **Done when:** a push to a test repo triggers a scan that fails the build on a planted new high-
-severity finding and passes when it is fixed, and a scheduled scan runs overnight and is waiting
-in the morning.
+severity finding and passes when it is fixed, a scheduled scan runs overnight and is waiting
+in the morning, and the emergency stop ends all traffic to a busy target within 2 seconds, shown from
+the target's own log.
 
 ---
 
@@ -607,9 +650,14 @@ in the morning.
 - [ ] **Triage that sticks:** a false positive or accepted risk stays suppressed across future
       scans by fingerprint, with the note and who decided, until someone reopens it.
 - [ ] **Ownership and due dates** on a finding, and an over-SLA view, so a team can work the list.
+- [ ] **Jira and chat integration** (moved here from Part C): a person files a ticket from a finding,
+      with its owner and due date, and the status is kept in step both ways. A ticket closed in Jira
+      asks for a retest and does not mark the finding fixed by itself. Slack and Teams get a summary
+      and a link. No evidence, request or credential is sent to either, unless the owner turns evidence
+      on for that project. Their tokens go in the credential vault.
 
 **Done when:** re-scanning after a fix shows the finding resolved, a suppressed false positive
-stays quiet on the next scan, and a regression is flagged.
+stays quiet on the next scan, a regression is flagged, and a ticket closed in Jira leads to a retest.
 
 ---
 
@@ -620,6 +668,16 @@ stays quiet on the next scan, and a regression is flagged.
 - [ ] **Hosted-mode egress rules:** the proxy refuses private ranges, link-local and cloud metadata
       addresses unless the instance is in local mode, and pins the resolved address for the length
       of the scan so a DNS change cannot move the target.
+- [ ] **Key handling:** every stored credential names the key that encrypted it, so a key can be rotated
+      while the system runs: new writes use the new key, a job re-encrypts the rest, and the old key is
+      retired when nothing uses it. Each organisation gets its own data key, wrapped by a master key
+      that can live in the customer's own service (AWS KMS, Azure Key Vault, Google Cloud KMS,
+      HashiCorp Vault). Until then there is one key, `QAPHELA_SECRET_KEY`.
+- [ ] **A scan agent** (moved here from Part C) that a customer runs inside their own network, so an
+      internal app is scanned without being exposed. It makes outgoing connections only, has its own
+      identity that can be revoked, and runs the same sandbox and egress proxy. The targets it may
+      reach are also listed on the agent's side, so the service cannot point it at anything else.
+      Credentials for internal targets can stay with the agent.
 - [ ] Time caps per scan, and a reaper that removes any labelled container whose scan has ended.
 - [ ] Security headers, rate limits, upload and input limits on the dashboard itself. Secrets out
       of the repo, keys encrypted, a test that fails on a tracked key.
@@ -627,7 +685,8 @@ stays quiet on the next scan, and a regression is flagged.
 - [ ] An outside review of the dashboard's own security before anyone else's data is on it.
 
 **Done when:** several scans run concurrently within recorded limits, a killed scan leaves no
-container running, and the review's findings are closed or written down as accepted risks.
+container running, a key is rotated during a scan without losing a credential, an agent refuses a target
+that is not on its own list, and the review's findings are closed or written down as accepted risks.
 
 ---
 
@@ -649,12 +708,9 @@ container running, and the review's findings are closed or written down as accep
       interface.
 - [ ] **More scanners** as they prove their worth, each behind the runner interface and the
       normaliser. Candidates: Joern for cross-file data flow, a GraphQL checker.
-- [ ] **An agent runner** installed on a target's own network, for apps not reachable from the
-      dashboard host, reporting back over an authenticated channel.
 - [ ] **Learned prioritisation** beside the rubric, only once there is enough triaged real data,
       only as a second opinion a person can see, never replacing the evidence.
-- [ ] **Team integrations:** file a ticket from a finding (Jira, Linear), post to a channel, with
-      the person still deciding.
+- [ ] **More integrations** beside Jira, Slack and Teams (Linear, ServiceNow, a SIEM feed).
 - [ ] **A shared finding knowledge base** across a team's projects, so a fix written once is
       offered everywhere the same bug appears.
 
@@ -725,4 +781,4 @@ Saving a target on Deep needs a ticked confirmation, checked on the server.
 Every scanning phase is proven against the relevant known-answer target, and the find rate and the
 false-positive count go in that phase's document.
 
-*Last updated: 2026-12-15 · v0.3 · Qaphela (working name)*
+*Last updated: 2026-12-15 · v0.4 · Qaphela (working name)*

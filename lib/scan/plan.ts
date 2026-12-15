@@ -3,6 +3,7 @@ import { IMAGES, type PinnedImage } from "@/lib/docker/images";
 import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
+import { accessStep } from "./tools/access";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
@@ -30,6 +31,8 @@ export interface PlannedTool {
 
 const ALL: Profile[] = ["recon", "standard", "deep"];
 const SCANNING: Profile[] = ["standard", "deep"];
+/** Tools that send many requests, or crafted ones. They go last. */
+const HEAVY = new Set(["zap", "nuclei", "schemathesis", "oob"]);
 
 export const TOOLS: PlannedTool[] = [
   { tool: "httpx", title: () => "Probe the target and fingerprint its stack", image: IMAGES.httpx, profiles: ALL, critical: true, intrusive: false, run: httpxStep },
@@ -71,18 +74,23 @@ export interface PlannedStep extends StepPlan {
 }
 
 /**
- * Everything after the proxy, in order. The signed-in steps come last: by then the map of what
- * anyone can reach is complete, so what only an identity reaches stands out. They read and never
- * write, on every profile.
+ * Everything after the proxy, in order. The signed-in steps come after the visitor's crawl, so what
+ * only an identity reaches stands out, and before the tools that send thousands of requests. Those
+ * can slow a target down or bring it down, and it then no longer answers a sign-in: the first Deep
+ * scan of Juice Shop lost its whole signed-in half that way. They read and never write, on every
+ * profile.
  */
 export function planFor(profile: Profile, identities: IdentityRef[] = []): PlannedStep[] {
-  const anonymous = toolsFor(profile).map((tool) => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
+  const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
   const signedIn = identities.flatMap((identity): PlannedStep[] => [
     { tool: "sign-in", title: `Sign in as ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: signInStep },
     { tool: "katana", title: `Crawl the target as ${identity.label}`, imageRef: IMAGES.katana.ref, critical: false, identity, run: katanaStep },
     ...(SCANNING.includes(profile) ? [{ tool: "zap", title: `Scan what only ${identity.label} reached with OWASP ZAP: passive only`, imageRef: IMAGES.zap.ref, critical: false, identity, run: zapStep }] : []),
   ]);
-  return [...anonymous, ...signedIn];
+  // After the last identity: it compares what everybody reached.
+  const access: PlannedStep[] =
+    identities.length > 0 && SCANNING.includes(profile) ? [{ tool: "access", title: "Compare what each identity can reach", imageRef: IMAGES.egressProxy.ref, critical: false, run: accessStep }] : [];
+  return [...anonymous(false), ...signedIn, ...access, ...anonymous(true)];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */

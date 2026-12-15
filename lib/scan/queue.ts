@@ -5,6 +5,7 @@ export const QUEUES = {
   selftest: "selftest",
   scan: "scan",
   identityCheck: "identity-check",
+  handSignIn: "hand-sign-in",
 } as const;
 
 export interface SelfTestJob {

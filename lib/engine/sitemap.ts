@@ -132,6 +132,12 @@ export function buildSiteMap(scope: Scope, discovered: DiscoveredUrl[], existing
 }
 
 /**
+ * What a visitor reached. The tools that send crafted requests get only this: an address that only a
+ * signed-in account reached can be one person's record, and those are read, never attacked.
+ */
+export const reachedByAnyone = (entries: SiteMapEntry[]): SiteMapEntry[] => entries.filter((entry) => entry.identity == null);
+
+/**
  * The URLs worth handing to an active scanner: one per route template and parameter set, so
  * `/products?id=1` and `/products?id=2` are tested once. Scripts and assets are left out.
  */

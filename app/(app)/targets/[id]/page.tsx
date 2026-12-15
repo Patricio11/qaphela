@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Page, TopBar } from "@/components/shell/top-bar";
-import { CheckIdentityButton, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
+import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { targetDetail } from "@/db/queries";
+import type { HandSignIn } from "@/db/schema";
 import { formatCount } from "@/lib/format";
 import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/validate";
 import { isLive } from "@/lib/scan/progress";
@@ -21,7 +22,15 @@ export const metadata = { title: "Target" };
 
 type Identity = NonNullable<Awaited<ReturnType<typeof targetDetail>>>["identities"][number];
 
+const WINDOW_TEXT: Record<HandSignIn, string> = {
+  asked: "Opening a browser window on this computer. The worker has to be running.",
+  open: "A browser window is open on this computer. Sign in there, then come back and press I am signed in. Leave the window open until then.",
+  save: "Keeping the session and closing the window.",
+  cancel: "Closing the window.",
+};
+
 function LastLogin({ identity }: { identity: Identity }) {
+  if (identity.handSignIn) return <span className="text-ink">{WINDOW_TEXT[identity.handSignIn]}</span>;
   if (identity.checkRequestedAt) return <span className="text-ink-2">Checking. The worker has to be running.</span>;
   if (!identity.lastLoginAt) return <span className="text-ink-2">Not tried yet</span>;
   return (
@@ -47,7 +56,12 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <TopBar title={target.name}>
-        <Link href="/targets" className="font-medium whitespace-nowrap">
+        {identities.length > 0 ? (
+          <Link href={`/targets/${target.id}/access`} className="font-medium whitespace-nowrap">
+            Access table
+          </Link>
+        ) : null}
+        <Link href="/targets" className="font-medium whitespace-nowrap max-sm:hidden">
           All targets
         </Link>
         <ScanButton targetId={target.id} name={target.name} busy={lastScan ? isLive(lastScan.status) : false} />
@@ -96,7 +110,10 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
                       <dd className="break-words">
                         {KIND_INFO[identity.kind].label}
                         {identity.settings.username ? <span className="text-ink-2">, {identity.settings.username}</span> : null}
+                        {identity.hasOtp ? <span className="text-ink-2">, with two-factor codes</span> : null}
                       </dd>
+                      <dt className="text-ink-3">Private text</dt>
+                      <dd className="break-words">{identity.settings.markers?.join(", ") ?? <span className="text-ink-2">None. A leak of its records cannot be proven.</span>}</dd>
                       <dt className="text-ink-3">Last sign-in</dt>
                       <dd>
                         <LastLogin identity={identity} />
@@ -110,14 +127,15 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
                       key={identity.updatedAt.toISOString()}
                       targetId={target.id}
                       inClear={inClear}
-                      identity={{ id: identity.id, label: identity.label, role: identity.role, kind: identity.kind, settings: identity.settings, enabled: identity.enabled }}
+                      identity={{ id: identity.id, label: identity.label, role: identity.role, kind: identity.kind, settings: identity.settings, hasOtp: identity.hasOtp, enabled: identity.enabled }}
                       trigger={
                         <Button size="sm" aria-label={`Edit identity ${identity.label}`}>
                           Edit
                         </Button>
                       }
                     />
-                    <CheckIdentityButton id={identity.id} label={identity.label} checking={identity.checkRequestedAt !== null} />
+                    {identity.handSignIn ? null : <CheckIdentityButton id={identity.id} label={identity.label} checking={identity.checkRequestedAt !== null} />}
+                    {identity.kind === "browser" ? <HandSignInButtons id={identity.id} label={identity.label} state={identity.handSignIn} /> : null}
                   </div>
                 </li>
               ))}

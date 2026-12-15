@@ -38,6 +38,14 @@ export function ScanLive({ initial }: { initial: ScanProgress }) {
     wasLive.current = live;
   }, [live, router]);
 
+  // Once the first step is done the images are on record. They are listed below, on the part the server renders.
+  const begun = progress.steps[0]?.status === "done";
+  const hadBegun = useRef(initial.steps[0]?.status === "done");
+  useEffect(() => {
+    if (begun && !hadBegun.current) router.refresh();
+    hadBegun.current = begun;
+  }, [begun, router]);
+
   const cancel = () =>
     startTransition(async () => {
       const result = await cancelScanAction(scan.id);

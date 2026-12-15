@@ -90,8 +90,14 @@ login screen until Phase 11.
   TLS and checks Host headers. Scan identities in an encrypted vault, sign-in by form, JSON, header
   or cookie, a crawl and a passive ZAP pass as each identity, recorded requests, HAR and Burp
   import. Signed in, a scan only reads, on every profile. See `docs/completed/PHASE_3_PROGRESS.md`.
-- **Next: Phase 3B, the access control engine. The build order is 3, 5, 4, then 6 onwards**
-  (roadmap v0.3, agreed 2026-12-15).
+- **Phase 3B (Who can read what is not theirs) built 2026-12-15.** The access control engine, with a
+  private text in a test account's records as proof, the access table with a person's decisions, and
+  the Next.js route inventory. Two-factor sign-in, and sign-in by hand in a browser window for a
+  CAPTCHA or single sign-on. A scan now signs in before it runs the heavy tools. Juice Shop scanned
+  signed in, Standard and Deep. Known-answer app: `tests/fixtures/access-app.mjs`, a vulnerable and a
+  fixed copy. See `docs/completed/PHASE_3_PROGRESS.md`.
+- **Next: Phase 3C, headers, origins and sessions. The build order is 3, 5, 4, then 6 onwards**
+  (roadmap v0.4, agreed 2026-12-15).
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

@@ -56,7 +56,7 @@ export default async function RequestsPage({ params, searchParams }: { params: P
       </TopBar>
       <Page>
         <Panel>
-          <PanelHeader title={`Scan of ${meta.targetName ?? "a removed target"}`} note="One request per method, path and set of parameters, for each identity. Credentials were removed before these were stored." />
+          <PanelHeader title={`Scan of ${meta.targetName ?? "a removed target"}`} note="Up to three requests per method, path and set of parameters, for each identity. Credentials were removed before these were stored." />
           <nav aria-label="Requested by" className="flex flex-wrap gap-x-5 gap-y-2 border-b border-rule px-5 py-3">
             {choices.map((choice) => (
               <Link key={choice.label} href={href({ as: choice.value })} aria-current={choice.value === as ? "page" : undefined} className={cn("whitespace-nowrap", choice.value === as ? "font-semibold text-ink" : "")}>

@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
   AiNote,
   Category,
@@ -84,10 +85,18 @@ export type IdentitySettings = {
   usernameField?: string;
   passwordField?: string;
   tokenField?: string;
+  /** Two-factor codes: the field the code goes in, and for a JSON sign-in the address of the second request. */
+  otpField?: string;
+  otpPath?: string;
   checkPath: string;
   checkText?: string;
   avoidPaths?: string[];
+  /** Texts that exist only in this account's own records. Where one turns up tells who can read them. Not a secret, and shown in evidence. */
+  markers?: string[];
 };
+
+/** asked: waiting for the worker. open: the window is there. save and cancel: what the person pressed. */
+export type HandSignIn = "asked" | "open" | "save" | "cancel";
 
 /** A test account a scan can sign in with (Rule 9: the credential is encrypted, and no query but the worker's reads it). */
 export const scanIdentities = pgTable(
@@ -104,6 +113,10 @@ export const scanIdentities = pgTable(
     settings: jsonb("settings").$type<IdentitySettings>().notNull(),
     /** `v1:` and the ciphertext (lib/vault). Never selected outside the worker. */
     secret: text("secret").notNull(),
+    /** The authenticator setup key, encrypted like `secret`. Null: no two-factor codes. */
+    otpSecret: text("otp_secret"),
+    /** Where a sign-in by hand stands. Null: none is going on. */
+    handSignIn: text("hand_sign_in").$type<HandSignIn>(),
     enabled: boolean("enabled").notNull().default(true),
     /** When a person confirmed that this is a dedicated test account. Required. */
     testAccountConfirmedAt: at("test_account_confirmed_at").notNull(),
@@ -277,6 +290,42 @@ export const exchanges = pgTable(
     index("exchanges_import_idx").on(t.importId),
     check("exchanges_source_ck", sql`(${t.scanId} IS NULL) <> (${t.importId} IS NULL)`),
   ],
+);
+
+/** What a person decided should happen at a route, for one reader. Kept across scans. */
+export const accessRules = pgTable(
+  "access_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    /** `/orders/{id}`, as the access table names it. */
+    route: text("route").notNull(),
+    /** Null: a visitor who is not signed in. */
+    identityId: uuid("identity_id").references(() => scanIdentities.id, { onDelete: "cascade" }),
+    expected: text("expected").$type<Expectation>().notNull(),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: at("decided_at").notNull(),
+  },
+  (t) => [uniqueIndex("access_rules_target_route_reader_idx").on(t.targetId, t.route, sql`coalesce(${t.identityId}::text, '')`)],
+);
+
+/** The access table of one scan: a route, and what each reader got there. */
+export const accessRoutes = pgTable(
+  "access_routes",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    route: text("route").notNull(),
+    example: text("example"),
+    source: text("source").$type<AccessRow["source"]>().notNull(),
+    sourceFile: text("source_file"),
+    cells: jsonb("cells").$type<AccessCell[]>().notNull(),
+    createdAt: at("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("access_routes_scan_route_idx").on(t.scanId, t.route), index("access_routes_target_idx").on(t.targetId)],
 );
 
 export const findings = pgTable(

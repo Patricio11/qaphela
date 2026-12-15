@@ -3,7 +3,7 @@ import type { Db } from "@/db/client";
 import { scanIdentities } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import type { EgressProxy } from "@/lib/scan/egress";
-import { decryptSecret, identityContext } from "@/lib/vault";
+import { decryptSecret, identityContext, otpContext } from "@/lib/vault";
 
 export class SignInError extends Error {}
 
@@ -21,7 +21,8 @@ export async function signIn(db: Db, clock: Clock, proxy: EgressProxy, identityI
     const origin = new URL(baseUrl).origin;
     if (identity.origin !== origin) throw new SignInError(`The credential was saved for ${identity.origin}, not ${origin}, so it was not sent. Edit the identity and enter it again.`);
     const secret = decryptSecret(identity.secret, identityContext(identity.id, identity.origin));
-    const proxyUrl = await proxy.signIn({ id: identity.id, label: identity.label, origin, kind: identity.kind, ...identity.settings, secret });
+    const otpSecret = identity.otpSecret ? decryptSecret(identity.otpSecret, otpContext(identity.id, identity.origin)) : undefined;
+    const proxyUrl = await proxy.signIn({ id: identity.id, label: identity.label, origin, kind: identity.kind, ...identity.settings, secret, otpSecret });
     const note = `Signed in, and ${identity.settings.checkPath} confirms it.`;
     await finish(true, note);
     return { proxyUrl, note, checkUrl: origin + identity.settings.checkPath };

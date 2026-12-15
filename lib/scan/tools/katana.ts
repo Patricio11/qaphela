@@ -9,6 +9,13 @@ import { egressMark, egressSince, plural, refusedSentence, runTool, signedIn, ty
 const SOURCE = "katana";
 const MAX_SEEDS = 150;
 
+export const linkedKey = (identityId: string | null | undefined, url: string) => `${identityId ?? ""} ${url}`;
+
+/** What the interface itself leads to or asks for: links and requests, not addresses guessed from script text. */
+export function followed(results: KatanaResult[]): string[] {
+  return results.flatMap((result) => [...(result.guessed ? [] : [result.url]), ...result.xhr.filter((call) => call.method === "GET").map((call) => call.url)]).filter((url) => URL.canParse(url)).map((url) => new URL(url).toString());
+}
+
 /** Everything one crawl pass saw, as site map candidates. Forms are listed, never submitted. */
 export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
   const out: DiscoveredUrl[] = [];
@@ -40,8 +47,10 @@ export function discoveredFromKatana(results: KatanaResult[]): DiscoveredUrl[] {
  * single-page app requests once its scripts have run. The second pass failing is not fatal:
  * the first pass's map is kept and the step says so.
  *
- * It starts from the front page and from every page already on the map: what a person imported, and,
- * signed in, what the others reached, so each identity is seen trying the same addresses.
+ * It starts from the front page, from what a person imported, and, signed in, from what a visitor
+ * reached. An imported address is tried as everybody, whoever it answered first.
+ * Never from what only another identity reached: where each one gets by itself is what the access
+ * step compares, and it does the asking for other people's addresses.
  */
 export const katanaStep: ToolStep = async (given) => {
   const env = await signedIn(given);
@@ -49,6 +58,7 @@ export const katanaStep: ToolStep = async (given) => {
   const mark = egressMark(env);
   // An imported link was followed by a person who meant to. One that looks like it changes something is not opened again.
   const imported = identity ? [] : (await importedUrls(env.ctx.db, env.targetId)).filter((url) => guardReason(url.slice(new URL(url).origin.length)) === null);
+  for (const url of imported) env.state.imported.add(url);
   const initial = buildSiteMap(env.scope, imported.map((url) => ({ method: "GET", url, source: "import" })), env.state.siteMap).entries;
   const before = initial.length;
   const seen: DiscoveredUrl[] = [];
@@ -63,7 +73,7 @@ export const katanaStep: ToolStep = async (given) => {
     ({ offScope, proxyAnswered, truncated } = built);
   };
 
-  const seeds = scanSeeds(initial, MAX_SEEDS).map((entry) => entry.url).filter((url) => url !== env.baseUrl);
+  const seeds = scanSeeds(initial.filter((entry) => entry.identity == null || entry.identity === identity?.label || env.state.imported.has(entry.url)), MAX_SEEDS).map((entry) => entry.url).filter((url) => url !== env.baseUrl);
   if (seeds.length > 0) env.log.system(`Starting from ${plural(seeds.length, "address", "addresses")} already on the map, beside the base URL.`);
   env.log.system("Pass 1 of 2: plain HTTP crawl.");
   const plain = await runTool(env, {
@@ -90,7 +100,10 @@ export const katanaStep: ToolStep = async (given) => {
     headlessNote = ` The headless pass failed (exit code ${headless.exitCode}), so pages that need JavaScript may be missing.`;
     env.log.system(headlessNote.trim());
   }
-  merge(parseKatanaOutput(headless.stdout));
+  const browsed = parseKatanaOutput(headless.stdout);
+  // This pass was given no imported address, so what it came to is linked, imported or not.
+  for (const url of followed(browsed)) env.state.linked.add(linkedKey(identity?.id, url));
+  merge(browsed);
 
   const map = env.state.siteMap;
   const count = (kind: string) => map.filter((entry) => entry.kind === kind).length;

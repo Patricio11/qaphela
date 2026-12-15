@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db/client";
@@ -28,9 +28,14 @@ const Input = z.object({
   usernameField: Text,
   passwordField: Text,
   tokenField: Text,
+  otp: z.boolean(),
+  otpSecret: Text,
+  otpField: Text,
+  otpPath: Text,
   checkPath: Text,
   checkText: Text,
   avoidPaths: Text,
+  markers: Text,
   enabled: z.boolean(),
   testAccount: z.boolean(),
 });
@@ -82,6 +87,43 @@ export async function checkIdentityAction(identityId: string): Promise<ActionRes
     await (await getSendQueue()).send(QUEUES.identityCheck, { identityId } satisfies IdentityCheckJob);
     await logAction(db, systemClock, { action: "identity.checked", subjectType: "identity", subjectId: identity.id, projectId: identity.projectId, userId: LOCAL_USER_ID, detail: { targetId: identity.targetId, label: identity.label } });
     revalidatePath(`/targets/${identity.targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Ask the worker to open a browser window in which a person signs in. */
+export async function openSignInWindowAction(identityId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(identityId).success) return { ok: false, error: "No such identity." };
+    const db = getDb();
+    const [identity] = await db
+      .update(scanIdentities)
+      .set({ handSignIn: "asked" })
+      .where(and(eq(scanIdentities.id, identityId), eq(scanIdentities.kind, "browser"), isNull(scanIdentities.handSignIn)))
+      .returning({ id: scanIdentities.id, label: scanIdentities.label, projectId: scanIdentities.projectId, targetId: scanIdentities.targetId });
+    if (!identity) return { ok: false, error: "A window is already open for this identity, or it does not sign in by hand." };
+    await (await getSendQueue()).send(QUEUES.handSignIn, { identityId } satisfies IdentityCheckJob);
+    await logAction(db, systemClock, { action: "identity.window_opened", subjectType: "identity", subjectId: identity.id, projectId: identity.projectId, userId: LOCAL_USER_ID, detail: { targetId: identity.targetId, label: identity.label } });
+    revalidatePath(`/targets/${identity.targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The person is done in the window: keep its session, or close it and keep nothing. */
+export async function closeSignInWindowAction(identityId: string, save: boolean): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(identityId).success) return { ok: false, error: "No such identity." };
+    const db = getDb();
+    const step = (from: "asked" | "open", to: "save" | "cancel" | null) =>
+      db.update(scanIdentities).set({ handSignIn: to }).where(and(eq(scanIdentities.id, identityId), eq(scanIdentities.handSignIn, from))).returning({ targetId: scanIdentities.targetId });
+    // Not open yet: the worker finds nothing asked for, and opens nothing.
+    const [changed] = save ? await step("open", "save") : [...(await step("asked", null)), ...(await step("open", "cancel"))];
+    if (!changed) return { ok: false, error: "The window is no longer open." };
+    revalidatePath(`/targets/${changed.targetId}`);
     return { ok: true, value: undefined };
   } catch (error) {
     return failure(error);

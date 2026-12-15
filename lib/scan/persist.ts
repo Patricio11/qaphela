@@ -30,10 +30,14 @@ export interface PersistResult {
 export async function persistObservations(db: Db, clock: Clock, target: PersistTarget, drafts: ObservationDraft[]): Promise<PersistResult> {
   const result: PersistResult = { observations: 0, findingsNew: 0, findingsSeenBefore: 0 };
   const counted = new Set<string>();
+  let last = 0;
 
   await db.transaction(async (tx) => {
     for (const draft of drafts) {
-      const now = clock.now();
+      const seenAs = draft.seenAs === undefined ? (target.identity ?? null) : draft.seenAs;
+      // Each a moment after the one before: which came first decides whose evidence a finding shows.
+      last = Math.max(last + 1, clock.now().getTime());
+      const now = new Date(last);
       const [existing] = await tx
         .select({ id: findings.id, status: findings.status, lastSeenScanId: findings.lastSeenScanId })
         .from(findings)
@@ -52,6 +56,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         remediation: draft.remediation,
         references: draft.references,
         ...(draft.cvssVector ? { cvssVector: draft.cvssVector } : {}),
+        ...(draft.verification ? { verification: draft.verification } : {}),
       };
 
       let findingId: string;
@@ -59,7 +64,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         findingId = existing.id;
         const reopened = existing.status === "fixed";
         // Seen already in this scan without signing in: that is the simpler place to look, so it stays.
-        const seenSignedOut = target.identity != null && existing.lastSeenScanId === target.scanId;
+        const seenSignedOut = seenAs !== null && existing.lastSeenScanId === target.scanId;
         await tx
           .update(findings)
           .set({ ...(seenSignedOut ? {} : described), lastSeenScanId: target.scanId, updatedAt: now, ...(reopened ? { status: "new" as const } : {}) })
@@ -105,7 +110,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         ruleId: draft.ruleId,
         toolSeverity: draft.toolSeverity,
         evidence: draft.evidence,
-        identity: target.identity ?? null,
+        identity: seenAs,
         createdAt: now,
       });
       result.observations++;

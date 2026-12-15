@@ -219,8 +219,10 @@ describe("a signed-in identity", () => {
     expect(reply.headers["set-cookie"]).toEqual(["sid=****; Path=/; HttpOnly"]);
     expect(log.at(-1)).toMatchObject({ identity: "user A", decision: "allow" });
 
-    await ask(proxyPort, url("/me?b=3"));
-    expect(exchanges).toHaveLength(1);
+    // The same again is not recorded twice. Other values are, up to three, and a custom header makes it another request.
+    for (const query of ["b=2", "b=3", "b=4", "b=5"]) await ask(proxyPort, url(`/me?${query}`));
+    await ask(proxyPort, url("/me?b=2"), { headers: { "x-account-id": "7" } });
+    expect(exchanges.map((e) => `${e.url.split("?")[1]} ${e.requestHeaders["x-account-id"] ?? ""}`)).toEqual(["b=2 ", "b=3 ", "b=4 ", "b=2 7"]);
     expect(exchanges[0]).toMatchObject({ identity: "id-a", method: "GET", url: url("/me?b=2"), status: 200, body: "hello A, your session is ****" });
     expect(JSON.stringify(exchanges)).not.toContain(sessionValue);
 
@@ -313,7 +315,7 @@ describe("sign-in parts", () => {
   });
   it("picks the form that holds the password field", () => {
     const html = `<form action="/a"><input name=q></form><form action='/b?x=1&amp;y=2'><input type=hidden name=t value='1'><input name="p" type="password"></form>`;
-    expect(findLoginForm(html, "p")).toEqual({ action: "/b?x=1&y=2", hidden: [["t", "1"]] });
+    expect(findLoginForm(html, "p")).toEqual({ action: "/b?x=1&y=2", hidden: [["t", "1"]], fields: ["t", "p"] });
     expect(findLoginForm(html, "missing")).toBeNull();
   });
 

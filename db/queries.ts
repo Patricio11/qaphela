@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull,
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import type { Db } from "./client";
-import { exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
+import { accessRoutes, accessRules, exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
@@ -68,14 +68,14 @@ export async function listTargets(db: Db, projectId: string) {
   });
 }
 
-/** A target with its identities and imports. The credential column is left out here, so no page can be handed it. */
+/** A target with its identities and imports. The credential columns are left out here, so no page can be handed it. */
 export async function targetDetail(db: Db, targetId: string) {
   const [target] = await db.select().from(targets).where(eq(targets.id, targetId)).limit(1);
   if (!target) return null;
-  const { id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, updatedAt } = getTableColumns(scanIdentities);
+  const { id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, handSignIn, updatedAt } = getTableColumns(scanIdentities);
   const [identities, imports, [lastScan]] = await Promise.all([
     db
-      .select({ id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, updatedAt })
+      .select({ id, label, role, kind, settings, enabled, checkRequestedAt, lastLoginAt, lastLoginOk, lastLoginNote, handSignIn, updatedAt, hasOtp: sql<boolean>`${scanIdentities.otpSecret} is not null` })
       .from(scanIdentities)
       .where(eq(scanIdentities.targetId, targetId))
       .orderBy(asc(scanIdentities.createdAt)),
@@ -83,6 +83,21 @@ export async function targetDetail(db: Db, targetId: string) {
     db.select({ status: scans.status }).from(scans).where(eq(scans.targetId, targetId)).orderBy(desc(scans.queuedAt)).limit(1),
   ]);
   return { target, identities, imports, lastScan: lastScan ?? null };
+}
+
+/** The access table from the latest scan that made one, with the decisions as they are now. */
+export async function accessTable(db: Db, targetId: string) {
+  const [target] = await db.select({ id: targets.id, name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
+  if (!target) return null;
+  const [[scan], rules, identities] = await Promise.all([
+    db.select({ id: scans.id, queuedAt: scans.queuedAt }).from(scans).where(and(eq(scans.targetId, targetId), sql`exists (select 1 from ${accessRoutes} where ${accessRoutes.scanId} = ${scans.id})`)).orderBy(desc(scans.queuedAt)).limit(1),
+    db.select({ route: accessRules.route, subject: accessRules.identityId, expected: accessRules.expected }).from(accessRules).where(eq(accessRules.targetId, targetId)),
+    db.select({ id: scanIdentities.id }).from(scanIdentities).where(eq(scanIdentities.targetId, targetId)),
+  ]);
+  const rows = scan ? await db.select().from(accessRoutes).where(eq(accessRoutes.scanId, scan.id)) : [];
+  const prints = [...new Set(rows.flatMap((row) => row.cells.flatMap((cell) => (cell.finding ? [cell.finding] : []))))];
+  const found = prints.length > 0 ? await db.select({ id: findings.id, fingerprint: findings.fingerprint }).from(findings).where(and(eq(findings.targetId, targetId), inArray(findings.fingerprint, prints))) : [];
+  return { target, scan: scan ?? null, rows, rules, findingIds: new Map(found.map((f) => [f.fingerprint, f.id])), identityIds: new Set(identities.map((i) => i.id)) };
 }
 
 /** The requests a scan recorded. `as`: an identity's label, or "" for signed out. */
@@ -178,6 +193,19 @@ const SORTS = {
 } as const;
 
 /**
+ * Which of several observations a finding shows: the one its text was written from. That is
+ * `persistObservations`' rule, read backwards: in the last scan that saw it, the last one made
+ * signed out, or else the first one made signed in. Any other order puts one record's evidence
+ * under a sentence about another.
+ */
+const shownFirst = [
+  desc(scans.queuedAt),
+  sql`(${observations.identity} is null) desc`,
+  sql`case when ${observations.identity} is null then ${observations.createdAt} end desc`,
+  asc(observations.createdAt),
+];
+
+/**
  * Findings as the list shows them. With `scanId`: the findings that scan observed, each with that
  * scan's evidence. Without: every finding of the project, each with its most recent evidence.
  */
@@ -205,13 +233,14 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
       identity: observations.identity,
     })
     .from(observations)
+    .innerJoin(scans, eq(scans.id, observations.scanId))
     .where(
       and(
         inArray(observations.findingId, rows.map((r) => r.finding.id)),
         filter.scanId ? eq(observations.scanId, filter.scanId) : undefined,
       ),
     )
-    .orderBy(observations.findingId, observations.tool, observations.ruleId, desc(observations.createdAt));
+    .orderBy(observations.findingId, observations.tool, observations.ruleId, ...shownFirst);
 
   return rows.map(({ finding, targetName }) => ({
     id: finding.id,
@@ -270,8 +299,9 @@ export async function findingDetail(db: Db, findingId: string) {
         at: observations.createdAt,
       })
       .from(observations)
+      .innerJoin(scans, eq(scans.id, observations.scanId))
       .where(eq(observations.findingId, findingId))
-      .orderBy(observations.tool, observations.ruleId, desc(observations.createdAt)),
+      .orderBy(observations.tool, observations.ruleId, ...shownFirst),
     db
       .select({ id: findingStatusHistory.id, from: findingStatusHistory.fromStatus, to: findingStatusHistory.toStatus, note: findingStatusHistory.note, at: findingStatusHistory.at, userName: users.name })
       .from(findingStatusHistory)

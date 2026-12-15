@@ -11,13 +11,15 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import type http from "node:http";
+import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
 
 export interface IdentityConfig {
   id: string;
   label: string;
   /** `https://host:port`. The session is sent there and nowhere else. */
   origin: string;
-  kind: "header" | "cookie" | "json" | "form";
+  /** `browser`: a session a person signed in to by hand, as `BrowserSession` in JSON. */
+  kind: "header" | "cookie" | "json" | "form" | "browser";
   /** header: the header to set, e.g. Authorization. */
   headerName?: string;
   /** json and form: where to sign in, and the names of the two fields. */
@@ -32,8 +34,19 @@ export interface IdentityConfig {
   /** Path prefixes never requested as this identity, on top of the built-in guard. */
   avoidPaths?: string[];
   username?: string;
+  /** Two-factor sign-in: the name of the field the code goes in, and for json the address it is posted to when it is a second request. */
+  otpField?: string;
+  otpPath?: string;
+  /** The authenticator setup key. As secret as the password. */
+  otpSecret?: string;
   /** The password, the header value or the cookie string. Never logged, never part of an error. */
   secret: string;
+}
+
+/** What is kept of a sign-in done by hand: what the browser sends to the target, and nothing it sends elsewhere. */
+export interface BrowserSession {
+  cookies: string;
+  headers: Record<string, string>;
 }
 
 export interface SentRequest {
@@ -69,17 +82,17 @@ function attribute(tag: string, name: string): string | null {
   return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? "") : null;
 }
 
-/** The sign-in form on a page: the form that holds the password field, its action, and its hidden fields (a CSRF token is one). */
-export function findLoginForm(html: string, passwordField: string): { action: string | null; hidden: [string, string][] } | null {
+/** A form on a page: the one that holds a field, such as the password, its action, and its hidden fields (a CSRF token is one). */
+export function findLoginForm(html: string, field: string): { action: string | null; hidden: [string, string][]; fields: string[] } | null {
   for (const form of html.match(/<form\b[\s\S]*?<\/form>/gi) ?? []) {
     const inputs = form.match(/<input\b[^>]*>/gi) ?? [];
-    if (!inputs.some((input) => attribute(input, "name") === passwordField)) continue;
+    if (!inputs.some((input) => attribute(input, "name") === field)) continue;
     const hidden: [string, string][] = [];
     for (const input of inputs) {
       const name = attribute(input, "name");
       if (name && attribute(input, "type")?.toLowerCase() === "hidden") hidden.push([name, attribute(input, "value") ?? ""]);
     }
-    return { action: attribute(/<form\b[^>]*>/i.exec(form)?.[0] ?? "", "action"), hidden };
+    return { action: attribute(/<form\b[^>]*>/i.exec(form)?.[0] ?? "", "action"), hidden, fields: inputs.flatMap((input) => attribute(input, "name") ?? []) };
   }
   return null;
 }
@@ -160,11 +173,59 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
   return null;
 }
 
+const plainText = (html: string) => decodeEntities(html.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;|&#xa0;/gi, " ")).replace(/\s+/g, " ").trim();
+
+/** What a link or a button says, when it says that it ends the session or changes something. Short labels only: an article called "How to cancel" is not a button. */
+function actionLabel(label: string): boolean {
+  const words = label.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  if (words.length === 0 || words.length > 5) return false;
+  return /^(log|sign) ?(out|off)\b/.test(words.join(" ")) || words.some((word) => ENDS_SESSION.test(word)) || CHANGES.has(words[0] ?? "") || (words.length <= 2 && words.some((word) => CHANGES.has(word)));
+}
+
+/**
+ * The addresses on a page whose link says it deletes, cancels or signs out, however innocent the
+ * address looks. `/o/7?x=1` behind the words "Delete order" is found here, where the address alone
+ * would pass. Returns path and query, with what the link said.
+ */
+export function actionLinks(html: string, pageUrl: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const page = new URL(pageUrl);
+  const note = (href: string | null, labels: (string | null)[]) => {
+    const label = labels.find((text) => text !== null && actionLabel(text));
+    if (!href || !label || !URL.canParse(href, pageUrl)) return;
+    const target = new URL(href, pageUrl);
+    const path = target.pathname + target.search;
+    if (target.origin === page.origin && path !== "/" && path !== page.pathname + page.search) found.set(path, label.slice(0, 60));
+  };
+  for (const link of html.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) ?? []) {
+    const tag = /^<a\b[^>]*>/i.exec(link)?.[0] ?? "";
+    const pictures = (link.match(/<(?:img|svg|i|span)\b[^>]*>/gi) ?? []).flatMap((inner) => [attribute(inner, "alt"), attribute(inner, "title"), attribute(inner, "aria-label")]);
+    note(attribute(tag, "href"), [plainText(link), attribute(tag, "title"), attribute(tag, "aria-label"), ...pictures]);
+  }
+  for (const form of html.match(/<form\b[\s\S]*?<\/form>/gi) ?? []) {
+    const tag = /^<form\b[^>]*>/i.exec(form)?.[0] ?? "";
+    if (/^post$/i.test(attribute(tag, "method") ?? "get")) continue; // not sent while signed in, whatever it is called
+    const buttons = [...(form.match(/<button\b[\s\S]*?<\/button>/gi) ?? []).map(plainText), ...(form.match(/<input\b[^>]*type\s*=\s*["']?submit[^>]*>/gi) ?? []).map((input) => attribute(input, "value"))];
+    note(attribute(tag, "action"), buttons);
+  }
+  return found;
+}
+
 export type SessionState = "active" | "lost";
 
 /** Sign-ins per identity per scan. After that the identity is given up, so an account is never locked out by retries. */
 const MAX_LOGINS = 3;
 const RECHECK_GAP_MS = 15_000;
+/** Fields of the first answer that the second request has to bring back, such as `tmpToken` or `mfa_token`. */
+const CARRIED = /(token|ticket|challenge|state|session|mfa|otp|transaction)/i;
+
+function carried(value: unknown, depth = 0): Record<string, string> {
+  if (value === null || typeof value !== "object" || depth > 3) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([name, v]) => (typeof v === "string" ? (CARRIED.test(name) ? [[name, v]] : []) : Object.entries(carried(v, depth + 1)))));
+}
+
+/** The code was not taken. It may have been used a moment ago, by a check or by the scan before, so one more try with the next code is fair. */
+class CodeRefused extends Error {}
 
 export class IdentitySession {
   readonly config: IdentityConfig;
@@ -173,22 +234,31 @@ export class IdentitySession {
   private readonly now: () => number;
   private readonly onState: (state: SessionState, detail: string) => void;
   private readonly jar = new CookieJar();
+  /** Headers of a session that was signed in to by hand. */
+  private browserHeaders: Record<string, string> = {};
+  private readonly otp: OtpSettings | null;
+  /** The last time step a code was used for. A server takes each code once. */
+  private otpUsed = -1;
+  private readonly wait: (ms: number) => Promise<void>;
   private bearer: string | null = null;
   private logins = 0;
   private lastCheck = 0;
   private checking: Promise<boolean> | null = null;
 
-  constructor(config: IdentityConfig, send: Send, now: () => number, onState: (state: SessionState, detail: string) => void = () => {}) {
+  constructor(config: IdentityConfig, send: Send, now: () => number, onState: (state: SessionState, detail: string) => void = () => {}, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) {
     this.config = config;
     this.send = send;
     this.now = now;
     this.onState = onState;
+    this.wait = wait;
+    this.otp = config.otpSecret ? readOtpKey(config.otpSecret) : null;
   }
 
   /** Put the session on a request, replacing whatever the tool sent under the same names. */
   apply(headers: http.OutgoingHttpHeaders): void {
     if (this.config.kind === "header") headers[(this.config.headerName ?? "authorization").toLowerCase()] = this.config.secret;
     else if (this.bearer) headers.authorization = `Bearer ${this.bearer}`;
+    Object.assign(headers, this.browserHeaders);
     const cookie = this.jar.header(typeof headers.cookie === "string" ? headers.cookie : undefined);
     if (cookie) headers.cookie = cookie;
   }
@@ -210,7 +280,8 @@ export class IdentitySession {
   /** Every secret this session holds now, so the proxy can strike them out of anything it records. */
   secrets(): string[] {
     const cookies = (this.jar.header() ?? "").split("; ").map((pair) => pair.slice(pair.indexOf("=") + 1));
-    return [this.config.secret, this.config.secret.replace(/^(Bearer|Basic|Token)\s+/i, ""), this.bearer ?? "", ...cookies].filter((value) => value.length >= 6);
+    const bare = (value: string) => value.replace(/^(Bearer|Basic|Token)\s+/i, "");
+    return [this.config.secret, bare(this.config.secret), this.config.otpSecret ?? "", this.bearer ?? "", ...Object.values(this.browserHeaders).flatMap((value) => [value, bare(value)]), ...cookies].filter((value) => value.length >= 6);
   }
 
   private looksSignedIn(response: ReceivedResponse): boolean {
@@ -230,37 +301,69 @@ export class IdentitySession {
   }
 
   /** Follow redirects inside the origin, so every cookie set on the way is kept. A redirect elsewhere is not followed. */
-  private async follow(response: ReceivedResponse): Promise<void> {
+  private async follow(response: ReceivedResponse, from = this.config.loginPath ?? "/"): Promise<ReceivedResponse & { path: string }> {
     let current = response;
+    let path = from;
     for (let hop = 0; hop < 5 && current.status >= 300 && current.status < 400; hop++) {
       const location = current.headers.location;
-      if (!location) return;
-      const next = new URL(location, this.config.origin);
-      if (next.origin !== new URL(this.config.origin).origin) return;
-      current = await this.request({ method: "GET", path: next.pathname + next.search, headers: { accept: "*/*" } }, true);
+      if (!location) break;
+      const next = new URL(location, this.config.origin + path);
+      if (next.origin !== new URL(this.config.origin).origin) break;
+      path = next.pathname + next.search;
+      current = await this.request({ method: "GET", path, headers: { accept: "*/*" } }, true);
     }
+    return { ...current, path };
   }
 
   private async signIn(): Promise<void> {
+    try {
+      await this.signInOnce();
+    } catch (error) {
+      if (!(error instanceof CodeRefused) || this.logins >= MAX_LOGINS) throw error;
+      await this.signInOnce();
+    }
+  }
+
+  private async signInOnce(): Promise<void> {
     const { kind, origin, loginPath = "/", usernameField = "username", passwordField = "password", username = "", secret } = this.config;
     this.jar.clear();
     this.bearer = null;
     if (kind === "header") return;
     if (kind === "cookie") return this.jar.load(secret);
+    if (kind === "browser") {
+      const saved = JSON.parse(secret) as Partial<BrowserSession>;
+      if (!saved.cookies && Object.keys(saved.headers ?? {}).length === 0) throw new Error("Nobody has signed in by hand yet. Use Sign in by hand first.");
+      this.browserHeaders = Object.fromEntries(Object.entries(saved.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+      return this.jar.load(saved.cookies ?? "");
+    }
+    const { otpField = "code", otpPath } = this.config;
 
     this.logins++;
     if (kind === "json") {
-      const response = await this.request(
-        { method: "POST", path: loginPath, headers: { "content-type": "application/json", accept: "application/json", origin }, body: JSON.stringify({ [usernameField]: username, [passwordField]: secret }) },
+      let response = await this.request(
+        { method: "POST", path: loginPath, headers: { "content-type": "application/json", accept: "application/json", origin }, body: JSON.stringify({ [usernameField]: username, [passwordField]: secret, ...(this.otp && !otpPath ? { [otpField]: await this.code() } : {}) }) },
         true,
       );
-      if (response.status >= 400) throw new Error(`The sign-in address answered ${response.status}. Check the path, the field names and the password.`);
-      let parsed: unknown = null;
-      try {
-        parsed = JSON.parse(response.body);
-      } catch {
-        // Not JSON: a cookie session, or nothing. The check decides.
+      const read = (text: string): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return null; // a cookie session, or nothing. The check decides.
+        }
+      };
+      let parsed = read(response.body);
+      if (this.otp && otpPath) {
+        // Some servers answer the password with an error status that asks for the code. Without anything to carry on with, it is a plain refusal.
+        const carry = carried(parsed);
+        if (response.status >= 400 && Object.keys(carry).length === 0) throw new Error(`The sign-in address answered ${response.status} before asking for a code. Check the path, the field names and the password.`);
+        response = await this.request(
+          { method: "POST", path: otpPath, headers: { "content-type": "application/json", accept: "application/json", origin }, body: JSON.stringify({ ...carry, [otpField]: await this.code() }) },
+          true,
+        );
+        if (response.status >= 400) throw new CodeRefused(`The two-factor address answered ${response.status}. Check the path, the name of the code field and the setup key, and that this computer's clock is right.`);
+        parsed = read(response.body);
       }
+      if (response.status >= 400) throw new (this.otp ? CodeRefused : Error)(`The sign-in address answered ${response.status}. Check the path, the field names and the password${this.otp ? ", and the two-factor settings" : ""}.`);
       const places = this.config.tokenField ? [this.config.tokenField] : TOKEN_PLACES;
       for (const place of places) this.bearer ??= readPath(parsed, place);
       if (this.config.tokenField && !this.bearer) throw new Error(`The sign-in answer has no text at "${this.config.tokenField}".`);
@@ -276,12 +379,42 @@ export class IdentitySession {
     const fields = new URLSearchParams(form.hidden);
     fields.set(usernameField, username);
     fields.set(passwordField, secret);
+    const together = this.otp !== null && form.fields.includes(otpField);
+    if (together) fields.set(otpField, await this.code());
     const response = await this.request(
       { method: "POST", path: action.pathname + action.search, headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html", origin, referer: origin + loginPath }, body: fields.toString() },
       true,
     );
-    if (response.status >= 400) throw new Error(`The sign-in form answered ${response.status}. Check the field names and the password.`);
-    await this.follow(response);
+    if (response.status >= 400) throw new (together ? CodeRefused : Error)(`The sign-in form answered ${response.status}. Check the field names and the password${together ? ", and the setup key" : ""}.`);
+    const landed = await this.follow(response);
+    if (together && findLoginForm(landed.body, otpField)) throw new CodeRefused("The sign-in form came back after the password and the code. Check the password and the setup key.");
+    if (this.otp && !together) await this.answerCode(landed, otpField);
+  }
+
+  /** The current code. Waits for the next one when this one was used already: a server takes each code once. */
+  private async code(): Promise<string> {
+    const { otp } = this;
+    if (!otp) throw new Error("No setup key is saved for the two-factor code.");
+    if (otpStep(otp, this.now()) <= this.otpUsed) await this.wait((this.otpUsed + 1) * otp.period * 1000 - this.now() + 500);
+    this.otpUsed = Math.max(this.otpUsed + 1, otpStep(otp, this.now()));
+    return otpCode(otp, this.otpUsed);
+  }
+
+  /** The page after the password asks for a code: fill in its form, hidden fields included. */
+  private async answerCode(page: ReceivedResponse & { path: string }, otpField: string): Promise<void> {
+    const { origin } = this.config;
+    const form = findLoginForm(page.body, otpField);
+    if (!form) throw new Error(`After the password, no form with a field named "${otpField}" was found at ${page.path.split("?")[0]} (it answered ${page.status}). Check the password and the name of the code field.`);
+    const action = new URL(form.action || page.path, origin + page.path);
+    if (action.origin !== new URL(origin).origin) throw new Error("The two-factor form posts to another host, which is not registered.");
+    const fields = new URLSearchParams(form.hidden);
+    fields.set(otpField, await this.code());
+    const response = await this.request(
+      { method: "POST", path: action.pathname + action.search, headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html", origin, referer: origin + page.path }, body: fields.toString() },
+      true,
+    );
+    const landed = response.status >= 400 ? response : await this.follow(response);
+    if (response.status >= 400 || findLoginForm(landed.body, otpField)) throw new CodeRefused(`The two-factor code was not accepted (the form answered ${response.status}). Check the setup key, and that this computer's clock is right.`);
   }
 
   /** Sign in and prove it. Throws a sentence that says what to fix. */

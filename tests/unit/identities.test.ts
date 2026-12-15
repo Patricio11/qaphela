@@ -39,7 +39,7 @@ describe("the credential vault", () => {
 describe("validateIdentity", () => {
   const target = { baseUrl: "https://app.test/app", scope: { origins: [{ host: "app.test", port: 443 }], pathPrefixes: ["/app"] } };
   const form: IdentityInput = {
-    label: " user A ", role: "user", kind: "form", username: "a@app.test", secret: " spaced pass ", headerName: "", loginPath: "/app/login", usernameField: "email", passwordField: "pass", tokenField: "", checkPath: "/app/me", checkText: "", avoidPaths: "/app/billing\n", enabled: true, testAccount: true,
+    label: " user A ", role: "user", kind: "form", username: "a@app.test", secret: " spaced pass ", headerName: "", loginPath: "/app/login", usernameField: "email", passwordField: "pass", tokenField: "", otp: false, otpSecret: "", otpField: "code", otpPath: "", checkPath: "/app/me", checkText: "", avoidPaths: "/app/billing\n", markers: "", enabled: true, testAccount: true,
   };
   const errorsOf = (input: Partial<IdentityInput>, saved: Parameters<typeof validateIdentity>[2] = null) => {
     const result = validateIdentity({ ...form, ...input }, target, saved);
@@ -49,8 +49,16 @@ describe("validateIdentity", () => {
   it("keeps a password exactly as typed and tidies the rest", () => {
     expect(validateIdentity(form, target, null)).toEqual({
       ok: true,
-      value: { label: "user A", role: "user", kind: "form", secret: " spaced pass ", enabled: true, settings: { loginPath: "/app/login", usernameField: "email", passwordField: "pass", username: "a@app.test", checkPath: "/app/me", avoidPaths: ["/app/billing"] } },
+      value: { label: "user A", role: "user", kind: "form", secret: " spaced pass ", otpSecret: null, enabled: true, settings: { loginPath: "/app/login", usernameField: "email", passwordField: "pass", username: "a@app.test", checkPath: "/app/me", avoidPaths: ["/app/billing"] } },
     });
+  });
+  it("takes private texts that can prove something, and never a credential", () => {
+    const markers = (text: string) => validateIdentity({ ...form, markers: text }, target, null);
+    expect(markers(" Marlin Quay 4471 \n\nMarlin Quay 4471\nTern Harbour")).toMatchObject({ ok: true, value: { settings: { markers: ["Marlin Quay 4471", "Tern Harbour"] } } });
+    expect(errorsOf({ markers: "short" }).markers).toMatch(/at least 8/);
+    expect(errorsOf({ markers: "a@app.test" }).markers).toMatch(/sign-in name/);
+    expect(errorsOf({ secret: "spaced-pass-1", markers: "my spaced-pass-1 note" }).markers).toMatch(/Never a credential/);
+    expect(errorsOf({ markers: Array.from({ length: 6 }, (_, i) => `text number ${i}`).join("\n") }).markers).toMatch(/at most 5/);
   });
   it("refuses an account nobody confirmed is a test account", () => {
     expect(errorsOf({ testAccount: false })).toHaveProperty("testAccount");
@@ -66,6 +74,23 @@ describe("validateIdentity", () => {
     expect(errorsOf({ secret: "" }, { kind: "json", origin: "https://app.test" })).toHaveProperty("secret");
     expect(errorsOf({ secret: "" }, { kind: "form", origin: "https://old.test" })).toHaveProperty("secret");
   });
+  it("takes a setup key for two-factor codes, keeps a saved one, and drops it when the box is cleared", () => {
+    const otp = (input: Partial<IdentityInput>, saved: Parameters<typeof validateIdentity>[2] = null) => validateIdentity({ ...form, otp: true, ...input }, target, saved);
+    const saved = { kind: "form" as const, origin: "https://app.test", otpSecret: "v1:x" };
+    expect(otp({ otpSecret: " JBSW Y3DP " })).toMatchObject({ ok: true, value: { otpSecret: "JBSW Y3DP", settings: { otpField: "code" } } });
+    expect(otp({}, saved)).toMatchObject({ ok: true, value: { otpSecret: "keep" } });
+    expect(otp({ otp: false }, saved)).toMatchObject({ ok: true, value: { otpSecret: null } });
+    expect(errorsOf({ otp: true })).toHaveProperty("otpSecret");
+    expect(errorsOf({ otp: true }, { ...saved, origin: "https://old.test" })).toHaveProperty("otpSecret");
+    expect(errorsOf({ otp: true, otpSecret: "123456" }).otpSecret).toMatch(/valid for seconds/);
+    expect(errorsOf({ otp: true, otpSecret: "JBSWY3DP", kind: "json", otpPath: "/verify" }).otpPath).toMatch(/outside the target's scope/);
+  });
+  it("asks for no credential when a person signs in by hand, and never carries a session to another address", () => {
+    const hand = (saved: Parameters<typeof validateIdentity>[2]) => validateIdentity({ ...form, kind: "browser", secret: "" }, target, saved);
+    expect(hand(null)).toMatchObject({ ok: true, value: { secret: "{}", settings: { loginPath: "/app/login" } } });
+    expect(hand({ kind: "browser", origin: "https://app.test" })).toMatchObject({ ok: true, value: { secret: null } });
+    expect(hand({ kind: "browser", origin: "https://old.test" })).toMatchObject({ ok: true, value: { secret: "{}" } });
+  });
   it("refuses a header or cookie that would break the request or redirect it", () => {
     expect(errorsOf({ kind: "header", headerName: "Host", secret: "x" })).toHaveProperty("headerName");
     expect(errorsOf({ kind: "header", headerName: "", secret: "eyJabc" }).secret).toMatch(/Include the scheme/);
@@ -80,17 +105,20 @@ describe("validateIdentity", () => {
 
 describe("the plan with identities", () => {
   const a = { id: "1", label: "user A", role: "user" };
-  it("signs in after the anonymous tools, and lists the same steps it runs", () => {
+  it("signs in after the visitor's crawl and before the tools that load the target, and lists the same steps it runs", () => {
     for (const profile of ["recon", "standard", "deep"] as const) {
       const plan = planFor(profile, [a]);
       const first = plan.findIndex((step) => step.identity);
-      expect(plan.slice(first).every((step) => step.identity === a)).toBe(true);
+      expect(plan.slice(0, first).map((step) => step.tool)).toEqual(["httpx", "katana", "testssl"]);
+      expect(plan.slice(first).filter((step) => step.identity !== a).map((step) => step.tool)).toEqual({ recon: [], standard: ["access", "zap", "nuclei", "schemathesis"], deep: ["access", "zap", "nuclei", "schemathesis", "oob"] }[profile]);
       expect(plan[first]?.tool).toBe("sign-in");
       expect(stepsFor(profile, [a]).slice(1).map((step) => step.title)).toEqual(plan.map((step) => step.title));
     }
   });
   it("only crawls and reads while signed in, on Deep too", () => {
     expect(planFor("deep", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap"]);
+    expect(planFor("recon", [a]).some((step) => step.tool === "access")).toBe(false);
+    expect(planFor("standard").some((step) => step.tool === "access")).toBe(false);
     expect(planFor("recon", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana"]);
   });
 });

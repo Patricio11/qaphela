@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { IMAGES } from "@/lib/docker/images";
 import { startService } from "@/lib/docker/run";
 import { normaliseOob } from "@/lib/engine/normalisers/oob";
+import { reachedByAnyone } from "@/lib/engine/sitemap";
 import { matchOobCallbacks, type OobCallback, oobCandidates, oobProbes, parseOobCallback } from "@/lib/runners/oob";
 import { StepError, StepSkip } from "../steps";
 import { plural, runTool, storedSentence, type ToolStep } from "../tool-env";
@@ -20,7 +21,7 @@ export const oobStep: ToolStep = async (env) => {
   if (!LOOPBACK.has(host)) {
     throw new StepSkip("Not run: the out-of-band listener is only reachable from this machine, and this target is somewhere else. A blind request forgery on it would go unseen, so it is not reported as tested.");
   }
-  const candidates = oobCandidates(env.state.siteMap);
+  const candidates = oobCandidates(reachedByAnyone(env.state.siteMap));
   if (candidates.length === 0) throw new StepSkip("Not run: the crawl found no GET parameter that takes a URL.");
 
   const callbacks: OobCallback[] = [];

@@ -20,10 +20,10 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import readline from "node:readline";
-import type { Duplex } from "node:stream";
+import { type Duplex, duplexPair } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
-import { type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
+import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
 
 export interface AllowedOrigin {
   host: string;
@@ -201,6 +201,10 @@ function closeWhenIdle(a: Duplex & { setTimeout?: (ms: number, cb: () => void) =
 const READ_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
 const RECORD_BODY = 16 * 1024;
 const RECORD_LIMIT = 500;
+const PAGE_LIMIT = 2 * 1024 * 1024;
+const LEARNED_LIMIT = 5000;
+/** With other parameter values: `?doc=mine` and `?doc=shared` can be different records. */
+const RECORD_PER_ROUTE = 3;
 
 /** Headers that belong to one hop and must not be forwarded. */
 const HOP_HEADERS = new Set([
@@ -284,9 +288,28 @@ export interface ProxyExtras {
   recorder?: () => ((exchange: RecordedExchange) => void) | null;
   /** The scan's certificate authority. Made on first use when absent. */
   authority?: ScanAuthority;
+  /** Addresses whose link said it deletes or signs out, with what it said. One map for every listener of a scan. */
+  learned?: Map<string, string>;
   /** One pacer for every listener of a scan, so the ceiling is the scan's and not each port's. */
   pace?: () => number;
 }
+
+/** What the worker's own checks get back for one request. The body is text, cut to a length, without the session's secrets. */
+export interface AskAnswer {
+  status: number;
+  headers: Record<string, string | string[]>;
+  body: string;
+  truncated: boolean;
+}
+
+export interface EgressServer extends http.Server {
+  /** Send one GET from inside the proxy. It takes the same road as a tool's request, so every rule applies to it. */
+  ask(url: string, headers?: Record<string, string>): Promise<AskAnswer>;
+}
+
+const ASK_BODY = 256 * 1024;
+/** Headers a check may set. Who is asking, and which site, are never among them. */
+const ASK_HEADER = /^(accept|x-(?!forwarded|real-ip|original|rewrite|host|http-method|qaphela)[a-z0-9-]{1,60})$/i;
 
 const isText = (type: string) => /^(text\/|application\/(json|xml|javascript|x-javascript|xhtml|[a-z.+-]*\+(json|xml)))/i.test(type);
 
@@ -295,9 +318,10 @@ export function createEgressProxy(
   log: (entry: ProxyLogEntry) => void,
   now: () => Date = () => new Date(),
   extras: ProxyExtras = {},
-): http.Server {
+): EgressServer {
   const idleMs = config.idleMs ?? 10_000;
   const { session } = extras;
+  const learned = extras.learned ?? new Map<string, string>();
   const pace = extras.pace ?? createPacer(config.maxRps);
   const paced = (run: () => void) => {
     const wait = pace();
@@ -305,7 +329,8 @@ export function createEgressProxy(
     else setTimeout(run, wait);
   };
   let authority = extras.authority;
-  const recorded = new Set<string>();
+  const recorded = new Map<string, Set<string>>();
+  let recordings = 0;
 
   /** Check one request against the profile and the scope, then forward it. The one way out for every request, plain or from inside a tunnel. */
   const handle = (target: Target, req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -321,7 +346,8 @@ export function createEgressProxy(
       ...(target.secure ? { secure: true } : {}),
       ...(session ? { identity: session.config.label } : {}),
     };
-    const guarded = session?.guard(target.path);
+    const said = session ? learned.get(originOf(target) + target.path) : undefined;
+    const guarded = session?.guard(target.path) ?? (said === undefined ? undefined : `its link says "${said}"`);
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
     const decision: Decision = !address.allow
       ? address
@@ -348,14 +374,18 @@ export function createEgressProxy(
     const headers = forwardHeaders(req.headers);
     const toolHeaders = { ...headers };
     session?.apply(headers);
+    // The links on a page are read here, so it has to come uncompressed.
+    if (session) headers["accept-encoding"] = "identity";
 
-    // One recording per method, path and set of parameter names: what is replayed is the route, not each visit.
+    // A few recordings per method, path, parameter names and custom headers: the route is replayed, not each visit.
     const record = extras.recorder?.() ?? null;
     const [pathname = "", search = ""] = target.path.split("?");
-    const key = `${method} ${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")}`;
-    const recording = record !== null && recorded.size < RECORD_LIMIT && !recorded.has(key);
+    const key = `${method} ${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")} ${Object.keys(toolHeaders).filter((name) => /^x-/i.test(name)).sort().join()}`;
+    const before = recorded.get(key);
+    const recording = record !== null && recordings < RECORD_LIMIT && (before?.size ?? 0) < RECORD_PER_ROUTE && !before?.has(search);
     if (recording) {
-      recorded.add(key);
+      recorded.set(key, (before ?? new Set<string>()).add(search));
+      recordings++;
       headers["accept-encoding"] = "identity"; // a body that can be read back
     }
 
@@ -385,8 +415,16 @@ export function createEgressProxy(
           session.noteStatus(status);
         }
         // Over https, HSTS from the target would stick in a crawler's browser. Harmless, and evidence, so it is left alone.
-        res.writeHead(status || 502, answer);
-        upstreamRes.pipe(res);
+        const page = /^text\/html/i.test(String(upstreamRes.headers["content-type"] ?? "")) && method !== "HEAD";
+        if (page && session) {
+          // Read before the tool does: a crawler opens a link as soon as it has the page.
+          readPage(upstreamRes, res, status, answer, (html) => {
+            for (const [path, label] of actionLinks(html, originOf(target) + target.path)) if (learned.size < LEARNED_LIMIT) learned.set(originOf(target) + path, label);
+          });
+        } else {
+          res.writeHead(status || 502, answer);
+          upstreamRes.pipe(res);
+        }
         if (recording && record) collect(upstreamRes, (body, bytes, truncated) => record(exchange(body, bytes, truncated)));
 
         const exchange = (body: string | null, bodyBytes: number, truncated: boolean): RecordedExchange => {
@@ -532,7 +570,81 @@ export function createEgressProxy(
     else client.once("data", begin);
   });
 
-  return server;
+  const ask = (raw: string, headers: Record<string, string> = {}): Promise<AskAnswer> =>
+    new Promise((resolve, reject) => {
+      const url = new URL(raw);
+      const secure = url.protocol === "https:";
+      if (!secure && url.protocol !== "http:") throw new Error("Only http and https can be asked.");
+      const [client, serverSide] = duplexPair();
+      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)) });
+      inside.emit("connection", serverSide);
+      const allowed = Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name)));
+      const request = http.request({
+        createConnection: () => client as net.Socket,
+        method: "GET",
+        path: url.pathname + url.search,
+        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", ...allowed, host: url.host, connection: "close" },
+      });
+      request.on("error", reject);
+      request.on("response", (res) => {
+        const text = isText(String(res.headers["content-type"] ?? "text/plain")) && !res.headers["content-encoding"];
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          if (text && size < ASK_BODY) chunks.push(chunk.subarray(0, ASK_BODY - size));
+          size += chunk.length;
+        });
+        res.on("error", reject);
+        res.on("close", () => {
+          client.destroy();
+          if (!res.complete) reject(new Error("the answer was cut off"));
+        });
+        res.on("end", () => {
+          const strike = (value: string) => (session?.secrets() ?? []).reduce((out, secret) => out.split(secret).join("****"), value);
+          const plain = Object.entries(res.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, Array.isArray(value) ? value.map(strike) : strike(value)] as const]));
+          resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(plain), body: strike(Buffer.concat(chunks).toString("utf8")), truncated: text && size > ASK_BODY });
+        });
+      });
+      request.end();
+    });
+
+  return Object.assign(server, { ask });
+}
+
+/**
+ * Hold a page until its links have been read, then pass it on. A page larger than the limit is read
+ * as far as that and passed on from there.
+ */
+function readPage(from: http.IncomingMessage, to: http.ServerResponse, status: number, headers: http.OutgoingHttpHeaders, read: (html: string) => void): void {
+  const held: Buffer[] = [];
+  let size = 0;
+  let open = false;
+  const pass = () => {
+    open = true;
+    read(Buffer.concat(held).toString("utf8"));
+    to.writeHead(status || 502, headers);
+    for (const chunk of held) to.write(chunk);
+  };
+  from.on("data", (chunk: Buffer) => {
+    if (open) {
+      if (!to.write(chunk)) {
+        from.pause();
+        to.once("drain", () => from.resume());
+      }
+      return;
+    }
+    held.push(chunk);
+    size += chunk.length;
+    if (size > PAGE_LIMIT) pass();
+  });
+  from.on("end", () => {
+    if (!open) pass();
+    to.end();
+  });
+  // Cut off half way: the tool must see a broken connection, not a short page.
+  from.on("close", () => {
+    if (!from.complete) to.destroy();
+  });
 }
 
 /** Read up to a fixed length of a response body that is also being piped to the tool. */
@@ -684,13 +796,17 @@ export function createTcpRelay(
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
   | { cmd: "verify"; id: string }
-  | { cmd: "record"; on: boolean };
+  | { cmd: "record"; on: boolean }
+  /** `as`: the identity to ask as, or null for nobody. `id` only ties the answer to the question. */
+  | { cmd: "ask"; id: string; as: string | null; url: string; headers?: Record<string, string> };
 
 /** The answers, one JSON line each on stdout. */
 export type ProxyReply =
   | { event: "identity"; id: string; ok: true; port: number }
   | { event: "identity"; id: string; ok: false; reason: string }
   | { event: "verified"; id: string; ok: boolean }
+  | ({ event: "answer"; id: string; ok: true } & AskAnswer)
+  | { event: "answer"; id: string; ok: false; reason: string }
   | { event: "session"; id: string; state: string; detail: string };
 
 // Container entry point. The unit tests import this file without the variable set, so nothing starts.
@@ -701,9 +817,10 @@ if (rawConfig) {
   const write = (entry: ProxyLogEntry | RecordedExchange | ProxyReply) => process.stdout.write(JSON.stringify(entry) + "\n");
   const authority = createScanAuthority(new Date());
   const pace = createPacer(config.maxRps);
+  const learned = new Map<string, string>();
   let recording = false;
   const recorder = () => (recording ? write : null);
-  const server = createEgressProxy(config, write, undefined, { authority, recorder, pace });
+  const server = createEgressProxy(config, write, undefined, { authority, recorder, pace, learned });
   const relays = relayPlan(config, port);
   for (const origin of relays) {
     const relay = createTcpRelay(config, origin, write);
@@ -713,13 +830,15 @@ if (rawConfig) {
   }
 
   const sessions = new Map<string, IdentitySession>();
+  const listeners = new Map<string, EgressServer>();
   const addIdentity = async (identity: IdentityConfig) => {
     try {
       const session = new IdentitySession(identity, createSender(config, identity, write), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
       await session.start();
       // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
-      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace });
+      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, learned });
       sessions.set(identity.id, session);
+      listeners.set(identity.id, listener);
       listener.listen(0, "0.0.0.0", () => write({ event: "identity", id: identity.id, ok: true, port: (listener.address() as net.AddressInfo).port }));
     } catch (error) {
       write({ event: "identity", id: identity.id, ok: false, reason: error instanceof Error ? error.message : "The sign-in failed." });
@@ -737,7 +856,15 @@ if (rawConfig) {
     }
     if (command.cmd === "identity") void addIdentity(command.config);
     else if (command.cmd === "record") recording = command.on;
-    else if (command.cmd === "verify") {
+    else if (command.cmd === "ask") {
+      const { id, as, url, headers } = command;
+      const through = as === null ? server : listeners.get(as);
+      const answer = through ? Promise.resolve().then(() => through.ask(url, headers)) : Promise.reject(new Error("that identity is not signed in"));
+      answer.then(
+        (got) => write({ event: "answer", id, ok: true, ...got }),
+        (error: unknown) => write({ event: "answer", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),
+      );
+    } else if (command.cmd === "verify") {
       const { id } = command;
       void (sessions.get(id)?.verify() ?? Promise.resolve(false)).then((ok) => write({ event: "verified", id, ok }));
     }

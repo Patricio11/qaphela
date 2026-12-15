@@ -8,7 +8,7 @@ import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
 import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
-import { cleanUrl } from "@/lib/traffic/clean";
+import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
@@ -16,6 +16,7 @@ import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { imagesFor, planFor, stepsFor } from "./plan";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
+import { linkedKey } from "./tools/katana";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
 
 export { upstreamAnswered };
@@ -201,9 +202,14 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
   let stepsFailed = 0;
   let egress: ProxyLogEntry[] = [];
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map() };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set() };
   const keepExchanges = async () => {
     const recorded = recordings.flatMap((list) => list.splice(0));
+    for (const e of recorded) {
+      // A header that could be a credential is not passed on.
+      const headers = Object.fromEntries(Object.entries(e.requestHeaders).filter(([name]) => !isSecretName(name)));
+      if (e.method === "GET") state.reached.push({ by: e.identity, url: e.url, status: e.status, contentType: String(e.responseHeaders["content-type"] ?? ""), headers, handed: state.imported.has(e.url) && !state.linked.has(linkedKey(e.identity, e.url)) });
+    }
     if (recorded.length > 0) await storeExchanges(db, { projectId, targetId, scanId }, recorded);
   };
 
