@@ -73,7 +73,11 @@ login screen until Phase 11.
 
 - **Phase 0 (Foundations) shipped 2026-12-15.** The skeleton, the data model, the worker, the
   sandboxed Docker runner, the egress proxy, the shell and the self-test.
-  See `docs/completed/PHASE_0_COMPLETE.md`. Next: Phase 1.
+  See `docs/completed/PHASE_0_COMPLETE.md`.
+- **Phase 1 (Projects, targets, the scan runner) shipped 2026-12-15.** Projects, the target
+  registry with its scope rules, scans with live steps and cancel, httpx through the whole pipe,
+  findings stored once per fingerprint, redaction of logs and evidence.
+  See `docs/completed/PHASE_1_COMPLETE.md`. Next: Phase 2.
 - **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build`, then
   `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
 

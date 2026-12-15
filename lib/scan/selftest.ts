@@ -1,15 +1,15 @@
 import { eq } from "drizzle-orm";
 import type Docker from "dockerode";
 import type { Db } from "@/db/client";
-import { type ImageRecord, scans } from "@/db/schema";
+import { scans } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { imageStatus } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { cleanupScan, createScanNetwork, leftovers, runContainer } from "@/lib/docker/run";
 import { httpxCommand, parseHttpxOutput } from "@/lib/runners/httpx";
 import { type Scope, scopeFromBaseUrl } from "@/lib/scope";
 import { startEgressProxy } from "./egress";
+import { recordImages } from "./images";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError } from "./steps";
 
 /**
@@ -81,17 +81,7 @@ export async function runSelfTest(deps: SelfTestDeps, scanId: string): Promise<v
 
   let error: string | null = null;
   try {
-    // Record exactly which images this run used (Rule 8), and stop early with a useful sentence if one is missing.
-    const used = [IMAGES.helloWorld, IMAGES.egressProxy, IMAGES.httpx];
-    const statuses = await Promise.all(used.map((image) => imageStatus(image, docker)));
-    const imageSet: ImageRecord[] = statuses.map((s) => ({ key: s.key, ref: s.ref, id: s.id }));
-    await db.update(scans).set({ imageSet }).where(eq(scans.id, scanId));
-    const missing = statuses.filter((s) => !s.present);
-    if (missing.length > 0) {
-      throw new StepError(
-        `Missing image: ${missing.map((m) => m.label).join(", ")}. Pull it on the Integrations screen, or run \`npm run images:build\` for a Qaphela image.`,
-      );
-    }
+    await recordImages(db, docker, scanId, [IMAGES.helloWorld, IMAGES.egressProxy, IMAGES.httpx]);
 
     const { healthUrl, scope } = selfTestScope(deps.webUrl);
 

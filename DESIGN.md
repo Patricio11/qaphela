@@ -154,7 +154,8 @@ client.
 
 ### 5.1 Rail (216px, collapses to 60px)
 
-- **Head:** the mark and "Qaphela", the current project name beneath in `--ink-3` with a switcher.
+- **Head:** the mark and "Qaphela", the current project name beneath in `--ink-3`. The name links
+  to the Projects screen, which is where a project is switched, created or edited.
 - **Work:** Dashboard · Targets · Scans · Findings
 - **Setup:** Reports · Integrations · Settings · (Part B: Team)
 - Active item: `--blue-soft` background, `--blue` text, a 2px bar on the left edge.
@@ -267,6 +268,10 @@ default link blue. Still real underneath: a button is a `<button>`, an input is 
 The severity summary strip for the latest scan; open findings by category; the trend over the last
 scans (a small line chart, counts not a score); the targets with their last result; and anything
 that needs attention (a failed scan, Docker down, a new critical). Left-aligned, not centred.
+
+### Projects (`/projects`)
+A table of projects: name, stack, repo path, target count. The current one is marked. Switch to,
+Edit, and New project. Reached from the project name in the rail head (and from More on a phone).
 
 ### Targets (`/targets`)
 The registry. Each target is a card: base URL, scope, profile, last scan and its summary, Scan.

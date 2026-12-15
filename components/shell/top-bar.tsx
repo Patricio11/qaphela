@@ -11,5 +11,5 @@ export function TopBar({ title, children }: { title: string; children?: ReactNod
 }
 
 export function Page({ children }: { children: ReactNode }) {
-  return <main className="flex min-w-0 flex-col gap-5 p-6 max-sm:p-4">{children}</main>;
+  return <main className="flex min-w-0 flex-col gap-5 p-6 max-sm:p-4 [&>*]:min-w-0">{children}</main>;
 }

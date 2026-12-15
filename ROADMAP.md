@@ -176,23 +176,23 @@ the off-scope request is refused, no container is left behind, and the checks ar
 
 ---
 
-## Phase 1: Projects, the target registry, and the scan runner skeleton
+## Phase 1: Projects, the target registry, and the scan runner skeleton (done 2026-12-15)
 *Goal: register a target, press Scan, watch one real tool run against it, store findings.*
 
-- [ ] **Projects:** create a project (name, the stack it is, optional repo path on the host that
+- [x] **Projects:** create a project (name, the stack it is, optional repo path on the host that
       Docker can mount read-only). `/projects`.
-- [ ] **The target registry.** A target belongs to a project: a base URL, the host and path scope,
+- [x] **The target registry.** A target belongs to a project: a base URL, the host and path scope,
       a scan profile (default: safe), and optional notes. Add, edit, remove. This registry is the
       scope control: nothing outside it is ever scanned. `/targets`.
-- [ ] **A scan** is a pg-boss job over a target. It records the target snapshot, the profile, the
+- [x] **A scan** is a pg-boss job over a target. It records the target snapshot, the profile, the
       image set with digests, start and end time, and a status (queued, running, done, failed,
       cancelled). Cancelling stops the containers.
-- [ ] **Scan steps:** one per tool, each with queued/running/done/failed, a live log, and a
+- [x] **Scan steps:** one per tool, each with queued/running/done/failed, a live log, and a
       duration. Shown on the scan page as it runs. **Screens:** Targets, Scans, the scan page.
-- [ ] **The first real tool wired through the whole pipe:** `httpx`, through the egress proxy.
+- [x] **The first real tool wired through the whole pipe:** `httpx`, through the egress proxy.
       Capture the live-host and technology fingerprint, normalise to observations, fingerprint
       them, upsert findings of category `info_leak` and `config`.
-- [ ] A scan of a target whose base URL redirects off-scope stores no request to the other host.
+- [x] A scan of a target whose base URL redirects off-scope stores no request to the other host.
 
 **Done when:** you register your Next.js app at `localhost:3000` as a target, press Scan, watch the
 httpx step run and finish with a log, and see findings stored and listed. Re-running creates a
@@ -223,7 +223,11 @@ second scan and the same findings, not duplicates. `docs/completed/PHASE_1_COMPL
       and the test asserts from the proxy log that every such request was refused.
 - [ ] **The known-answer target:** OWASP Juice Shop in Docker, registered as a target. The find
       list goes in the phase document as the first real accuracy number.
-- [ ] **Screens:** the Findings explorer, the finding page with its evidence block, the site map.
+- [ ] **Screens:** the Findings explorer (filters, sort, search, on top of the plain list Phase 1
+      shipped), the finding page with the status control, the site map.
+- [ ] **Runners drop what is not the target's own answer:** every runner filters results through
+      `inScope()` and checks the proxy log, as the httpx runner does, because a proxy refusal or a
+      proxy 502 looks like a response to the tool.
 
 **Done when:** a scan of Juice Shop finds the expected vulnerability classes with evidence, a scan
 of your own Next.js app returns a real (hopefully short) list, the off-scope test is green, and no

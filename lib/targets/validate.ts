@@ -1,0 +1,92 @@
+import { PROFILES, type Profile } from "@/lib/engine/types";
+import { inScope, type Scope, scopeFromBaseUrl } from "@/lib/scope";
+
+/**
+ * Turns what a person typed into the target form into a target, or into per-field messages.
+ * Pure, so the scope a target ends up with is unit tested without a browser.
+ */
+
+export interface TargetInput {
+  name: string;
+  baseUrl: string;
+  /** Path prefixes, separated by commas or new lines. Empty means the base URL's own path. */
+  pathPrefixes: string;
+  profile: string;
+  notes: string;
+}
+
+export interface TargetValues {
+  name: string;
+  baseUrl: string;
+  scope: Scope;
+  profile: Profile;
+  notes: string | null;
+}
+
+/** Profiles a target can be saved with today. Deep is listed on the form but not selectable until Phase 2. */
+export const AVAILABLE_PROFILES: Profile[] = ["recon", "standard"];
+
+export type TargetValidation = { ok: true; value: TargetValues } | { ok: false; fieldErrors: Record<string, string> };
+
+export function validateTarget(input: TargetInput): TargetValidation {
+  const errors: Record<string, string> = {};
+  const name = input.name.trim();
+  if (name.length === 0) errors.name = "Give the target a name.";
+  else if (name.length > 80) errors.name = "Keep the name under 80 characters.";
+
+  let baseUrl = input.baseUrl.trim();
+  let scope: Scope | null = null;
+  let url: URL | null = null;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    errors.baseUrl = "Enter a full URL, for example http://localhost:3000.";
+  }
+  if (url) {
+    if (url.protocol !== "http:" && url.protocol !== "https:") errors.baseUrl = "The URL must start with http:// or https://.";
+    else if (url.username || url.password) errors.baseUrl = "Do not put a username or password in the URL. Scan logins arrive in Phase 3.";
+    else if (url.search || url.hash) errors.baseUrl = "Leave out the query string and the fragment.";
+    else {
+      baseUrl = url.toString();
+      scope = scopeFromBaseUrl(baseUrl);
+    }
+  }
+
+  const typed = input.pathPrefixes
+    .split(/[\n,]/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  if (scope) {
+    if (typed.length > 0) {
+      const bad = typed.find((p) => !p.startsWith("/") || p.split("/").includes("..") || /[?#\s]/.test(p));
+      if (bad) errors.pathPrefixes = `"${bad}" is not a path prefix. Each one starts with / and has no query string.`;
+      else if (typed.length > 20) errors.pathPrefixes = "Use at most 20 path prefixes.";
+      else scope = { origins: scope.origins, pathPrefixes: [...new Set(typed)] };
+    }
+    if (!errors.pathPrefixes && !inScope(scope, baseUrl).allowed) {
+      errors.pathPrefixes = "The base URL itself must fall under one of the path prefixes.";
+    }
+  }
+
+  const profile = input.profile as Profile;
+  if (!PROFILES.includes(profile)) errors.profile = "Choose a profile.";
+  else if (!AVAILABLE_PROFILES.includes(profile)) errors.profile = "The Deep profile is not built yet.";
+
+  const notes = input.notes.trim();
+  if (notes.length > 2000) errors.notes = "Keep the notes under 2000 characters.";
+
+  if (Object.keys(errors).length > 0 || !scope) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null } };
+}
+
+/** The scope in the words used on a target card: "localhost:3000, paths /". */
+export function describeScope(scope: Scope): string {
+  const hosts = scope.origins.map((o) => `${o.host.includes(":") ? `[${o.host}]` : o.host}:${o.port}`).join(", ");
+  return `${hosts} under ${scope.pathPrefixes.join(", ")}`;
+}
+
+export const PROFILE_INFO: Record<Profile, { label: string; runs: string; intrusive: boolean }> = {
+  recon: { label: "Recon", runs: "Fingerprints the target. Today: httpx.", intrusive: false },
+  standard: { label: "Standard", runs: "Recon plus the passive scanners as they are built. Today: httpx.", intrusive: false },
+  deep: { label: "Deep", runs: "Standard plus active probing. Not built yet (Phase 2).", intrusive: true },
+};

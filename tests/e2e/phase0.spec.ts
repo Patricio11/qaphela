@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const ROUTES = ["/", "/targets", "/scans", "/findings", "/reports", "/integrations", "/settings"];
+const ROUTES = ["/", "/projects", "/targets", "/scans", "/findings", "/reports", "/integrations", "/settings"];
 const WIDTHS = [1280, 820, 360];
 
 test.describe("the shell", () => {

@@ -4,7 +4,8 @@ import { cn } from "@/lib/cn";
 /** A real table with real headers. On a narrow screen it scrolls inside itself, never the page. */
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="overflow-x-auto">
+    // "relative" keeps absolutely positioned children (a screen-reader-only label) inside the scroll box.
+    <div className="relative overflow-x-auto">
       <table className={cn("w-full border-collapse text-left", className)} {...props} />
     </div>
   );

@@ -4,23 +4,30 @@ import { Page, TopBar } from "@/components/shell/top-bar";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { instanceCounts, latestSelfTest, openSeverityCounts } from "@/db/queries";
+import { latestSelfTest, listScans, openSeverityCounts, projectCounts } from "@/db/queries";
 import { dockerHealth } from "@/lib/docker/client";
 import { formatCount } from "@/lib/format";
+import { currentProject } from "@/lib/project";
 
 export const metadata = { title: "Dashboard" };
+
+type Attention = { text: string; href: string; action: string };
 
 /** What needs a person, most pressing first. Each line names the next step. */
 function attention(
   health: Awaited<ReturnType<typeof dockerHealth>>,
   selfTest: Awaited<ReturnType<typeof latestSelfTest>>,
-): { text: string; href: string; action: string }[] {
-  const items: { text: string; href: string; action: string }[] = [];
+  lastScan: { id: string; status: string; targetName: string } | undefined,
+): Attention[] {
+  const items: Attention[] = [];
   if (health.state === "down") {
     items.push({ text: "Docker engine not reachable. Scans cannot run.", href: "/integrations", action: "See Docker status" });
   } else if (health.state === "images_missing") {
     const missing = health.images.filter((i) => !i.present).map((i) => i.label);
     items.push({ text: `Scanner image missing: ${missing.join(", ")}.`, href: "/integrations", action: "Pull or build it" });
+  }
+  if (lastScan?.status === "failed") {
+    items.push({ text: `The last scan of ${lastScan.targetName} failed.`, href: `/scans/${lastScan.id}`, action: "Open the scan" });
   }
   if (!selfTest) {
     items.push({ text: "The self-test has not run on this machine yet.", href: "/integrations", action: "Run the self-test" });
@@ -30,15 +37,19 @@ function attention(
   return items;
 }
 
+const SCAN_WORD = { queued: "Queued", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" } as const;
+
 export default async function DashboardPage() {
   const db = getDb();
-  const [severity, counts, selfTest, health] = await Promise.all([
-    openSeverityCounts(db),
-    instanceCounts(db),
+  const project = await currentProject();
+  const [severity, counts, recent, selfTest, health] = await Promise.all([
+    openSeverityCounts(db, project?.id ?? null),
+    project ? projectCounts(db, project.id) : { targets: 0, scans: 0 },
+    project ? listScans(db, project.id, 5) : [],
     latestSelfTest(db),
     dockerHealth(),
   ]);
-  const items = attention(health, selfTest);
+  const items = attention(health, selfTest, recent[0]);
 
   return (
     <>
@@ -46,17 +57,23 @@ export default async function DashboardPage() {
       <Page>
         <section aria-labelledby="open-findings" className="flex flex-col gap-2">
           <h2 id="open-findings" className="text-[12px] font-medium tracking-[0.04em] text-ink-3 uppercase">
-            Open findings
+            Open findings{project ? ` in ${project.name}` : ""}
           </h2>
           <SeveritySummaryStrip counts={severity} />
         </section>
 
-        {counts.targets === 0 ? (
+        {!project ? (
+          <Panel className="p-5">
+            <p className="font-medium text-ink">No project yet.</p>
+            <p className="mt-1 text-ink-2">
+              <Link href="/projects">Create a project</Link> for the application you want to scan.
+            </p>
+          </Panel>
+        ) : counts.targets === 0 ? (
           <Panel className="p-5">
             <p className="font-medium text-ink">No targets yet.</p>
             <p className="mt-1 text-ink-2">
-              Registering a target and scanning it arrive in Phase 1. Until then,{" "}
-              <Link href="/integrations">check that this machine can scan</Link>.
+              <Link href="/targets">Register the app you want to scan.</Link>
             </p>
           </Panel>
         ) : null}
@@ -81,16 +98,40 @@ export default async function DashboardPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="This instance" />
-            <dl className="grid grid-cols-[1fr_auto] gap-x-6 px-5 py-2 [&>dd]:py-2 [&>dt]:py-2">
-              <dt className="text-ink-2">Projects</dt>
-              <dd className="text-right font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.projects)}</dd>
+            <PanelHeader title="Recent scans" action={recent.length > 0 ? <Link href="/scans" className="font-medium">All scans</Link> : undefined} />
+            {recent.length === 0 ? (
+              <p className="px-5 py-4 text-ink-2">No scans yet.</p>
+            ) : (
+              <ul>
+                {recent.map((scan) => (
+                  <li key={scan.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-rule px-5 py-3 last:border-b-0">
+                    <Link href={`/scans/${scan.id}`} className="font-medium">
+                      {scan.targetName}
+                    </Link>
+                    <span className="text-ink-2">
+                      {SCAN_WORD[scan.status]}
+                      {scan.summary ? `, ${formatCount(scan.summary.findingsNew)} new` : ""} <LocalTime iso={scan.queuedAt.toISOString()} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+
+        <Panel>
+          <dl className="flex flex-wrap gap-x-10 gap-y-2 px-5 py-3">
+            <div className="flex gap-2">
               <dt className="text-ink-2">Targets</dt>
-              <dd className="text-right font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.targets)}</dd>
+              <dd className="font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.targets)}</dd>
+            </div>
+            <div className="flex gap-2">
               <dt className="text-ink-2">Scans</dt>
-              <dd className="text-right font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.scans)}</dd>
+              <dd className="font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.scans)}</dd>
+            </div>
+            <div className="flex gap-2">
               <dt className="text-ink-2">Last self-test</dt>
-              <dd className="text-right">
+              <dd>
                 {selfTest ? (
                   <>
                     <span className="mr-2">{selfTest.status === "done" ? "Passed" : selfTest.status === "failed" ? "Failed" : "In progress"}</span>
@@ -100,9 +141,9 @@ export default async function DashboardPage() {
                   <span className="text-ink-2">Not run</span>
                 )}
               </dd>
-            </dl>
-          </Panel>
-        </div>
+            </div>
+          </dl>
+        </Panel>
       </Page>
     </>
   );

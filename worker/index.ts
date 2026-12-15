@@ -10,7 +10,8 @@ import { scans, scanSteps } from "@/db/schema";
 import { systemClock } from "@/lib/clock";
 import { engineStatus, getDocker } from "@/lib/docker/client";
 import { cleanupScan } from "@/lib/docker/run";
-import { QUEUE_OPTIONS, QUEUES, type SelfTestJob } from "@/lib/scan/queue";
+import { QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
+import { runScan } from "@/lib/scan/run-scan";
 import { runSelfTest } from "@/lib/scan/selftest";
 
 const log = (message: string) => console.log(`[worker] ${message}`);
@@ -60,6 +61,14 @@ async function main() {
       log(`self-test ${job.data.scanId} started`);
       await runSelfTest({ db: getDb(), clock: systemClock, docker: getDocker(), webUrl }, job.data.scanId);
       log(`self-test ${job.data.scanId} finished`);
+    }
+  });
+  await boss.createQueue(QUEUES.scan, QUEUE_OPTIONS);
+  await boss.work<ScanJob>(QUEUES.scan, async (jobs) => {
+    for (const job of jobs) {
+      log(`scan ${job.data.scanId} started`);
+      await runScan({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.scanId);
+      log(`scan ${job.data.scanId} finished`);
     }
   });
   log(`Ready. Dashboard expected at ${webUrl}.`);

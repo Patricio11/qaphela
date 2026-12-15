@@ -75,6 +75,15 @@ export const targets = pgTable(
 
 export type ImageRecord = { key: string; ref: string; id: string | null };
 
+/** What a finished scan did, in numbers. Written once, when the scan ends. */
+export type ScanSummary = {
+  /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
+  egress: { allowed: number; refused: number; refusedHosts: string[] };
+  observations: number;
+  findingsNew: number;
+  findingsSeenBefore: number;
+};
+
 export const scans = pgTable(
   "scans",
   {
@@ -90,7 +99,10 @@ export const scans = pgTable(
     /** Every image the scan used, by pinned reference and resolved image id (Rule 8). */
     imageSet: jsonb("image_set").$type<ImageRecord[]>().notNull().default([]),
     config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    summary: jsonb("summary").$type<ScanSummary>(),
     error: text("error"),
+    /** Set by the dashboard; the worker sees it and stops the scan's containers. */
+    cancelRequestedAt: at("cancel_requested_at"),
     startedBy: uuid("started_by").references(() => users.id),
     queuedAt: at("queued_at").notNull(),
     startedAt: at("started_at"),

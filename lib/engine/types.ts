@@ -67,3 +67,26 @@ export type AiNote = {
   model: string;
   generatedAt: string;
 };
+
+/**
+ * What a normaliser produces from one tool result: everything needed to find or create the
+ * finding, plus this tool's own evidence. The orchestrator stores it; the engine never does.
+ */
+export interface ObservationDraft {
+  tool: string;
+  ruleId: string;
+  toolSeverity: string | null;
+  fingerprint: string;
+  title: string;
+  category: Category;
+  cwe: string | null;
+  severity: Severity;
+  /** Why the severity is what it is. Shown on the finding. */
+  severityReasons: string[];
+  confidence: Confidence;
+  location: FindingLocation;
+  description: string;
+  remediation: string;
+  references: string[];
+  evidence: Evidence;
+}

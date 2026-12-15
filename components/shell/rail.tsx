@@ -72,7 +72,7 @@ function Group({ label, items, pathname, openHigh }: { label: string; items: Nav
 }
 
 /** DESIGN.md 5.1. 216px, 60px when collapsed or under 820px, replaced by the tab bar at 640px and below. */
-export function Rail({ openHigh }: { openHigh: number }) {
+export function Rail({ openHigh, projectName }: { openHigh: number; projectName: string | null }) {
   const pathname = usePathname();
   return (
     <nav
@@ -83,7 +83,9 @@ export function Rail({ openHigh }: { openHigh: number }) {
         <Mark />
         <div className={cn("min-w-0 leading-tight", LABEL)}>
           <p className="font-semibold text-ink">Qaphela</p>
-          <p className="truncate text-[12px] text-ink-3">Local instance</p>
+          <Link href="/projects" title="Projects: switch or create" className="block truncate text-[12px] text-ink-3 hover:text-blue">
+            {projectName ?? "No project yet"}
+          </Link>
         </div>
       </div>
       <Group label="Work" items={WORK} pathname={pathname} openHigh={openHigh} />

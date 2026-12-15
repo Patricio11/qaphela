@@ -8,10 +8,13 @@ import { cn } from "@/lib/cn";
 export interface SelectOption {
   value: string;
   label: string;
+  disabled?: boolean;
 }
 
 export interface SelectProps {
   label: string;
+  hint?: string;
+  error?: string;
   options: SelectOption[];
   value?: string;
   defaultValue?: string;
@@ -22,7 +25,7 @@ export interface SelectProps {
 }
 
 /** The Qaphela select. No native <select> anywhere (DESIGN.md 6.1). */
-export function Select({ label, options, className, ...props }: SelectProps) {
+export function Select({ label, hint, error, options, className, ...props }: SelectProps) {
   const id = useId();
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
@@ -51,7 +54,8 @@ export function Select({ label, options, className, ...props }: SelectProps) {
                 <RadixSelect.Item
                   key={option.value}
                   value={option.value}
-                  className="flex h-9 cursor-pointer items-center justify-between gap-3 rounded-mark px-2 text-ink data-[highlighted]:bg-blue-soft data-[highlighted]:outline-none"
+                  disabled={option.disabled}
+                  className="flex h-9 cursor-pointer items-center justify-between gap-3 rounded-mark px-2 text-ink data-[disabled]:cursor-not-allowed data-[disabled]:text-ink-3 data-[highlighted]:bg-blue-soft data-[highlighted]:outline-none"
                 >
                   <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
                   <RadixSelect.ItemIndicator>
@@ -63,6 +67,7 @@ export function Select({ label, options, className, ...props }: SelectProps) {
           </RadixSelect.Content>
         </RadixSelect.Portal>
       </RadixSelect.Root>
+      {(error ?? hint) ? <p className={cn("text-[13px]", error ? "text-sev-high" : "text-ink-2")}>{error ?? hint}</p> : null}
     </div>
   );
 }

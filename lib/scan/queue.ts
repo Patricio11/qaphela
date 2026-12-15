@@ -3,9 +3,14 @@ import { databaseUrl } from "@/db/client";
 
 export const QUEUES = {
   selftest: "selftest",
+  scan: "scan",
 } as const;
 
 export interface SelfTestJob {
+  scanId: string;
+}
+
+export interface ScanJob {
   scanId: string;
 }
 
@@ -27,6 +32,7 @@ export function getSendQueue(): Promise<PgBoss> {
     boss.on("error", (error) => console.error("[queue]", error));
     await boss.start();
     await boss.createQueue(QUEUES.selftest, QUEUE_OPTIONS);
+    await boss.createQueue(QUEUES.scan, QUEUE_OPTIONS);
     return boss;
   })();
   globalForQueue.qaphelaQueue.catch(() => {

@@ -6,6 +6,8 @@ export interface ScanProgress {
     id: string;
     status: ScanStatus;
     error: string | null;
+    /** True once someone has asked to cancel and the worker has not stopped it yet. */
+    cancelRequested: boolean;
     queuedAt: string;
     startedAt: string | null;
     finishedAt: string | null;
@@ -30,7 +32,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** The rows `scanProgress()` (db/queries.ts) returns, as the JSON shape above. */
 export function toScanProgress(rows: {
-  scan: { id: string; status: ScanStatus; error: string | null; queuedAt: Date; startedAt: Date | null; finishedAt: Date | null };
+  scan: { id: string; status: ScanStatus; error: string | null; cancelRequestedAt: Date | null; queuedAt: Date; startedAt: Date | null; finishedAt: Date | null };
   steps: {
     id: string;
     position: number;
@@ -49,6 +51,7 @@ export function toScanProgress(rows: {
       id: rows.scan.id,
       status: rows.scan.status,
       error: rows.scan.error,
+      cancelRequested: rows.scan.cancelRequestedAt !== null,
       queuedAt: rows.scan.queuedAt.toISOString(),
       startedAt: iso(rows.scan.startedAt),
       finishedAt: iso(rows.scan.finishedAt),

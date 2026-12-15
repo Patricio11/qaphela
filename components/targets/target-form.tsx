@@ -1,0 +1,142 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { type FormEvent, type ReactNode, useState, useTransition } from "react";
+import { removeTargetAction, saveTargetAction } from "@/app/(app)/targets/actions";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
+import { PROFILES } from "@/lib/engine/types";
+import { AVAILABLE_PROFILES, PROFILE_INFO } from "@/lib/targets/validate";
+
+export interface TargetFormValues {
+  id: string;
+  name: string;
+  baseUrl: string;
+  pathPrefixes: string;
+  profile: string;
+  notes: string;
+}
+
+const PROFILE_OPTIONS = PROFILES.map((profile) => ({
+  value: profile,
+  label: AVAILABLE_PROFILES.includes(profile) ? PROFILE_INFO[profile].label : `${PROFILE_INFO[profile].label} (not built yet)`,
+  disabled: !AVAILABLE_PROFILES.includes(profile),
+}));
+
+export function TargetDialog({ target, trigger }: { target?: TargetFormValues; trigger: ReactNode }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [profile, setProfile] = useState(target?.profile ?? "standard");
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const text = (name: string) => String(form.get(name) ?? "");
+    startTransition(async () => {
+      const result = await saveTargetAction({
+        id: target?.id,
+        name: text("name"),
+        baseUrl: text("baseUrl"),
+        pathPrefixes: text("pathPrefixes"),
+        profile,
+        notes: text("notes"),
+      });
+      if (result.ok) {
+        setErrors({});
+        setOpen(false);
+        toast({ title: target ? "Target saved." : "Target registered." });
+        router.refresh();
+      } else {
+        setErrors(result.fieldErrors ?? {});
+        if (!result.fieldErrors) toast({ title: "The target was not saved.", detail: result.error, tone: "error" });
+      }
+    });
+  };
+
+  const info = PROFILE_INFO[profile as keyof typeof PROFILE_INFO];
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      <DialogContent
+        title={target ? "Edit target" : "New target"}
+        description="A scan can only touch what is registered here. Register only an application you own or are authorised to test."
+      >
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Input label="Name" name="name" defaultValue={target?.name} error={errors.name} autoComplete="off" required />
+          <Input
+            label="Base URL"
+            name="baseUrl"
+            mono
+            placeholder="http://localhost:3000"
+            defaultValue={target?.baseUrl}
+            error={errors.baseUrl}
+            hint="The scan may reach this host and port and no other. A localhost address means this machine."
+            autoComplete="off"
+            inputMode="url"
+            required
+          />
+          <Textarea
+            label="Path scope (optional)"
+            name="pathPrefixes"
+            mono
+            rows={2}
+            placeholder="/"
+            defaultValue={target?.pathPrefixes}
+            error={errors.pathPrefixes}
+            hint="Path prefixes the scan stays under, one per line. Leave empty for everything under the base URL's path."
+          />
+          <Select label="Profile" options={PROFILE_OPTIONS} value={profile} onValueChange={setProfile} error={errors.profile} hint={info ? `${info.runs} Not intrusive.` : undefined} />
+          <Textarea label="Notes (optional)" name="notes" defaultValue={target?.notes} error={errors.notes} />
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary" disabled={pending}>
+              {target ? "Save target" : "Register target"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RemoveTargetDialog({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const remove = () =>
+    startTransition(async () => {
+      const result = await removeTargetAction(id);
+      if (result.ok) {
+        setOpen(false);
+        toast({ title: `Removed ${name}.` });
+        router.refresh();
+      } else {
+        toast({ title: "The target was not removed.", detail: result.error, tone: "error" });
+      }
+    });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost" aria-label={`Remove target ${name}`}>
+          Remove
+        </Button>
+      </DialogTrigger>
+      <DialogContent title={`Remove ${name}?`} description="This also deletes the target's scans and findings. It cannot be undone.">
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => setOpen(false)}>Keep it</Button>
+          <Button variant="primary" onClick={remove} disabled={pending}>
+            Remove target
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

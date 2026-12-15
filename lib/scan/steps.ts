@@ -3,6 +3,7 @@ import type { Db } from "@/db/client";
 import { scanStepLogs, scanSteps } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import type { LogSink } from "@/lib/docker/run";
+import { redactSecrets } from "@/lib/engine/redact";
 
 export interface ScanContext {
   db: Db;
@@ -73,7 +74,9 @@ export function createStepLogger(ctx: ScanContext, stepId: string): StepLogger {
     return chain;
   };
 
-  const push = (stream: Row["stream"], line: string) => {
+  const push = (stream: Row["stream"], raw: string) => {
+    // Rule 9: whatever a tool prints is redacted before it is stored.
+    const line = redactSecrets(raw);
     buffer.push({
       scanId: ctx.scanId,
       projectId: ctx.projectId,

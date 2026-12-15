@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, FolderClosed } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import { isActive, type NavItem, SETUP, WORK } from "./nav";
 import { ThemeSwitch } from "./theme-switch";
 
 const TABS = WORK.filter((item) => item.href !== "/targets");
-const MORE: NavItem[] = [...WORK.filter((item) => item.href === "/targets"), ...SETUP];
+const MORE: NavItem[] = [...WORK.filter((item) => item.href === "/targets"), { href: "/projects", label: "Projects", icon: FolderClosed }, ...SETUP];
 
 const TAB = "relative flex h-14 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-[12px] font-medium no-underline";
 

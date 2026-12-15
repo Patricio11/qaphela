@@ -1,7 +1,8 @@
 /**
- * httpx (ProjectDiscovery): probes URLs and reports status, title, server and detected technology.
- * This module only builds the command and parses the output. Running it, and deciding which URLs
- * are in scope, belongs to the orchestrator.
+ * httpx (ProjectDiscovery): probes URLs and reports status, title, server, headers and detected
+ * technology. This module only builds the command and parses the output. Running it, and deciding
+ * which URLs are in scope, belongs to the orchestrator; turning results into observations belongs
+ * to lib/engine/normalisers/httpx.ts.
  */
 
 export interface HttpxOptions {
@@ -21,6 +22,11 @@ export function httpxCommand(options: HttpxOptions): string[] {
     "-title",
     "-web-server",
     "-tech-detect",
+    "-include-response-header",
+    // Follow a redirect only when it stays on the same host. The proxy refuses the rest anyway.
+    "-follow-host-redirects",
+    "-max-redirects",
+    "5",
     "-timeout",
     String(options.timeoutSeconds ?? 5),
     "-retries",
@@ -35,14 +41,28 @@ export interface HttpxResult {
   /** The URL as it was given. */
   input: string;
   url: string;
+  /** Where a same-host redirect chain ended, when there was one. */
+  finalUrl: string | null;
   statusCode: number | null;
   title: string | null;
   webServer: string | null;
   technologies: string[];
+  /** Response headers, lower-case names with hyphens (httpx reports them with underscores). */
+  headers: Record<string, string>;
   failed: boolean;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+
+function headersOf(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    for (const [name, v] of Object.entries(value)) {
+      if (typeof v === "string") out[name.toLowerCase().replace(/_/g, "-")] = v;
+    }
+  }
+  return out;
+}
 
 /** Parse httpx's JSON lines. Lines that are not JSON objects are ignored, not fatal. */
 export function parseHttpxOutput(stdout: string): HttpxResult[] {
@@ -61,10 +81,12 @@ export function parseHttpxOutput(stdout: string): HttpxResult[] {
     results.push({
       input: str(row.input) ?? url,
       url,
+      finalUrl: str(row.final_url),
       statusCode: typeof row.status_code === "number" ? row.status_code : null,
       title: str(row.title),
       webServer: str(row.webserver),
       technologies: Array.isArray(row.tech) ? row.tech.filter((t): t is string => typeof t === "string") : [],
+      headers: headersOf(row.header),
       failed: row.failed === true,
     });
   }

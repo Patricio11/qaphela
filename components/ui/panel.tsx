@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 
 /** A flat panel: 1px rule, 6px radius, no shadow (DESIGN.md section 4). */
 export function Panel({ className, ...props }: HTMLAttributes<HTMLElement>) {
-  return <section className={cn("rounded-panel border border-rule bg-panel", className)} {...props} />;
+  return <section className={cn("min-w-0 rounded-panel border border-rule bg-panel", className)} {...props} />;
 }
 
 export function PanelHeader({ title, note, action }: { title: string; note?: string; action?: ReactNode }) {
