@@ -116,14 +116,14 @@ On a production build with the worker running, Windows 11, Docker Desktop.
 | Check | Result |
 |-------|--------|
 | `npm run typecheck`, `npm run lint` | clean |
-| `npm test` | 213 tests in 12 files, all passing |
+| `npm test` | 213 tests in 12 files, all passing (215 after the fixes at the end of this page) |
 | `npm run build` | compiles |
 | `npm run test:e2e` | 28 tests, all passing (7 from Phase 0, 11 from Phase 1, 10 new), about 23 minutes |
 
 The last full run passed 21 tests and stopped at the off-scope test, which ran out of its default
 30 seconds reading the proxy logs of two scans. With that one timeout raised, it and the six
-tests after it were run on the same scans and passed. So all 28 have passed on this build, in two
-parts, not in one unbroken run.
+tests after it were run on the same scans and passed. So all 28 passed when the phase shipped, in
+two parts. After the fixes at the end of this page all 28 passed in one run, in 25 minutes.
 
 ### The planted app: the known answer
 
@@ -334,9 +334,10 @@ The phase left a list of things its own testing had found. These were fixed the 
   nonce through `get-nonce`, the package it already read it from (now named in `package.json`,
   nothing new is installed). Checked in a real browser over every screen, with a dialog opened
   and the theme switched: nothing blocked.
-- **The rescan.** A second Standard scan of the dashboard: the three findings are gone. The first
-  rescan still found the policy missing on one address (`/api1`, a 404 page the matcher skipped
-  because it starts with "api") and a policy on the API with no `form-action`. Both fixed.
+- **The rescan.** A Standard scan of the dashboard after the change: the three findings are gone,
+  but the policy was missing on one address (`/api1`, a 404 page the matcher skipped because it
+  starts with "api") and the API's policy had no `form-action`. Both were fixed, and a last scan
+  (8 minutes, 8 findings) no longer reports either.
   What a scan of the dashboard still reports, and why:
   - *Recommended security headers are not set* (nuclei, Info): `Strict-Transport-Security`. The
     dashboard is served over plain HTTP on this machine, where a browser ignores that header. It
@@ -350,6 +351,13 @@ The phase left a list of things its own testing had found. These were fixed the 
     error page, for one). The scanner is reading its own reports.
   These are stored as the tools reported them. Nothing marks them False positive automatically:
   a person does that, with a note (rule 4).
+- **The site map filled up with paths that do not exist.** The map holds 2,000 URLs and kept
+  whichever came first. On the dashboard, whose pages quote the paths of other scans, katana cuts
+  thousands of "paths" out of page and script text, and they pushed real links out: `/targets`
+  was found and then dropped, and ZAP was handed 8 URLs. The end-to-end test caught it. When there
+  are more URLs than the map holds, it now keeps real links and answered pages first, then paths
+  guessed from text, then pages that answered 404. The same scan now hands ZAP 300 URLs, which is
+  its limit. A site with this much quoted text still fills the map, and the step log says so.
 - **Standard sends less.** nuclei's Standard list went from 4,778 templates to 2,038: the
   fingerprints for other products' login panels and technologies are most of what asks a target
   for paths it does not have, and they find little that a missing header or an exposed file does
