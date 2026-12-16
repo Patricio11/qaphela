@@ -167,6 +167,7 @@ export class CookieJar {
 
 /** Words that end the session or change something when their address is opened. Matched as whole words of a path segment or a query value. */
 const ENDS_SESSION = /^(logout|logoff|signout|signoff)$/;
+const CHANGES_REASON = "it looks like it changes something";
 const CHANGES = new Set(["delete", "remove", "destroy", "purge", "deactivate", "disable", "unsubscribe", "revoke", "cancel", "reset", "erase", "wipe", "terminate"]);
 
 /**
@@ -189,7 +190,7 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
   for (const part of decoded.split(/[/?&=;]/)) {
     const words = part.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
     if (words.some((word) => ENDS_SESSION.test(word)) || /\b(log|sign)-(out|off)\b/.test(words.join("-"))) return "it would end the session";
-    if (words.some((word) => CHANGES.has(word))) return "it looks like it changes something";
+    if (words.some((word) => CHANGES.has(word))) return CHANGES_REASON;
   }
   return null;
 }
@@ -299,6 +300,12 @@ export class IdentitySession {
 
   guard(path: string): string | null {
     return guardReason(path, this.config.avoidPaths);
+  }
+
+  /** The same for a write the ledger let through: `/notes/{id}/delete` is what it is for. The avoid list and the way out still hold. */
+  guardWrite(path: string): string | null {
+    const why = guardReason(path, this.config.avoidPaths);
+    return why === CHANGES_REASON ? null : why;
   }
 
   /** Every secret this session holds now, so the proxy can strike them out of anything it records. */

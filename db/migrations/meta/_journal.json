@@ -43,6 +43,13 @@
       "when": 1797348992585,
       "tag": "0005_two_factor_and_hand_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797400185696,
+      "tag": "0006_disposable_targets",
+      "breakpoints": true
     }
   ]
 }

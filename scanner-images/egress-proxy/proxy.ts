@@ -25,6 +25,7 @@ import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
+import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, WriteRefused, type WriteResult } from "./ledger.ts";
 import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
 import { checkSession, type SessionFacts } from "./session-check.ts";
 
@@ -65,13 +66,18 @@ export interface ProxyConfig {
   methods?: string[];
   /** Headers and fields that decide a method, a path or a site in this application, as a person entered them. Held to the rules like the known ones (routing.ts). */
   overrideNames?: string[];
+  /**
+   * Only for a target marked disposable: what the write step may do (ledger.ts). Absent: nothing here
+   * ever changes a record. `origin` is the one site it writes to.
+   */
+  writes?: WriteConfig & { origin: string };
 }
 
 export interface ProxyLogEntry {
   event: "request";
   at: string;
-  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. */
-  kind: "http" | "connect" | "relay" | "login";
+  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. `write`: a change to one of the scan's own records, let through by the ledger. */
+  kind: "http" | "connect" | "relay" | "login" | "write";
   method: string;
   host: string;
   port: number;
@@ -171,6 +177,8 @@ export const HOST_REFUSED = "host header not in scope:";
 export const ROUTE_REFUSED = "overrides the request:";
 /** How a refusal by the signed-in guard starts in the log. */
 export const GUARD_REFUSED = "not opened while signed in:";
+/** How a refusal by the canary ledger starts in the log. */
+export const WRITE_REFUSED = "change not allowed:";
 /** The reason once an identity's session is gone for good. */
 export const SESSION_LOST = "the identity's session was lost";
 
@@ -275,6 +283,8 @@ interface Target {
   path: string;
   /** One of our own header checks. Only `probe` sets it, and only after it added a cache key. */
   probe?: boolean;
+  /** The method of a change that the ledger let through. Only `change` sets it: nothing that arrives on a socket can. */
+  write?: string;
 }
 
 const originOf = (t: Target) => {
@@ -353,6 +363,8 @@ export interface EgressServer extends http.Server {
    * cached page again; one that this proxy did not make is refused.
    */
   probe(url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
+  /** Send one change that the ledger has judged. Only the write step (ledger.ts) calls it. Scope, headers, query and body are checked here once more. */
+  change(method: string, url: string, headers: Record<string, string>, body?: string): Promise<AskAnswer>;
 }
 
 export type ProbeAnswer = AskAnswer & { key: string };
@@ -392,7 +404,7 @@ export function createEgressProxy(
     const base = {
       event: "request" as const,
       at: now().toISOString(),
-      kind: "http" as const,
+      kind: target.write ? ("write" as const) : ("http" as const),
       method,
       host: target.host,
       port: target.port,
@@ -401,6 +413,7 @@ export function createEgressProxy(
       ...(session ? { identity: session.config.label } : {}),
     };
     const guard = (path: string): string | null => {
+      if (target.write) return session?.guardWrite(path) ?? null;
       const said = session ? learned.get(originOf(target) + path) : undefined;
       return session?.guard(path) ?? (said === undefined ? null : `its link says "${said}"`);
     };
@@ -408,7 +421,7 @@ export function createEgressProxy(
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
     const decision: Decision = !address.allow
       ? address
-      : !methodAllowed(config, method)
+      : !(target.write ? target.write === method : methodAllowed(config, method))
       ? { allow: false, reason: `${METHOD_REFUSED} ${method.toUpperCase()}` }
       : !hostHeaderAllowed(config, req.headers.host)
         ? { allow: false, reason: `${HOST_REFUSED} ${(req.headers.host ?? "").slice(0, 120)}` }
@@ -432,14 +445,16 @@ export function createEgressProxy(
     const toolHeaders = { ...headers };
     session?.apply(headers);
     // Judged as they will be sent, the session's own headers included.
-    const rules = routeRules(config, target, guard);
+    const rules = target.write
+      ? { ...routeRules({ ...config, methods: [target.write] }, target, guard), path: () => "a change names one address only" }
+      : routeRules(config, target, guard);
     const rerouted = queryRefusal(target.path, rules) ?? headerRefusal(headers, rules);
     if (rerouted) return refuseRoute(rerouted);
     // The links on a page are read here, so it has to come uncompressed.
     if (session) headers["accept-encoding"] = "identity";
 
     // A few recordings per method, path, parameter names and custom headers: the route is replayed, not each visit.
-    const record = extras.recorder?.() ?? null;
+    const record = target.write ? null : (extras.recorder?.() ?? null);
     const [pathname = "", search = ""] = target.path.split("?");
     const key = `${method} ${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")} ${Object.keys(toolHeaders).filter((name) => /^x-/i.test(name)).sort().join()}`;
     const before = recorded.get(key);
@@ -583,7 +598,7 @@ export function createEgressProxy(
   });
 
   // What comes out of a tunnel, decrypted or plain, is parsed as HTTP here and checked like any other request.
-  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean }>();
+  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean; write?: string }>();
   const inside = http.createServer((req, res) => {
     const tunnel = tunnels.get(req.socket);
     const path = req.url ?? "/";
@@ -650,19 +665,19 @@ export function createEgressProxy(
     else client.once("data", begin);
   });
 
-  const question = (raw: string, headers: Record<string, string>, probing = false): Promise<AskAnswer> =>
+  const question = (raw: string, headers: Record<string, string>, probing = false, write?: { method: string; body?: string }): Promise<AskAnswer> =>
     new Promise((resolve, reject) => {
       const url = new URL(raw);
       const secure = url.protocol === "https:";
       if (!secure && url.protocol !== "http:") throw new Error("Only http and https can be asked.");
       const [client, serverSide] = duplexPair();
-      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}) });
+      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: write.method } : {}) });
       inside.emit("connection", serverSide);
       const request = http.request({
         createConnection: () => client as net.Socket,
-        method: "GET",
+        method: write?.method ?? "GET",
         path: url.pathname + url.search,
-        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", host: url.host, ...headers, connection: "close" },
+        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", host: url.host, ...headers, ...(write?.body === undefined ? {} : { "content-length": Buffer.byteLength(write.body) }), connection: "close" },
       });
       request.on("error", reject);
       request.on("response", (res) => {
@@ -684,9 +699,10 @@ export function createEgressProxy(
           resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(plain), body: strike(Buffer.concat(chunks).toString("utf8")), truncated: text && size > ASK_BODY });
         });
       });
-      request.end();
+      request.end(write?.body);
     });
 
+  const change = (method: string, url: string, headers: Record<string, string>, body?: string) => question(url, headers, false, { method, body });
   const ask = (raw: string, headers: Record<string, string> = {}) => question(raw, Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name))));
   const keys = new Set<string>();
   const probe = async (raw: string, headers: Record<string, string> = {}, key?: string): Promise<ProbeAnswer> => {
@@ -702,7 +718,7 @@ export function createEgressProxy(
     return { ...(await question(url.toString(), lower, true)), key: used };
   };
 
-  return Object.assign(server, { ask, probe });
+  return Object.assign(server, { ask, probe, change });
 }
 
 /**
@@ -947,6 +963,31 @@ function onlyTls(refuse: (reason: string) => void): Transform {
   });
 }
 
+/**
+ * The write step of a running proxy. `door`: the listener of an identity, or of nobody. A configuration
+ * that may not write gives a writer that refuses everything, with the reason.
+ */
+export function createWriter(config: ProxyConfig, door: (as: string | null) => EgressServer | undefined, log: (entry: ProxyLogEntry) => void, label: (as: string) => string | undefined = () => undefined, now: () => Date = () => new Date()): CanaryWriter {
+  let ledger: WriteLedger | null = null;
+  let why: string | undefined;
+  try {
+    if (config.writes) ledger = new WriteLedger(config.writes, config.allow, config.writes.origin);
+  } catch (error) {
+    why = error instanceof Error ? error.message : "write tests cannot run here";
+  }
+  return new CanaryWriter({
+    ledger,
+    why,
+    door,
+    ownAnswer: DENIED_HEADER,
+    refused: (ask, reason) => {
+      const url = URL.canParse(ask.url) ? new URL(ask.url) : null;
+      const identity = ask.as === null ? undefined : label(ask.as);
+      log({ event: "request", at: now().toISOString(), kind: "write", method: ask.method.slice(0, 20), host: url?.hostname ?? "", port: Number(url?.port || (url?.protocol === "https:" ? 443 : 80)), path: url?.pathname ?? "", decision: "deny", reason: `${WRITE_REFUSED} ${reason}`, ...(identity ? { identity } : {}) });
+    },
+  });
+}
+
 /** What the worker can ask of a running proxy, one JSON line each on stdin. Credentials arrive this way and no other: not in the environment, not on a command line. */
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
@@ -959,7 +1000,14 @@ export type ProxyCommand =
   /** Sign the identity in once more and test that session, its end included. */
   | { cmd: "session-check"; id: string }
   /** Open the raw TCP relays for the step that needs them, or close them. */
-  | { cmd: "relay"; on: boolean };
+  | { cmd: "relay"; on: boolean }
+  /** Open the write step, or close it. Refused on a target that is not marked disposable. */
+  | { cmd: "writes"; on: boolean }
+  | { cmd: "write"; id: string; ask: WriteAsk }
+  /** The owner deletes a record of this scan and looks whether it is gone. */
+  | { cmd: "canary-remove"; id: string; marker: string }
+  /** After a crash: take a record on again, to delete it. */
+  | { cmd: "canary-adopt"; id: string; canary: { recipe: string; marker: string; id: string; owner: string } };
 
 /** The answers, one JSON line each on stdout. */
 export type ProxyReply =
@@ -970,6 +1018,10 @@ export type ProxyReply =
   | { event: "session-facts"; id: string; ok: true; facts: SessionFacts }
   | { event: "session-facts"; id: string; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
+  /** `result` is null for an answer with nothing to tell, and false for a record that was to be taken on and is not there. */
+  | { event: "written"; id: string; ok: true; result: WriteResult | boolean | null }
+  /** `refused`: it was not sent. Otherwise that is not known. */
+  | { event: "written"; id: string; ok: false; reason: string; refused: boolean }
   | { event: "answer"; id: string; ok: false; reason: string }
   | { event: "session"; id: string; state: string; detail: string };
 
@@ -1024,6 +1076,12 @@ if (rawConfig) {
       write({ event: "identity", id: identity.id, ok: false, reason: error instanceof Error ? error.message : "The sign-in failed." });
     }
   };
+  const writer = createWriter(config, (as) => (as === null ? server : listeners.get(as)), write, (as) => sessions.get(as)?.config.label);
+  const written = (id: string, work: Promise<WriteResult | boolean | void>) =>
+    void work.then(
+      (result) => write({ event: "written", id, ok: true, result: result ?? null }),
+      (error: unknown) => write({ event: "written", id, ok: false, reason: error instanceof Error ? error.message : "no answer", refused: error instanceof WriteRefused }),
+    );
   readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (line.trim() === "") return;
     let command: ProxyCommand;
@@ -1039,7 +1097,11 @@ if (rawConfig) {
     else if (command.cmd === "relay") {
       const { on } = command;
       relaying = relaying.then(() => setRelays(on));
-    } else if (command.cmd === "session-check") {
+    } else if (command.cmd === "writes") written("writes", writer.setOpen(command.on));
+    else if (command.cmd === "write") written(command.id, writer.write(command.ask));
+    else if (command.cmd === "canary-remove") written(command.id, writer.remove(command.marker));
+    else if (command.cmd === "canary-adopt") written(command.id, writer.adopt(command.canary));
+    else if (command.cmd === "session-check") {
       const { id } = command;
       const identity = sessions.get(id)?.config;
       const facts = identity ? checkSession(identity, createSender(config, identity, write), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));

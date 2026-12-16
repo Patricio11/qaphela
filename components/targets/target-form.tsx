@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode, useState, useTransition } from "react";
+import { type FormEvent, type ReactNode, useRef, useState, useTransition } from "react";
 import { removeTargetAction, saveTargetAction } from "@/app/(app)/targets/actions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { AVAILABLE_PROFILES, DEEP_CONFIRMATION, PROFILE_INFO } from "@/lib/targets/validate";
+import { AVAILABLE_PROFILES, DEEP_CONFIRMATION, DISPOSABLE_CONFIRMATION, PROFILE_INFO } from "@/lib/targets/validate";
 
 export interface TargetFormValues {
   id: string;
@@ -20,6 +20,7 @@ export interface TargetFormValues {
   overrideNames: string;
   profile: string;
   notes: string;
+  disposable: boolean;
 }
 
 const PROFILE_OPTIONS = AVAILABLE_PROFILES.map((profile) => ({ value: profile, label: PROFILE_INFO[profile].label }));
@@ -33,6 +34,14 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
   const [profile, setProfile] = useState(target?.profile ?? "standard");
   // Never pre-ticked, not even when editing a target that is already Deep: the confirmation is made each time.
   const [deepConfirmed, setDeepConfirmed] = useState(false);
+  // A setting and not a confirmation of this save, so it shows what is stored. It holds for the address it was ticked for.
+  const [disposable, setDisposable] = useState(target?.disposable ?? false);
+  const [disposableFor, setDisposableFor] = useState(target?.baseUrl ?? "");
+  const formRef = useRef<HTMLFormElement>(null);
+  const tickDisposable = (on: boolean) => {
+    setDisposable(on);
+    if (on && formRef.current) setDisposableFor(String(new FormData(formRef.current).get("baseUrl") ?? ""));
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -48,6 +57,8 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         profile,
         notes: text("notes"),
         deepConfirmed,
+        disposable,
+        disposableFor,
       });
       if (result.ok) {
         setErrors({});
@@ -70,7 +81,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         title={target ? "Edit target" : "New target"}
         description="A scan can only touch what is registered here. Register only an application you own or are authorised to test."
       >
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <form ref={formRef} onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Input label="Name" name="name" defaultValue={target?.name} error={errors.name} autoComplete="off" required />
           <Input
             label="Base URL"
@@ -114,6 +125,13 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
               <Checkbox label={DEEP_CONFIRMATION} checked={deepConfirmed} onCheckedChange={setDeepConfirmed} error={errors.deepConfirmed} />
             </div>
           ) : null}
+          <div role="group" aria-label="Write tests" className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
+            <p className="text-ink">
+              <span className="font-medium">Disposable target.</span> Leave this off unless losing everything on the target would not matter. It is separate from the profile: Deep does not turn it on. It works only
+              for this computer and private network addresses, and only with requests you confirm one by one.
+            </p>
+            <Checkbox label={DISPOSABLE_CONFIRMATION} checked={disposable} onCheckedChange={tickDisposable} error={errors.disposable} />
+          </div>
           <Textarea label="Notes (optional)" name="notes" defaultValue={target?.notes} error={errors.notes} />
           <div className="flex justify-end gap-2">
             <Button onClick={() => setOpen(false)}>Cancel</Button>

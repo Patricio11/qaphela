@@ -1,0 +1,372 @@
+/**
+ * The canary ledger (Phase 3D, Rule 7): the one place that decides whether a request that changes
+ * something may leave the proxy.
+ *
+ * A canary is a record that Qaphela made in this scan, with a marker in it. The ledger only exists when
+ * the scan was started for a disposable target at a local address, and only answers while the write step
+ * is open. Then it lets through a create exactly as a person confirmed it, and a change or a delete only
+ * of a record whose creation this proxy saw itself. Before each change the owner reads the record back:
+ * a server can give the id of a deleted record to somebody else's new one.
+ *
+ * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
+ */
+import { isLocalHost, MARKER, markerIn, MOST_WRITES, RECORD_ID, recipeBody, recipeProblem, recipeType, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
+
+export interface WriteConfig {
+  recipes: WriteRecipe[];
+  /** Requests that change something, for the whole scan. Never more than MOST_WRITES. */
+  maxWrites: number;
+  /** After a crash: nothing is created or changed, and a record is only deleted, once its marker was read back. */
+  cleanupOnly?: boolean;
+}
+
+export type WriteOp = "create" | "update" | "delete";
+
+/** One request of the write step, as the worker asks for it. Everything in it is checked, and nothing is taken on trust. */
+export interface WriteAsk {
+  recipe: string;
+  op: WriteOp;
+  marker: string;
+  /** The identity it is sent as. Null: nobody is signed in. */
+  as: string | null;
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+
+export interface Canary {
+  marker: string;
+  recipe: WriteRecipe;
+  /** The identity that made it, and reads it back. */
+  owner: string;
+  id: string;
+}
+
+export interface LedgerAnswer {
+  status: number;
+  headers: Record<string, string | string[]>;
+  body: string;
+}
+
+/** Thrown only when the request was not sent. */
+export class WriteRefused extends Error {}
+
+const OPEN_HEADERS = new Set(["content-type", "accept"]);
+
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+export class WriteLedger {
+  private readonly recipes = new Map<string, WriteRecipe>();
+  /** Recipes that gave the id of an earlier record again: they change a record instead of making one. */
+  private readonly blocked = new Set<string>();
+  private readonly canaries = new Map<string, Canary>();
+  private readonly used = new Set<string>();
+  private readonly origin: string;
+  private readonly max: number;
+  private readonly cleanupOnly: boolean;
+  private open = false;
+  private sent = 0;
+
+  /** Throws when write tests may not run here at all. `origin`: the one site a write goes to. */
+  constructor(config: WriteConfig, allow: { host: string; port: number }[], origin: string) {
+    const site = new URL(origin);
+    if (allow.length === 0 || ![...allow.map((one) => one.host), site.hostname].every(isLocalHost)) throw new WriteRefused("Write tests run only on this computer and on private networks.");
+    for (const recipe of config.recipes) {
+      const problem = recipeProblem(recipe);
+      if (problem) throw new WriteRefused(`The recipe "${recipe.name}" cannot be used. ${problem}`);
+      this.recipes.set(recipe.id, recipe);
+    }
+    this.origin = site.origin;
+    this.max = Math.max(0, Math.min(MOST_WRITES, Math.floor(config.maxWrites) || 0));
+    this.cleanupOnly = config.cleanupOnly === true;
+  }
+
+  setOpen(on: boolean): void {
+    this.open = on;
+  }
+
+  /** Writes still allowed, with one delete kept back for every record that is there and can be deleted. */
+  get left(): number {
+    return this.max - this.sent - [...this.canaries.values()].filter((canary) => canary.recipe.remove).length;
+  }
+
+  canary(marker: string): Canary | undefined {
+    return this.canaries.get(marker);
+  }
+
+  /** Judge one request. Returns the canary it is about, or null for a create. Throws WriteRefused with the reason. */
+  judge(ask: WriteAsk): Canary | null {
+    const no = (reason: string): never => {
+      throw new WriteRefused(reason);
+    };
+    if (!this.open) no("the write step is not open");
+    const recipe = this.recipes.get(ask.recipe) ?? no("no such confirmed recipe");
+    if (!MARKER.test(ask.marker)) no("the marker is not one of Qaphela's");
+    const extra = Object.keys(ask.headers).find((name) => !OPEN_HEADERS.has(name.toLowerCase()));
+    if (extra !== undefined) no(`a write does not set the header ${extra.slice(0, 60)}`);
+
+    const canary = this.canaries.get(ask.marker) ?? null;
+    if (ask.op === "create") {
+      if (this.cleanupOnly) no("only cleaning up is allowed now");
+      if (this.blocked.has(recipe.id)) no("this recipe does not make a new record each time");
+      if (ask.as === null) no("a record is created by a signed-in identity");
+      if (this.used.has(ask.marker)) no("this marker was used before");
+      this.exact(ask, recipe.create.method, recipe.create.path);
+      this.body(ask, recipeBody(recipe.create, recipe.markerField, ask.marker), recipeType(recipe.create));
+      // Its own delete is kept back too.
+      if (this.left < (recipe.remove ? 2 : 1)) no(`the limit of ${this.max} changes in one scan is reached`);
+      return null;
+    }
+    if (!canary || canary.recipe.id !== recipe.id) return no("not a record this scan created");
+    if (ask.op === "update") {
+      if (this.cleanupOnly) no("only cleaning up is allowed now");
+      const update = recipe.update ?? no("this recipe has no update");
+      this.exact(ask, update.method, recordPath(update.path, canary.id));
+      const marked = this.marked(ask, recipe);
+      if (markerIn(marked) !== ask.marker) no(`the field ${recipe.markerField} must keep the record's marker`);
+      this.body(ask, recipeBody(update, recipe.markerField, marked), recipeType(update));
+    } else if (ask.op === "delete") {
+      const remove = recipe.remove ?? no("this recipe has no delete");
+      this.exact(ask, remove.method, recordPath(remove.path, canary.id));
+      if (ask.body) no("a delete carries no body");
+    } else no("no such kind of write");
+    if (this.cleanupOnly && ask.as !== canary.owner) no("only the identity that made a record cleans it up");
+    // The delete that is kept back belongs to the owner, who cleans up. Nobody else may use it.
+    const spare = ask.op === "delete" && ask.as === canary.owner ? this.max - this.sent : this.left;
+    if (spare < 1) no(`the limit of ${this.max} changes in one scan is reached`);
+    return canary;
+  }
+
+  /** Called just before a judged request is sent. From here on it counts, whatever comes back. */
+  count(ask: WriteAsk): void {
+    this.sent++;
+    if (ask.op === "create") this.used.add(ask.marker);
+  }
+
+  /** The id the answer to a create names, or null. It is not a canary until `register` has seen its marker. */
+  createdId(recipeId: string, answer: LedgerAnswer): string | null {
+    const recipe = this.recipes.get(recipeId);
+    if (!recipe || answer.status < 200 || answer.status >= 400) return null;
+    if (recipe.idFrom.place === "json") {
+      const value = answer.status < 300 ? valueAt(parsed(answer.body), recipe.idFrom.field) : undefined;
+      const id = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
+      return typeof id === "string" && RECORD_ID.test(id) ? id : null;
+    }
+    const location = answer.headers.location;
+    if (typeof location !== "string" || !URL.canParse(location, this.origin)) return null;
+    const url = new URL(location, this.origin);
+    const [before = "", after = ""] = recipe.read.path.split("{id}");
+    if (url.origin !== this.origin || url.search !== "" || !url.pathname.startsWith(before) || !url.pathname.endsWith(after)) return null;
+    const id = url.pathname.slice(before.length, url.pathname.length - after.length);
+    return RECORD_ID.test(id) ? id : null;
+  }
+
+  /** Does the record, as its owner reads it, hold the marker in the place the recipe names? */
+  holds(recipe: WriteRecipe, marker: string, answer: LedgerAnswer): boolean {
+    return answer.status >= 200 && answer.status < 300 && markerIn(valueAt(parsed(answer.body), recipe.read.field)) === marker;
+  }
+
+  recipe(id: string): WriteRecipe | undefined {
+    return this.recipes.get(id);
+  }
+
+  addressOf(canary: Pick<Canary, "recipe" | "id">): string {
+    return this.origin + recordPath(canary.recipe.read.path, canary.id);
+  }
+
+  /** Enter a record whose marker was just read back. Returns why it is not entered, or null. */
+  register(canary: Canary): string | null {
+    const twin = [...this.canaries.values()].find((one) => one.recipe.id === canary.recipe.id && one.id === canary.id && one.marker !== canary.marker);
+    if (twin) {
+      // Two creates and one record. It may have been there before the first, so none of them is ours.
+      this.blocked.add(canary.recipe.id);
+      for (const [marker, one] of this.canaries) if (one.recipe.id === canary.recipe.id) this.canaries.delete(marker);
+      return "the server gave the same record for two creates, so it is not known to be Qaphela's, and it will not be changed or deleted";
+    }
+    this.canaries.set(canary.marker, canary);
+    return null;
+  }
+
+  get adopting(): boolean {
+    return this.cleanupOnly && this.open;
+  }
+
+  /** The owner read it back and it is gone. */
+  forget(marker: string): void {
+    this.canaries.delete(marker);
+  }
+
+  private exact(ask: WriteAsk, method: string, path: string): void {
+    if (ask.method !== method) throw new WriteRefused(`the recipe sends ${method}, not ${ask.method.slice(0, 20)}`);
+    // Compared as text: whatever could be read in two ways is not equal.
+    if (ask.url !== this.origin + path) throw new WriteRefused("the address is not the one of a record this scan created");
+  }
+
+  private body(ask: WriteAsk, expected: string, type: string): void {
+    const given = Object.entries(ask.headers).find(([name]) => name.toLowerCase() === "content-type")?.[1];
+    if (given !== type) throw new WriteRefused(`the recipe sends ${type}`);
+    if (ask.body !== expected) throw new WriteRefused("the fields are not the ones that were confirmed");
+  }
+
+  private marked(ask: WriteAsk, recipe: WriteRecipe): string {
+    const send = recipe.update;
+    const value = send?.type === "form" ? new URLSearchParams(ask.body ?? "").get(recipe.markerField) : valueAt(parsed(ask.body ?? ""), recipe.markerField);
+    return typeof value === "string" ? value : "";
+  }
+}
+
+/** The way out as one identity, or as nobody: a listener of the proxy, with every rule it holds a request to. */
+export interface Door {
+  ask(url: string, headers?: Record<string, string>): Promise<LedgerAnswer>;
+  change(method: string, url: string, headers: Record<string, string>, body?: string): Promise<LedgerAnswer>;
+}
+
+export interface WriteResult extends LedgerAnswer {
+  /** After a create: the id, once the owner read the record back with its marker. */
+  canary?: string;
+  /** After a delete by `remove`: the owner asked again and the record is not there. */
+  gone?: boolean;
+  /** What is not known or did not work, as a sentence. The record may exist. */
+  problem?: string;
+}
+
+/**
+ * The write step itself: one change at a time, each judged by the ledger, read back first, sent, and
+ * then read back again where that is what proves it. `ledger` is null on a target that may not be
+ * written to, and then everything here refuses.
+ */
+export class CanaryWriter {
+  private readonly ledger: WriteLedger | null;
+  private readonly why: string;
+  private readonly door: (as: string | null) => Door | undefined;
+  private readonly refused: (ask: { op: string; method: string; url: string; as: string | null }, reason: string) => void;
+  /** Header the proxy puts on an answer of its own. */
+  private readonly ownAnswer: string;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: { ledger: WriteLedger | null; why?: string; door: CanaryWriter["door"]; refused: CanaryWriter["refused"]; ownAnswer: string }) {
+    this.ledger = options.ledger;
+    this.why = options.why ?? "this target is not marked disposable";
+    this.door = options.door;
+    this.refused = options.refused;
+    this.ownAnswer = options.ownAnswer;
+  }
+
+  setOpen(on: boolean): Promise<void> {
+    return this.inTurn(async () => {
+      if (!this.ledger && on) throw new WriteRefused(this.why);
+      this.ledger?.setOpen(on);
+    });
+  }
+
+  write(ask: WriteAsk): Promise<WriteResult> {
+    return this.inTurn(() => this.send(ask));
+  }
+
+  /** The owner deletes the record and looks whether it is gone. */
+  remove(marker: string): Promise<WriteResult> {
+    return this.inTurn(async () => {
+      const ledger = this.need();
+      const canary = ledger.canary(marker);
+      if (!canary) throw new WriteRefused("not a record this scan created");
+      const { remove } = canary.recipe;
+      if (!remove) return { status: 0, headers: {}, body: "", gone: false, problem: "The recipe has no way to delete a record." };
+      // Somebody else's delete may have worked. Then there is nothing to send.
+      const before = await this.readBack(canary);
+      if (this.isGone(before)) {
+        ledger.forget(marker);
+        return { ...before, gone: true };
+      }
+      const url = new URL(ledger.addressOf(canary)).origin + recordPath(remove.path, canary.id);
+      const answer = await this.send({ recipe: canary.recipe.id, op: "delete", marker, as: canary.owner, method: remove.method, url, headers: {} });
+      const after = await this.readBack(canary);
+      const gone = this.isGone(after);
+      if (gone) ledger.forget(marker);
+      return { ...answer, gone, ...(gone ? {} : { problem: `After the delete, which answered ${answer.status}, reading the record answered ${after.status} and not 404.` }) };
+    });
+  }
+
+  /** After a crash: take a record on again, to delete it. Only when its marker is read back where it belongs. False: it is not there any more. */
+  adopt(given: { recipe: string; marker: string; id: string; owner: string }): Promise<boolean> {
+    return this.inTurn(async () => {
+      const ledger = this.need();
+      const recipe = ledger.recipe(given.recipe);
+      if (!ledger.adopting) throw new WriteRefused("a record can be taken on again only to clean up");
+      if (!recipe || !MARKER.test(given.marker) || !RECORD_ID.test(given.id)) throw new WriteRefused("the record cannot be read back");
+      const canary: Canary = { marker: given.marker, recipe, owner: given.owner, id: given.id };
+      const answer = await this.readBack(canary);
+      if (this.isGone(answer)) return false;
+      if (!ledger.holds(recipe, given.marker, answer)) throw new WriteRefused("the record does not hold its marker, so it may be somebody else's");
+      const problem = ledger.register(canary);
+      if (problem) throw new WriteRefused(problem);
+      return true;
+    });
+  }
+
+  private isGone(answer: LedgerAnswer): boolean {
+    return answer.status === 404 || answer.status === 410;
+  }
+
+  private need(): WriteLedger {
+    if (!this.ledger) throw new WriteRefused(this.why);
+    return this.ledger;
+  }
+
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  /** Throws when the target itself did not answer: that says nothing about the record. */
+  private async readBack(canary: Canary): Promise<LedgerAnswer> {
+    const door = this.door(canary.owner);
+    if (!door) throw new WriteRefused("the identity that made the record is not signed in");
+    const answer = await door.ask(this.need().addressOf(canary), { accept: "application/json" });
+    const own = answer.headers[this.ownAnswer];
+    if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
+    if (own !== undefined) throw new Error("the target did not answer when the record was read back");
+    return answer;
+  }
+
+  private async send(ask: WriteAsk): Promise<WriteResult> {
+    try {
+      const ledger = this.need();
+      const canary = ledger.judge(ask);
+      const door = this.door(ask.as);
+      if (!door) throw new WriteRefused("that identity is not signed in");
+      const now = canary
+        ? await this.readBack(canary).catch((error: unknown) => {
+            throw error instanceof WriteRefused ? error : new WriteRefused(error instanceof Error ? error.message : "no answer");
+          })
+        : null;
+      if (canary && now && !ledger.holds(canary.recipe, canary.marker, now)) throw new WriteRefused("the record no longer holds its marker, so it may be somebody else's");
+      ledger.count(ask);
+      const answer = await door.change(ask.method, ask.url, ask.headers, ask.body);
+      const own = answer.headers[this.ownAnswer];
+      if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
+      if (own !== undefined) return { ...answer, problem: "The target did not answer, so it is not known whether the change was made." };
+      if (ask.op !== "create") return answer;
+
+      const recipe = ledger.recipe(ask.recipe);
+      const id = ledger.createdId(ask.recipe, answer);
+      if (!recipe || id === null || ask.as === null) return { ...answer, problem: `The create answered ${answer.status} and did not say which record it made.` };
+      const made: Canary = { marker: ask.marker, recipe, owner: ask.as, id };
+      // From here on it was sent, so nothing below may look like a refusal.
+      const seen = await this.readBack(made).catch(() => null);
+      if (!seen || !ledger.holds(recipe, ask.marker, seen)) return { ...answer, problem: `The create answered ${answer.status} and named record ${id}, but reading that record back did not show the marker. It will not be changed.` };
+      const problem = ledger.register(made);
+      return problem ? { ...answer, problem: `For record ${id}, ${problem}.` } : { ...answer, canary: id };
+    } catch (error) {
+      if (error instanceof WriteRefused) this.refused(ask, error.message);
+      throw error;
+    }
+  }
+}

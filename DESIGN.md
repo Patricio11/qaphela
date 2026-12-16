@@ -251,6 +251,12 @@ does not nag once Docker is back.
   reset, and Qaphela may create, change and delete its own test records on it. Off by default. A
   scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
 
+- **Write recipes (Phase 3D).** `/targets/[id]/writes`, linked from the target page. First what it is for
+  and whether it can be used, then "Find recipes", "Recipes" and, only when there are any, "Needs manual
+  testing" with the reason for each. A recipe lists its requests and says Confirmed, Not confirmed yet or
+  Needs changes. The confirm dialog shows every value that will be sent, and its box is never pre-ticked.
+  The scan page lists test records with a word each: Removed, Left behind, Still there, Not made.
+
 - **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
   never colour alone: Allowed, Withheld (it answered, without the private value), Refused, Not tested,
   and "Not expected" where what happened differs from what a person confirmed, or where a leak was

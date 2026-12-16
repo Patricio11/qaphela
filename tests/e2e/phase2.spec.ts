@@ -74,7 +74,7 @@ test("the Deep profile says what it does and cannot be saved without the confirm
   await expect(dialog.getByText("Tick the box to confirm before saving a target on the Deep profile.")).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/p2-target-form-deep.png` });
 
-  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("checkbox", { name: /Deep sends crafted requests/ }).check();
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: "Planted app, deep" })).toBeVisible();

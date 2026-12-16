@@ -32,6 +32,7 @@ import type {
   Verification,
 } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
+import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 
 /**
  * Conventions:
@@ -69,6 +70,8 @@ export const targets = pgTable(
     baseUrl: text("base_url").notNull(),
     scope: jsonb("scope").$type<Scope>().notNull(),
     profile: text("profile").$type<Profile>().notNull().default("standard"),
+    /** When a person confirmed that the target holds only test data and can be reset. Null: no write tests, which is the default. Nothing to do with the profile. */
+    disposableConfirmedAt: at("disposable_confirmed_at"),
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: at("created_at").notNull(),
@@ -151,7 +154,10 @@ export type ScanSummary = {
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
-export type ScanConfig = { identities?: IdentityRef[] };
+/** `writeRecipes`: the recipes a person had confirmed. Only on a scan of a disposable target. */
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[] };
+/** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
+export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string } };
 
 export const scans = pgTable(
   "scans",
@@ -164,7 +170,7 @@ export const scans = pgTable(
     status: text("status").$type<ScanStatus>().notNull().default("queued"),
     profile: text("profile").$type<Profile>(),
     /** The target exactly as it was when the scan was queued (Rule 8). */
-    targetSnapshot: jsonb("target_snapshot").$type<{ baseUrl: string; scope: Scope }>(),
+    targetSnapshot: jsonb("target_snapshot").$type<TargetSnapshot>(),
     /** Every image the scan used, by pinned reference and resolved image id (Rule 8). */
     imageSet: jsonb("image_set").$type<ImageRecord[]>().notNull().default([]),
     /** What was decided when the scan was queued: the identities it signs in as. No secrets. */
@@ -311,6 +317,55 @@ export const accessRules = pgTable(
     decidedAt: at("decided_at").notNull(),
   },
   (t) => [uniqueIndex("access_rules_target_route_reader_idx").on(t.targetId, t.route, sql`coalesce(${t.identityId}::text, '')`)],
+);
+
+/** How one kind of record is made, read, changed and deleted, as proposed and then confirmed by a person (Phase 3D). Nothing is sent from one that is not confirmed. */
+export const writeRecipes = pgTable(
+  "write_recipes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    source: text("source").$type<"traffic" | "openapi">().notNull(),
+    /** Its own `id` is this row's. */
+    recipe: jsonb("recipe").$type<WriteRecipe>().notNull(),
+    confirmedAt: at("confirmed_at"),
+    confirmedBy: uuid("confirmed_by").references(() => users.id),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("write_recipes_target_create_idx").on(t.targetId, sql`(${t.recipe}->'create'->>'path')`)],
+);
+
+/**
+ * planned: written down, and the create may or may not have been sent. created: read back, so it is
+ * there. unknown: sent, and no proof of what came of it. not_made: it was not sent, or the target
+ * refused it. removed: the owner looked, and it is gone. left: it is there or may be, and Qaphela
+ * will not try again.
+ */
+export type CanaryState = "planned" | "created" | "unknown" | "not_made" | "removed" | "left";
+
+/** Every record a scan made or tried to make. The row is written before the request is sent, so a crash cannot lose one. */
+export const writeCanaries = pgTable(
+  "write_canaries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    /** The recipe as it was used. Cleaning up needs it, whatever was changed or removed since. */
+    recipe: jsonb("recipe").$type<WriteRecipe>().notNull(),
+    identityId: uuid("identity_id").references(() => scanIdentities.id, { onDelete: "set null" }),
+    identityLabel: text("identity_label").notNull(),
+    /** Random, and written in the record. Not a secret: it is how a person finds the record. */
+    marker: text("marker").notNull(),
+    recordId: text("record_id"),
+    state: text("state").$type<CanaryState>().notNull(),
+    note: text("note"),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("write_canaries_marker_idx").on(t.marker), index("write_canaries_scan_idx").on(t.scanId), index("write_canaries_target_state_idx").on(t.targetId, t.state)],
 );
 
 /** The access table of one scan: a route, and what each reader got there. */

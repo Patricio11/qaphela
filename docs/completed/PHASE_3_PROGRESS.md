@@ -358,3 +358,63 @@ What it does not do:
 - A worker notices that it is behind by the list of steps. Where an update changes a step and not the
   list, it goes on with the old code until a new worker is started.
 - Nothing starts a worker by itself. Until one is started, the scan stays queued, and its page says so.
+
+## 3D, slice 1: the safeguards for changing what is not yours (built 2026-12-16, reviewed)
+
+**No scan changes anything yet.** This slice is what has to hold before one may: the setting, the
+recipes, the proxy's ledger and the clean-up. The step that makes records and lets another identity try
+to change them is slice 2, and so is account recovery. No roadmap item of 3D is finished by this slice
+alone.
+
+### What was built
+
+- **The disposable setting.** Off by default, with its own box on the target form. Deep does not turn it
+  on. Only for `localhost`, loopback and private network addresses. The server checks it, a new address
+  needs a new tick, and turning it on or off has its own line in the audit log.
+- **Write recipes** (`/targets/[id]/writes`). How one kind of record is made, read back, changed and
+  deleted. Proposed from imported traffic or an OpenAPI file in JSON, and used only after a person
+  checked it and ticked a box. A new address, a new scope or turning the setting off takes every
+  confirmation away.
+- **The "never" list** (`scanner-images/egress-proxy/recipes.ts`). Accounts, roles, permissions,
+  passwords, payments, messages and settings, by address and by field name. They cannot be confirmed and
+  are listed as "Needs manual testing". The form, the server, the worker and the proxy use this one file.
+- **The ledger** (`scanner-images/egress-proxy/ledger.ts`). The only way a change leaves the proxy:
+  while the write step is open, exactly as confirmed, at most 60 per scan, and only to a record whose
+  creation this proxy saw and read back. The owner reads the record again before every change. One delete
+  per record is kept back for cleaning up.
+- **Scanners get nothing from it.** Their ports refuse writes as before, the write step open or not. Only
+  the worker's own channel reaches the ledger.
+- **Asked three times.** When the scan is queued, again by the worker against the target as it is then,
+  and by the proxy for itself. If anything changed in between, the proxy is started without a ledger and
+  the scan's log says why.
+- **Records are written down before they are made** (`lib/writes/canaries.ts`). They are removed when a
+  scan ends, fails or is cancelled, and by the next worker after a crash. That worker's proxy can only
+  delete, and only after reading the random marker back. The scan page lists what was removed and what
+  was left.
+
+### How it was proven
+
+- **Real sockets** (`tests/unit/write-proxy.test.ts`), against an application that does whatever it is
+  asked, so a refusal is proven by what did not arrive: a target that is not disposable, unknown ids, the
+  cap (also with ten requests at once), override headers and fields, protected fields, scanner ports, a
+  record whose id went to somebody else, and a server that gives one record for two creates.
+- **19 safeguards were broken on purpose**, one at a time. A test failed each time.
+- **A real proxy container, database and worker** (`tests/e2e/phase3d.spec.ts`): the setting and the
+  recipes in the browser, a whole scan that changes nothing, a setting turned off while the scan waits,
+  and a crash after which the next worker removed its own record and left a person's alone.
+
+Found by these tests and fixed: a payment address without a delete was listed as "needs changes", as if
+completing it would help. The "never" rules are now judged first.
+
+### What is not proven, and what it cannot do
+
+- **An address that replaces a record instead of making one** cannot be recognised before the first
+  create. A person's confirmation is what guards against it. When two creates give the same record, the
+  proxy stops using the recipe and touches none of its records again.
+- **What an address or a field means is judged by its name**, in English. A payment at `/x1` is not
+  recognised. Here too a person's confirmation is the guard.
+- **A create whose answer is lost** is listed with its marker, for a person to look up.
+- **Not supported:** names other than `localhost` (they can resolve elsewhere tomorrow), YAML, lists and
+  objects as fields, form tokens, GraphQL, a query string in a recipe, a record that is only readable as
+  HTML, and a change at an address that is not under the one where the record is read.
+- A record left behind because the target was down is tried again only when a worker starts.

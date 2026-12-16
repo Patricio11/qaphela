@@ -62,6 +62,14 @@ export default async function TargetsPage() {
                         {profile.label}
                         {profile.intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
                       </dd>
+                      {target.disposableConfirmedAt ? (
+                        <>
+                          <dt className="text-ink-3">Write tests</dt>
+                          <dd>
+                            <Link href={`/targets/${target.id}/writes`}>Disposable target</Link>
+                          </dd>
+                        </>
+                      ) : null}
                       <dt className="text-ink-3">Identities</dt>
                       <dd className="break-words">
                         <Link href={`/targets/${target.id}`}>{target.identities.length > 0 ? target.identities.join(", ") : "None, add one"}</Link>
@@ -107,6 +115,7 @@ export default async function TargetsPage() {
                           overrideNames: target.scope.overrideNames?.join("\n") ?? "",
                           profile: target.profile,
                           notes: target.notes ?? "",
+                          disposable: target.disposableConfirmedAt !== null,
                         }}
                         trigger={
                           <Button size="sm" aria-label={`Edit target ${target.name}`}>

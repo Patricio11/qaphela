@@ -9,6 +9,9 @@ import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
 import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
+import { cleanUpCanaries } from "@/lib/writes/canaries";
+import { disposableProblem, writePermission } from "@/lib/writes/permission";
+import { confirmedRecipes } from "@/lib/writes/store";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
@@ -51,6 +54,11 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     .where(and(eq(scanIdentities.targetId, target.id), eq(scanIdentities.enabled, true)))
     .orderBy(scanIdentities.createdAt);
 
+  // Rule 7: off by default. A target that is marked but may not be is refused out loud, and not scanned as if nothing were wrong.
+  const writeProblem = target.disposableConfirmedAt ? disposableProblem(target) : null;
+  if (writeProblem) throw new ScanRequestError(`Blocked: ${writeProblem} Edit the target.`);
+  const recipes = target.disposableConfirmedAt ? await confirmedRecipes(db, target.id) : [];
+
   const [scan] = await db
     .insert(scans)
     .values({
@@ -59,8 +67,8 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       targetId: target.id,
       status: "queued",
       profile: target.profile,
-      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope },
-      config: { identities },
+      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}) },
+      config: { identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}) },
       startedBy: input.userId,
       queuedAt: clock.now(),
     })
@@ -73,7 +81,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     subjectId: scan.id,
     userId: input.userId,
     projectId: target.projectId,
-    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}) },
+    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length } : {}) },
   });
   return scan.id;
 }
@@ -220,6 +228,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let error: string | null = null;
   let stepsFailed = 0;
   let egress: ProxyLogEntry[] = [];
+  let running: EgressProxy | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set() };
   const keepExchanges = async () => {
@@ -239,7 +248,18 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const network = await createScanNetwork(scanId, docker);
       proxyStep.logger.system(`Created internal network ${network}.`);
       const intrusive = PROFILE_INFO[profile].intrusive;
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, onLog: proxyStep.logger.sink }, docker);
+      // Asked again now: the target may have been changed while the scan waited.
+      const [now] = scan.targetSnapshot?.disposable ? await db.select().from(targets).where(eq(targets.id, targetId)).limit(1) : [];
+      const permission = scan.targetSnapshot?.disposable ? writePermission({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecipes(db, targetId) }) : null;
+      if (permission) {
+        proxyStep.logger.system(
+          permission.ok
+            ? `Write tests: allowed for ${permission.writes.recipes.length} confirmed recipe(s), at most ${permission.writes.maxWrites} changes. No step of this version sends any, so this scan changes nothing.`
+            : `Write tests: not allowed. ${permission.reason} The proxy will refuse every change.`,
+        );
+      }
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), onLog: proxyStep.logger.sink }, docker);
+      running = started;
       egress = started.entries;
       recordings.push(started.exchanges);
       const allowed = scope.origins.map((o) => `${o.host}:${o.port}`).join(", ");
@@ -293,6 +313,12 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await skipRemainingSteps(ctx, abort.signal.aborted ? "Not run: the scan was cancelled." : "Not run: the scan stopped at an earlier step.");
   } finally {
     clearInterval(watcher);
+    // While the proxy still runs, and on a cancelled or failed scan too. Nothing to do unless the scan made records.
+    const cleaned = await cleanUpCanaries(deps, scanId, running).catch((e) => {
+      console.error("[scan] canaries", e);
+      return null;
+    });
+    if (cleaned && cleaned.removed + cleaned.left > 0) proxyStep.logger.system(`Test records: ${cleaned.removed} removed, ${cleaned.left} left. The scan page lists them.`);
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;

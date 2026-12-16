@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { FindingList } from "@/components/findings/finding-list";
+import { CanaryList } from "@/components/scans/canary-list";
 import { ScanLive } from "@/components/scans/scan-live";
 import { SiteMap } from "@/components/scans/site-map";
 import { Page, TopBar } from "@/components/shell/top-bar";
@@ -13,6 +14,7 @@ import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
+import { canariesOf } from "@/lib/writes/canaries";
 
 export const metadata = { title: "Scan" };
 
@@ -35,6 +37,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   );
   const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
   const snapshot = scan.targetSnapshot;
+  const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
 
   return (
     <>
@@ -76,6 +79,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           </Panel>
         ) : null}
 
+        {canaries.length > 0 ? <CanaryList canaries={canaries} /> : null}
+
         <Panel>
           <PanelHeader title="What was scanned" note="The target exactly as it was when the scan was queued, and the images that ran." />
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 px-5 py-3">
@@ -88,6 +93,12 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               {scan.profile ? PROFILE_INFO[scan.profile].label : ""}
               {scan.profile && PROFILE_INFO[scan.profile].intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
             </dd>
+            {snapshot?.disposable ? (
+              <>
+                <dt className="text-ink-3">Write tests</dt>
+                <dd>{canaries.length > 0 ? "Write tests ran. The records are listed above." : "Disposable target. This scan made no records."}</dd>
+              </>
+            ) : null}
             <dt className="text-ink-3">Identities</dt>
             <dd className="break-words">{identities.length > 0 ? identities.map((i) => `${i.label} (${i.role})`).join(", ") : "None: the scan saw what a visitor sees."}</dd>
             {scan.summary ? (

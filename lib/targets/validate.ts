@@ -1,5 +1,6 @@
 import { PROFILES, type Profile } from "@/lib/engine/types";
 import { inScope, type Scope, scopeFromBaseUrl } from "@/lib/scope";
+import { isLocalTarget, NOT_LOCAL } from "@/lib/writes/permission";
 
 /**
  * Turns what a person typed into the target form into a target, or into per-field messages.
@@ -17,6 +18,10 @@ export interface TargetInput {
   notes: string;
   /** Ticked on the form when the Deep profile is chosen: the person says the target is theirs to probe. */
   deepConfirmed?: boolean;
+  /** Ticked on the form: this target holds only test data. Off unless it is exactly true, and nothing the profile decides. */
+  disposable?: boolean;
+  /** The base URL the box was ticked for. Another address needs another tick. */
+  disposableFor?: string;
 }
 
 export interface TargetValues {
@@ -25,12 +30,17 @@ export interface TargetValues {
   scope: Scope;
   profile: Profile;
   notes: string | null;
+  disposable: boolean;
 }
 
 /** Profiles a target can be saved with today. */
 export const AVAILABLE_PROFILES: Profile[] = ["recon", "standard", "deep"];
 
 export const DEEP_CONFIRMATION = "I control this target, or I am authorised to test it, and I accept that Deep sends crafted requests to it.";
+
+export const DISPOSABLE_CONFIRMATION = "This target holds only test data and can be reset. Qaphela may create, change and delete its own test records on it.";
+
+const originOf = (url: string | undefined) => (url !== undefined && URL.canParse(url.trim()) ? new URL(url.trim()).origin : null);
 
 export type TargetValidation = { ok: true; value: TargetValues } | { ok: false; fieldErrors: Record<string, string> };
 
@@ -88,11 +98,17 @@ export function validateTarget(input: TargetInput): TargetValidation {
   // Rule 2: the intrusive profile is opt-in, and the opt-in is checked here, not only in the browser.
   else if (PROFILE_INFO[profile].intrusive && input.deepConfirmed !== true) errors.deepConfirmed = "Tick the box to confirm before saving a target on the Deep profile.";
 
+  const disposable = input.disposable === true;
+  if (disposable && scope) {
+    if (!isLocalTarget({ baseUrl, scope })) errors.disposable = NOT_LOCAL;
+    else if (originOf(input.disposableFor) !== originOf(baseUrl)) errors.disposable = "The base URL has changed since this was ticked. Clear the box and tick it again for the new address.";
+  }
+
   const notes = input.notes.trim();
   if (notes.length > 2000) errors.notes = "Keep the notes under 2000 characters.";
 
   if (Object.keys(errors).length > 0 || !scope) return { ok: false, fieldErrors: errors };
-  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null } };
+  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null, disposable } };
 }
 
 /** The scope in the words used on a target card: "localhost:3000, paths /". */

@@ -17,6 +17,7 @@ import { type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTe
 import { runScan } from "@/lib/scan/run-scan";
 import { runSelfTest } from "@/lib/scan/selftest";
 import { WorkerLease } from "@/lib/scan/worker-lease";
+import { recoverCanaries } from "@/lib/writes/canaries";
 
 const log = (message: string) => console.log(`[worker] ${message}`);
 
@@ -60,6 +61,10 @@ async function recoverFromCrash(): Promise<void> {
   if (removed.containers + removed.networks > 0) {
     log(`Removed ${removed.containers} leftover container(s) and ${removed.networks} network(s).`);
   }
+
+  // After the debris is gone, so what is started for this is not cleared with it.
+  const canaries = await recoverCanaries({ db, clock, docker: getDocker() });
+  if (canaries.scans > 0) log(`Test records of ${canaries.scans} interrupted scan(s): ${canaries.removed} removed, ${canaries.left} left. The scan pages list them.`);
 }
 
 /** How long a worker that steps down may take to finish its job: as long as the queue lets a job run. */

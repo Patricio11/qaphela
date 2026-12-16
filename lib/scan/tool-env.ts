@@ -4,7 +4,7 @@ import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run"
 import type { Reached } from "@/lib/engine/access";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
-import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST } from "@/scanner-images/egress-proxy/proxy";
+import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
 import type { EgressProxy } from "./egress";
 import type { PersistResult } from "./persist";
 import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSkip } from "./steps";
@@ -67,11 +67,12 @@ export async function egressSince(env: ToolEnv, mark: number): Promise<ProxyLogE
  * Why the proxy refused a request. Only "address" means the request was going somewhere that is not
  * the target; the others were going to the target and were stopped for what they were.
  */
-export type RefusalKind = "address" | "path" | "method" | "host-header" | "override" | "signed-in" | "session" | "unsendable";
+export type RefusalKind = "address" | "path" | "method" | "host-header" | "override" | "signed-in" | "session" | "unsendable" | "write";
 
 export function refusalKind(entry: ProxyLogEntry): RefusalKind | null {
   if (entry.decision !== "deny") return null;
   const reason = entry.reason ?? "";
+  if (reason.startsWith(WRITE_REFUSED)) return "write";
   if (reason.startsWith(METHOD_REFUSED)) return "method";
   if (reason.startsWith(HOST_REFUSED)) return "host-header";
   if (reason.startsWith(ROUTE_REFUSED)) return "override";

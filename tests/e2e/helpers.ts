@@ -48,7 +48,7 @@ export async function registerTarget(page: Page, target: { name: string; baseUrl
   if (target.paths) await dialog.getByLabel("Path scope (optional)").fill(target.paths);
   await dialog.getByRole("combobox", { name: "Profile" }).click();
   await page.getByRole("option", { name: target.profile }).click();
-  if (target.confirmDeep) await dialog.getByRole("checkbox").check();
+  if (target.confirmDeep) await dialog.getByRole("checkbox", { name: /Deep sends crafted requests/ }).check();
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: target.name })).toBeVisible();

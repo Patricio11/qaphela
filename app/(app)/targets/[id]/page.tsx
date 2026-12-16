@@ -78,6 +78,16 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
               {PROFILE_INFO[target.profile].label}
               {PROFILE_INFO[target.profile].intrusive ? <span className="ml-2 font-medium text-sev-high">Intrusive</span> : null}
             </dd>
+            <dt className="text-ink-3">Write tests</dt>
+            <dd>
+              {target.disposableConfirmedAt ? (
+                <>
+                  Disposable since <LocalTime iso={target.disposableConfirmedAt.toISOString()} />. <Link href={`/targets/${target.id}/writes`}>Write recipes</Link>
+                </>
+              ) : (
+                <span className="text-ink-2">Off. This target is not marked as disposable.</span>
+              )}
+            </dd>
           </dl>
         </Panel>
 

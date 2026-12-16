@@ -1,18 +1,23 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { targets } from "@/db/schema";
+import { targets, writeRecipes } from "@/db/schema";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import { systemClock } from "@/lib/clock";
 import { currentProject } from "@/lib/project";
 import { type TargetInput, validateTarget } from "@/lib/targets/validate";
+import { makingRecords } from "@/lib/writes/canaries";
 
 const Id = z.uuid();
+
+/** Its own line in the audit log, so turning it on can be found without comparing settings. */
+const logDisposable = (id: string, projectId: string, baseUrl: string, on: boolean) =>
+  logAction(getDb(), systemClock, { action: on ? "target.disposable_confirmed" : "target.disposable_removed", subjectType: "target", subjectId: id, projectId, userId: LOCAL_USER_ID, detail: { baseUrl } });
 
 /**
  * Create or edit a target. This is the scope control (Rule 1): what is saved here is the only
@@ -22,7 +27,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
   try {
     const validation = validateTarget(input);
     if (!validation.ok) return { ok: false, error: "Check the marked fields.", fieldErrors: validation.fieldErrors };
-    const value = validation.value;
+    const { disposable, ...value } = validation.value;
     const db = getDb();
     const now = systemClock.now();
 
@@ -30,7 +35,16 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       if (!Id.safeParse(input.id).success) return { ok: false, error: "No such target." };
       const [before] = await db.select().from(targets).where(eq(targets.id, input.id)).limit(1);
       if (!before) return { ok: false, error: "No such target." };
-      await db.update(targets).set({ ...value, updatedAt: now }).where(eq(targets.id, before.id));
+      const moved = new URL(before.baseUrl).origin !== new URL(value.baseUrl).origin;
+      // A new address is a new confirmation. Saving the same one again is not.
+      const disposableConfirmedAt = !disposable ? null : moved ? now : (before.disposableConfirmedAt ?? now);
+      const rescoped = before.baseUrl !== value.baseUrl || JSON.stringify(before.scope.pathPrefixes) !== JSON.stringify(value.scope.pathPrefixes);
+      const unconfirmed = await db.transaction(async (tx) => {
+        await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now }).where(eq(targets.id, before.id));
+        // A recipe was confirmed for one address, on a target that was disposable then.
+        if (disposable && !rescoped) return [];
+        return tx.update(writeRecipes).set({ confirmedAt: null, confirmedBy: null, updatedAt: now }).where(and(eq(writeRecipes.targetId, before.id), isNotNull(writeRecipes.confirmedAt))).returning({ id: writeRecipes.id });
+      });
       await logAction(db, systemClock, {
         action: "target.updated",
         subjectType: "target",
@@ -38,10 +52,12 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
         projectId: before.projectId,
         userId: LOCAL_USER_ID,
         detail: {
-          before: { baseUrl: before.baseUrl, scope: before.scope, profile: before.profile },
-          after: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile },
+          before: { baseUrl: before.baseUrl, scope: before.scope, profile: before.profile, disposable: before.disposableConfirmedAt !== null },
+          after: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, disposable },
+          ...(unconfirmed.length > 0 ? { recipesUnconfirmed: unconfirmed.length } : {}),
         },
       });
+      if (disposableConfirmedAt?.getTime() !== before.disposableConfirmedAt?.getTime()) await logDisposable(before.id, before.projectId, value.baseUrl, disposable);
       revalidatePath("/targets");
       return { ok: true, value: { id: before.id } };
     }
@@ -50,7 +66,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
     if (!project) return { ok: false, error: "Create a project first." };
     const [created] = await db
       .insert(targets)
-      .values({ ...value, projectId: project.id, createdBy: LOCAL_USER_ID, createdAt: now, updatedAt: now })
+      .values({ ...value, disposableConfirmedAt: disposable ? now : null, projectId: project.id, createdBy: LOCAL_USER_ID, createdAt: now, updatedAt: now })
       .returning({ id: targets.id });
     if (!created) return { ok: false, error: "The target was not saved." };
     await logAction(db, systemClock, {
@@ -59,8 +75,9 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       subjectId: created.id,
       projectId: project.id,
       userId: LOCAL_USER_ID,
-      detail: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile },
+      detail: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, disposable },
     });
+    if (disposable) await logDisposable(created.id, project.id, value.baseUrl, true);
     revalidatePath("/", "layout");
     return { ok: true, value: { id: created.id } };
   } catch (error) {
@@ -73,6 +90,7 @@ export async function removeTargetAction(id: string): Promise<ActionResult> {
   try {
     if (!Id.safeParse(id).success) return { ok: false, error: "No such target." };
     const db = getDb();
+    if (await makingRecords(db, id)) return { ok: false, error: "A scan has made test records on this target and is still running. Cancel it first, so they are removed." };
     const [removed] = await db.delete(targets).where(eq(targets.id, id)).returning();
     if (!removed) return { ok: false, error: "No such target." };
     await logAction(db, systemClock, {

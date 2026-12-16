@@ -5,6 +5,7 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
+import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
@@ -67,6 +68,14 @@ export interface EgressProxy {
   checkSession(identityId: string): Promise<SessionFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
+  /** Open or close the write step. Rejects on a target that is not marked disposable. */
+  writes(on: boolean): Promise<void>;
+  /** Send one change through the canary ledger. Rejects with the reason when it is refused. */
+  write(ask: WriteAsk): Promise<WriteResult>;
+  /** The owner deletes a record and looks whether it is gone. */
+  removeCanary(marker: string): Promise<WriteResult>;
+  /** After a crash: take a record on again, to delete it. Rejects when its marker is not read back. False: it is not there any more. */
+  adoptCanary(canary: { recipe: string; marker: string; id: string; owner: string }): Promise<boolean>;
   service: ServiceHandle;
 }
 
@@ -91,7 +100,7 @@ const SESSION_TIMEOUT_MS = 300_000;
  * default bridge so it (and only it) can reach out. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const entries: ProxyLogEntry[] = [];
@@ -108,7 +117,7 @@ export async function startEgressProxy(
       egressNetwork: "bridge",
       extraHosts: [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify(proxyConfigFor(options.scope, options.intrusive ?? false)),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false), ...(options.writes ? { writes: options.writes } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -125,6 +134,7 @@ export async function startEgressProxy(
           case "answer":
           case "session-facts":
           case "relay":
+          case "written":
           case "identity":
           case "verified":
             waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed);
@@ -179,6 +189,18 @@ export async function startEgressProxy(
       }
     });
 
+  const written = async (id: string, value: ProxyCommand) => {
+    const reply = await ask(`written:${id}`, value);
+    if (reply.event !== "written") throw new Error("No answer.");
+    if (!reply.ok) throw reply.refused ? new WriteRefused(reply.reason) : new Error(reply.reason);
+    return reply.result;
+  };
+  const sent = async (id: string, value: ProxyCommand): Promise<WriteResult> => {
+    const result = await written(id, value);
+    if (result === null || typeof result === "boolean") throw new Error("No answer.");
+    return result;
+  };
+
   return {
     proxyUrl: EGRESS_PROXY_URL,
     ip,
@@ -217,6 +239,21 @@ export async function startEgressProxy(
     },
     async relay(on) {
       await ask("relay:relay", { cmd: "relay", on });
+    },
+    async writes(on) {
+      await written("writes", { cmd: "writes", on });
+    },
+    write(change) {
+      const id = randomUUID();
+      return sent(id, { cmd: "write", id, ask: change });
+    },
+    removeCanary(marker) {
+      const id = randomUUID();
+      return sent(id, { cmd: "canary-remove", id, marker });
+    },
+    async adoptCanary(canary) {
+      const id = randomUUID();
+      return (await written(id, { cmd: "canary-adopt", id, canary })) === true;
     },
   };
 }
