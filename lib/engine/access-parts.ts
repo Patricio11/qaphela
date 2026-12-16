@@ -184,9 +184,6 @@ export function similarity(a: string, b: string): number {
 
 export const asksForPassword = (body: string) => /<input\b[^>]*type\s*=\s*["']?password/i.test(body);
 
-const ELEVATED = /\b(admin\w*|root|super\w*|owner|manager|staff|support|moderator|operator|auditor)\b/i;
-export const isElevated = (role: string) => ELEVATED.test(role);
-
 // ---------------------------------------------------------------- evidence
 
 const FIELD = /^[A-Za-z_$][\w$-]{0,40}$/;

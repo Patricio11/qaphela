@@ -53,7 +53,7 @@ async function addIdentity(page: Page, label: keyof typeof PEOPLE, otp?: string)
   await page.getByRole("option", { name: "JSON sign-in" }).click();
   if (otp) await dialog.getByRole("checkbox", { name: /authenticator app/ }).check();
   const fields = {
-    Label: label, Role: "customer", "Sign-in address": "/rest/user/login", "Username or email": person.email, Password: person.password, "Signed-in check": "/api/Addresss",
+    Label: label, "Role (optional)": "customer", "Sign-in address": "/rest/user/login", "Username or email": person.email, Password: person.password, "Signed-in check": "/api/Addresss",
     "Private text (optional)": `${person.text}\n${person.name}`,
     ...(otp ? { "Setup key": otp, "Code field": "totpToken", "Code address (optional)": "/rest/2fa/verify" } : {}),
   };

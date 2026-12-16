@@ -629,3 +629,26 @@ by what a link says only while signed in.
 - **A button that a script builds** is still not read.
 - **It can refuse too much.** A route that counts its views in an ordinary table is not opened and so not
   scanned. The scan page lists it, so that a person can test it by hand.
+
+## 3G: optional roles (built and approved 2026-12-16)
+
+- **A scan needs no identity.** That was so already. A test now states it for every profile.
+- **The role is optional.** A role that a person gives is the baseline and stands above any evidence.
+- **Without a role, Qaphela looks at what the application says:** the answer of the signed-in check, up to
+  four addresses about the account itself, the token, and links to administration pages that a visitor does
+  not get. Only the field that names the role leaves the token. The token stays in the proxy.
+- **That decides how careful it is, and is never a finding.** An account that looks ordinary is judged like
+  one. An account that looks like an administrator, or of which nothing is known, and that reads somebody
+  else's private text is "Needs a decision". The scan step says how many of those wait.
+- **One thing needs no role:** an account that is refused a record at one address and given the same one at
+  another. No role explains that, so it is a finding.
+- **The access table has a panel "The accounts":** role, evidence, what was reached, what opened for this
+  account only, and a question where the role is not set or does not fit.
+
+### What it still cannot do
+
+- **A page (HTML) that shows a role is not read for it.** Only data and tokens are.
+- **An opaque or encrypted token says nothing**, and a role with a name of its own ("partner") is not placed.
+- **What the application says can be wrong.** If it calls an administrator "user" and no role is set, what
+  that account reads by right is reported. Setting the role settles it.
+- **It is no map of permissions.** It shows what opened in this scan.

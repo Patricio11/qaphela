@@ -9,6 +9,7 @@ export const MAX_IDENTITIES = 5;
 
 export interface IdentityInput {
   label: string;
+  /** May be empty. */
   role: string;
   kind: string;
   username: string;
@@ -85,8 +86,7 @@ export function validateIdentity(input: IdentityInput, target: { baseUrl: string
   if (label.length === 0) errors.label = "Give it a label, for example user A.";
   else if (label.length > 40 || /[\p{Cc}]/u.test(label)) errors.label = "Use at most 40 characters, on one line.";
   const role = text(input.role);
-  if (role.length === 0) errors.role = "Say what this account may do, for example user or admin.";
-  else if (role.length > 40 || /[\p{Cc}]/u.test(role)) errors.role = "Use at most 40 characters, on one line.";
+  if (role.length > 40 || /[\p{Cc}]/u.test(role)) errors.role = "Use at most 40 characters, on one line.";
 
   const kind = input.kind as IdentityKind;
   if (!IDENTITY_KINDS.includes(kind)) return { ok: false, fieldErrors: { ...errors, kind: "Choose how it signs in." } };

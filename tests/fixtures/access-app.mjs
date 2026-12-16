@@ -116,7 +116,7 @@ export function createAccessApp(port, { fixed = false } = {}) {
       return json({ sent: 3 });
     }
 
-    const records = /^\/(orders|baskets|api\/v[12]\/invoices|api\/reports|people)(\/|$)|^\/(home|me|files|admin|shared)(\/|$)|^\/api\/(statement|orders)$/.test(path);
+    const records = /^\/(orders|baskets|api\/v[12]\/invoices|api\/reports|people)(\/|$)|^\/(home|me|files|admin|shared)(\/|$)|^\/api\/(statement|orders|profile)$/.test(path);
     if (!records) return shell();
     if (!me || !name) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : send(302, "text/plain", "", { location: "/" });
 
@@ -135,12 +135,14 @@ export function createAccessApp(port, { fixed = false } = {}) {
     if (path === "/home") {
       return html(
         `<h1>Hello ${name}</h1><p>${me.note}</p>
-         <a href="/me">Your details</a> <a href="/orders/${me.order}">Order ${me.order}</a> <a href="/files?doc=${me.doc}">Your plan</a>
+         <a href="/me">Your details</a> <a href="/api/profile">Your data</a> <a href="/orders/${me.order}">Order ${me.order}</a> <a href="/files?doc=${me.doc}">Your plan</a>
          <a href="/api/v2/invoices/${me.invoice}">Invoice</a> <a href="/api/reports">Reports</a> <a href="/baskets/${me.order + 600}">Basket</a> <a href="/people/alice">Alice</a> <a href="/people/bob">Bob</a>
          ${admin ? '<a href="/admin/users">Users</a> <a href="/admin/stats">Numbers</a>' : ""}
          <script>fetch("/api/statement", { headers: { "X-Account-Id": "${me.account}" } });</script>`,
       );
     }
+    // What an application says about the account that asks, role included.
+    if (path === "/api/profile") return json({ name, role: me.role });
     if (path === "/me") return html(`<h1>Your details</h1><p>Deliver to ${me.note}</p>`);
     const order = /^\/orders\/(\d+)$/.exec(path)?.[1];
     if (order) return record((p) => p.order === Number(order), (_owner, p) => html(`<h1>Order ${order}</h1><p>Deliver to ${p.note}</p>`), () => html("<h1>No such order</h1>", 404));

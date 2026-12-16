@@ -1,5 +1,6 @@
 import { functionDraft, leakDraft, type LeakKind, sharedDraft } from "./access-findings";
-import { asksForPassword, decodeUrl, ID_HEADER, type Identifier, identifiers, isElevated, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, routeOf, similarity, variantsOf } from "./access-parts";
+import { asksForPassword, decodeUrl, ID_HEADER, type Identifier, identifiers, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, routeOf, similarity, variantsOf } from "./access-parts";
+import { isAdminRoute, isElevated, type Likely, mayBeMeant, standing, whyMeant } from "./roles";
 import { looksLikeAction, matchesTemplate, type SourceRoute } from "./routes";
 import type { ObservationDraft } from "./types";
 
@@ -28,7 +29,10 @@ export interface Subject {
   /** Null: nobody is signed in. */
   id: string | null;
   label: string;
+  /** As a person gave it. Empty: not given. */
   role: string;
+  /** What the evidence points to (roles.ts). It counts only where no role was given. */
+  likely?: Likely;
   markers: string[];
   username?: string;
   checkUrl?: string;
@@ -107,6 +111,8 @@ export interface AccessResult {
   requests: number;
   /** Records that were asked for by somebody other than their owner. */
   recordsCompared: number;
+  /** Private texts that reached an account without a role, so that only a person can say whether it may. */
+  waiting: number;
   /** Plain sentences about what could not be judged. */
   notes: string[];
 }
@@ -152,6 +158,9 @@ class Comparison {
   private readonly base: URL;
   private readonly identities: (Subject & { id: string })[];
   private readonly notes: string[] = [];
+  private waiting: { cell: string; denied: string; report: () => void }[] = [];
+  /** "reader record collection" for every real refusal. */
+  private readonly denied = new Set<string>();
   private requests = 0;
   private recordsCompared = 0;
   private ended = new Set<string>();
@@ -189,7 +198,7 @@ class Comparison {
     if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
     if (this.requests >= MAX_REQUESTS) notes.push(`This step stops at ${MAX_REQUESTS} requests and reached that. What was not asked is marked Not tested.`);
     if (ended.size > 0) notes.push(`${this.identities.filter((s) => ended.has(s.id)).map((s) => s.label).join(", ")} lost its session on the way. What was not asked after that is marked Not tested.`);
-    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, notes };
+    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, notes };
   }
 
   // ---------------------------------------------------------------- asking
@@ -384,6 +393,7 @@ class Comparison {
   private async compareRecords(): Promise<void> {
     /** Routes where a reader was refused a record, by "reader record". */
     const refusedAt = new Map<string, string[]>();
+    this.waiting = [];
     const varied = new Set<string>();
     // `kept` grows on the way: another road to a refused record is added at the end and compared in its turn.
     for (let i = 0; i < this.kept.length; i++) {
@@ -402,6 +412,12 @@ class Comparison {
         }
       }
     }
+    // Refused a record at one address and given the same one at another: no role explains that.
+    this.waiting = this.waiting.filter(({ denied, report }) => {
+      if (!this.denied.has(denied)) return true;
+      report();
+      return false;
+    });
   }
 
   /** Everybody else asks for one record. True when at least one of them was refused. */
@@ -424,6 +440,7 @@ class Comparison {
       if (seen.length === 0) {
         refused = true;
         refusedAt.set(refusals, [...(refusedAt.get(refusals) ?? []), candidate.route]);
+        if (record && [401, 403, 404].includes(first.status)) this.denied.add(`${refusals} ${collectionOf(candidate.route)}`);
         continue;
       }
       const rule = this.ruleFor(candidate.route, viewer.id);
@@ -439,16 +456,21 @@ class Comparison {
         this.notes.push(`At ${candidate.route}, ${owner.label}'s private text also reaches ${viewer.label} when nothing that exists is asked for, or that could not be checked, so it was not used as proof there.`);
         continue;
       }
-      // An administrator may be meant to see this. Only a person can say, so it waits in the table.
-      if (rule === null && isElevated(viewer.role) && !isElevated(owner.role)) continue;
-
       const linked = candidate.by.has(viewer.id) || candidate.by.has(null);
       const kind: LeakKind = rule === "limited" || linked ? "field" : candidate.ids.length > 0 ? "object" : "function";
-      const elsewhere = [...(candidate.variantOf ? [candidate.variantOf] : []), ...(record ? (refusedAt.get(refusals) ?? []) : [])];
-      const draft = leakDraft({ kind, request: candidate, owner, viewer, answer: first, markers: second, refusedAt: elsewhere, unlinked: candidate.source === "source" });
-      const cell = `${candidate.route} ${viewer.id}`;
-      if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: first.status });
-      this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
+      const report = () => {
+        const elsewhere = [...(candidate.variantOf ? [candidate.variantOf] : []), ...(record ? (refusedAt.get(refusals) ?? []) : [])];
+        const draft = leakDraft({ kind, request: candidate, owner, viewer, answer: first, markers: second, refusedAt: elsewhere, unlinked: candidate.source === "source" });
+        const cell = `${candidate.route} ${viewer.id}`;
+        if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: first.status });
+        this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
+      };
+      if (rule === null && mayBeMeant(viewer, owner)) {
+        // It waits in the table. With a role that a person gave, that is all there is to say.
+        if (viewer.role === "") this.waiting.push({ cell: `${candidate.route} ${viewer.id}`, denied: `${refusals} ${collectionOf(candidate.route)}`, report });
+        continue;
+      }
+      report();
     }
     return refused;
   }
@@ -495,11 +517,14 @@ class Comparison {
     const leak = this.leaks.get(`${route} ${viewer.id}`);
     if (leak) return { ...cell, outcome: "allowed", status: leak.status, detail: "It was given another account's private text.", foreign: true, finding: leak.finding };
     const others = group.filter((c) => this.ownedByAnother(c, viewer));
-    if (others.length > 0) return { ...cell, ...(await this.judgeRecords(viewer, others)) };
+    if (others.length > 0) {
+      const judged = await this.judgeRecords(viewer, others);
+      return { ...cell, ...judged, ...(judged.foreign && viewer.id !== null && viewer.role === "" ? { detail: `${judged.detail} ${whyMeant(viewer)}` } : {}) };
+    }
     const shared = await this.sharedRecord(viewer, group);
     if (shared) {
       const { candidate, answer, other } = shared;
-      const asked = { ...cell, proposed: isElevated(viewer.role) ? cell.proposed : null, outcome: "allowed" as const, status: answer.status, detail: `${other.label} gets the same record, and a visitor does not. Nothing in it shows whose it is.`, foreign: true };
+      const asked = { ...cell, proposed: viewer.role !== "" && isElevated(viewer.role) ? cell.proposed : null, outcome: "allowed" as const, status: answer.status, detail: `${other.label} gets the same record, and a visitor does not. Nothing in it shows whose it is.`, foreign: true };
       if (confirmed === null || confirmed === "allow") return asked;
       const again = await this.askAgain(viewer, candidate);
       if (!ok(again) || similarity(again.body, answer.body) < SAME) return asked;
@@ -531,7 +556,7 @@ class Comparison {
       for (const other of this.identities) {
         if (other.id === viewer.id || this.samePerson.has(`${other.id} ${viewer.id}`)) continue;
         // An administrator who can open a user's record says nothing against that user.
-        if (isElevated(other.role) && !isElevated(viewer.role)) continue;
+        if (standing(other) === "elevated" && standing(viewer) !== "elevated") continue;
         const theirs = await given(other, candidate);
         if (theirs && similarity(answer.body, theirs.body) >= SAME) return { candidate, answer, other };
       }
@@ -547,14 +572,19 @@ class Comparison {
     const reachedBy = new Set(group.flatMap((c) => [...c.by]));
     const owners = this.identities.filter((s) => s !== viewer && group.some((c) => c.owners.has(s.id)));
     if (owners.length > 0) {
-      if (viewer.id !== null && isElevated(viewer.role) && owners.every((owner) => !isElevated(owner.role))) return "allow";
+      if (viewer.id !== null && isElevated(viewer.role) && owners.every((owner) => standing(owner) !== "elevated")) return "allow";
+      // Nothing is suggested about an account of which nobody has said what it is.
+      if (viewer.id !== null && viewer.role === "" && standing(viewer) !== "ordinary") return null;
       return reachedBy.has(null) ? "limited" : "refuse";
     }
-    if (reachedBy.has(null) || reachedBy.has(viewer.id)) return "allow";
+    if (reachedBy.has(null)) return "allow";
+    // The role that was given does not fit an administration page: asked once, and the answer is kept.
+    if (viewer.role !== "" && !isElevated(viewer.role) && isAdminRoute(group[0]?.route ?? "")) return reachedBy.has(viewer.id) ? null : "refuse";
+    if (reachedBy.has(viewer.id)) return "allow";
     if (reachedBy.size === 0) return null;
     if (viewer.id === null) return "refuse";
     const readers = this.identities.filter((s) => reachedBy.has(s.id));
-    return readers.every((s) => isElevated(s.role)) && !isElevated(viewer.role) ? "refuse" : null;
+    return readers.every((s) => standing(s) === "elevated") && standing(viewer) === "ordinary" ? "refuse" : null;
   }
 
   private async judgeRecords(viewer: Subject, records: Candidate[]): Promise<Judged> {
@@ -589,6 +619,12 @@ class Comparison {
     const again = await this.askAgain(viewer, candidate);
     return ok(again) && similarity(again.body, real.body) >= 0.8 ? { ...judged, proof: { request: candidate, answer, reference } } : judged;
   }
+}
+
+/** What kind of record a route is about: `/api/v1/invoices/{id}` and `/api/v2/invoices/{id}` are both about invoices. */
+function collectionOf(route: string): string {
+  const parts = (route.split("?")[0] ?? "").replace(/\.json$/, "").split("/").filter(Boolean);
+  return parts[parts.lastIndexOf("{id}") - 1] ?? parts.at(-1) ?? "";
 }
 
 type Judged = Pick<AccessCell, "outcome" | "status" | "detail" | "foreign" | "nowhere">;

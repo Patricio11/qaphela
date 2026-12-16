@@ -108,7 +108,7 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate autoComplete="off">
           <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
             <Input label="Label" name="label" placeholder="user A" defaultValue={identity?.label} error={errors.label} />
-            <Input label="Role" name="role" placeholder="user" defaultValue={identity?.role} error={errors.role} />
+            <Input label="Role (optional)" name="role" placeholder="user" defaultValue={identity?.role} error={errors.role} hint="Left empty, a scan shows what it looks like." />
           </div>
           <Select label="How it signs in" options={KINDS} value={kind} onValueChange={(value) => setKind(value as IdentityKind)} error={errors.kind} hint={info.hint} />
 
@@ -180,7 +180,7 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
             placeholder="Marlin Quay 4471"
             defaultValue={settings?.markers?.join("\n")}
             error={errors.markers}
-            hint="Put a made-up text in this account's own records, such as an order note or an address, and enter it here, one per line. If it reaches anyone else, a check is missing. Without one, a leak cannot be proven. It is shown in evidence, so never use a password."
+            hint="This proves the most: two accounts with the same role, each with its own text. Put a made-up text in this account's own records, such as an order note or an address, and enter it here, one per line. If it reaches anyone else, a check is missing. Without one, a leak cannot be proven. It is shown in evidence, so never use a password."
           />
           {signsIn ? (
             <div className="grid grid-cols-[1fr_8rem] gap-4 max-sm:grid-cols-1">

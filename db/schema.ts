@@ -31,6 +31,7 @@ import type {
   StepStatus,
   Verification,
 } from "@/lib/engine/types";
+import type { RoleReport } from "@/lib/engine/roles";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
@@ -158,6 +159,8 @@ export type ScanSummary = {
   recovery?: RecoveryFacts;
   /** What the guard knew from the project's source. Absent on scans from before it was read for this. */
   source?: SourceSummary;
+  /** What each identity's role was given as, and what the application says about it. Only where identities were compared. */
+  roles?: RoleReport[];
 };
 /** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */
 export type SourceSummary = { state: "none" | "no-routes" | "read"; routes: number; changing: number; changingRoutes: { route: string; file: string; why: string }[]; unread: number; unreadFiles: string[]; cut: boolean };

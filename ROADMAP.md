@@ -411,7 +411,7 @@ not create; and no credential is in any log, exchange or finding.
 
 *Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
 listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
-the Laravel route inventory, 3E, 3F and 3G are open.*
+the Laravel route inventory, 3E and 3F are open.*
 
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.*
@@ -444,20 +444,20 @@ the Laravel route inventory, 3E, 3F and 3G are open.*
 - [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
 
 ### 3G. Optional roles (decided 2026-12-16)
-*Not built yet. Qaphela hardly uses the role today, so asking for one adds little and invites a guess.*
-- [ ] **Scanning without identities** works already: the signed-in steps are not planned. A test states it as
+*Built and reviewed 2026-12-16.*
+- [x] **Scanning without identities** works already: the signed-in steps are not planned. A test states it as
       a rule, so that it stays that way.
-- [ ] **The role is optional** when an identity is added or edited. Without one the sign-in and all checks
+- [x] **The role is optional** when an identity is added or edited. Without one the sign-in and all checks
       with private texts run as usual.
-- [ ] **Without a role, no false alarm.** An account that may be an administrator's and reads a user's record
+- [x] **Without a role, no false alarm.** An account that may be an administrator's and reads a user's record
       is "Needs a decision", and no finding, until a person confirms the role.
-- [ ] **The likely role is shown with its evidence**, such as what the profile answer or the token says. It is
+- [x] **The likely role is shown with its evidence**, such as what the profile answer or the token says. It is
       a hint for a person to confirm, never proof and never a finding.
-- [ ] **What this account reached**, beside the role. Not called "permissions": a scan shows only what an
+- [x] **What this account reached**, beside the role. Not called "permissions": a scan shows only what an
       account could open, and changes are tried only on a disposable target.
-- [ ] **A given role is the baseline.** Where the access does not fit it, the access table asks once and keeps
+- [x] **A given role is the baseline.** Where the access does not fit it, the access table asks once and keeps
       the answer. A later scan that breaks that decision is a finding. A name such as "manager" is not.
-- [ ] **The identity form asks for what proves the most:** two accounts with the same role, each with a
+- [x] **The identity form asks for what proves the most:** two accounts with the same role, each with a
       private text.
 
 Later, once more addresses are known: a full map of what each role may do.

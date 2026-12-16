@@ -9,7 +9,7 @@ import { graphqlRoot, nested } from "@/scanner-images/egress-proxy/graphql";
 
 const TOOL = "writes";
 const BOLA = "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/";
-const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : `${subject.label} (${subject.role})`);
+const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : subject.role === "" ? subject.label : `${subject.label} (${subject.role})`);
 const weakness = (viewer: Subject, signedIn: string) => (viewer.id === null ? "CWE-306" : signedIn);
 
 /** Every GraphQL request has the same address, so what it calls there is what tells one finding from another. */

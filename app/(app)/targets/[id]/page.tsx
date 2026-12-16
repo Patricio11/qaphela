@@ -115,7 +115,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
                     </h3>
                     <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
                       <dt className="text-ink-3">Role</dt>
-                      <dd className="break-words">{identity.role}</dd>
+                      <dd className="break-words">{identity.role || <span className="text-ink-2">Not set. The access table shows what it looks like after a scan.</span>}</dd>
                       <dt className="text-ink-3">Credential</dt>
                       <dd className="break-words">
                         {KIND_INFO[identity.kind].label}

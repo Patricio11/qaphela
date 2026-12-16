@@ -47,7 +47,7 @@ export interface TestedRequest extends ReadRequest {
   ids: Identifier[];
 }
 
-const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : `${subject.label} (${subject.role})`);
+const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : subject.role === "" ? subject.label : `${subject.label} (${subject.role})`);
 
 function requestText(request: ReadRequest, viewer: Subject): string {
   const url = new URL(request.url);

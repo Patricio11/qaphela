@@ -6,6 +6,7 @@ import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run
 import { fitChanges } from "@/lib/engine/source-changes";
 import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
+import type { RoleFact } from "@/scanner-images/egress-proxy/roles";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
 import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
@@ -71,6 +72,8 @@ export interface EgressProxy {
   signIn(identity: IdentityConfig): Promise<string>;
   /** Is the identity still signed in? The proxy signs it in again if it can. */
   verify(identityId: string): Promise<boolean>;
+  /** What the identity's token says about its role. The token stays in the proxy. */
+  tokenRoles(identityId: string): Promise<RoleFact[]>;
   /** Send one GET, as an identity or as nobody, under every rule a tool's request is held to. The answer is never logged. */
   ask(as: string | null, url: string, headers?: Record<string, string>): Promise<AskAnswer>;
   /** As `ask`, with a header a server may believe too much, and with a cache key the proxy adds so no visitor can be given the answer. */
@@ -155,6 +158,7 @@ export async function startEgressProxy(
           case "written":
           case "identity":
           case "verified":
+          case "token-roles":
             waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed);
             return;
           case "session":
@@ -238,6 +242,10 @@ export async function startEgressProxy(
     async verify(identityId) {
       const reply = await ask(`verified:${identityId}`, { cmd: "verify", id: identityId });
       return reply.event === "verified" && reply.ok;
+    },
+    async tokenRoles(identityId) {
+      const reply = await ask(`token-roles:${identityId}`, { cmd: "token-roles", id: identityId });
+      return reply.event === "token-roles" ? reply.facts : [];
     },
     async ask(as, url, headers) {
       const id = randomUUID();

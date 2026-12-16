@@ -65,8 +65,8 @@ test("a project with both copies, and two test accounts each", async ({ page }) 
     await registerTarget(page, { name, baseUrl: `http://localhost:${port}`, profile: "Standard" });
     await page.goto("/targets");
     await page.getByRole("link", { name, exact: true }).click();
-    await addIdentity(page, "Sign-in form", { Label: "carol", Role: "user", "Sign-in address": "/login", "Username or email": "carol", Password: HEADER_USERS.carol, "Signed-in check": "/account", "Text on that page (optional)": "Signed in as carol", "Sign-out address (optional)": "/leave" });
-    await addIdentity(page, "JSON sign-in", { Label: "dave", Role: "user", "Sign-in address": "/api/login", "Username or email": "dave", Password: HEADER_USERS.dave, "Signed-in check": "/api/me" });
+    await addIdentity(page, "Sign-in form", { Label: "carol", "Role (optional)": "user", "Sign-in address": "/login", "Username or email": "carol", Password: HEADER_USERS.carol, "Signed-in check": "/account", "Text on that page (optional)": "Signed in as carol", "Sign-out address (optional)": "/leave" });
+    await addIdentity(page, "JSON sign-in", { Label: "dave", "Role (optional)": "user", "Sign-in address": "/api/login", "Username or email": "dave", Password: HEADER_USERS.dave, "Signed-in check": "/api/me" });
   }
   const rows = await query<{ path: string; method: string }>("select i.settings->>'logoutPath' as path, i.settings->>'logoutMethod' as method from scan_identities i join projects p on p.id = i.project_id where p.name = $1 and i.label = 'carol'", [PROJECT]);
   expect(rows).toEqual([{ path: "/leave", method: "POST" }, { path: "/leave", method: "POST" }]);

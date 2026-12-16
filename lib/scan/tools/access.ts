@@ -6,6 +6,7 @@ import { cleanUrl } from "@/lib/traffic/clean";
 import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
 import { StepError, StepSkip } from "../steps";
+import { withRoles } from "./roles";
 import { egressMark, egressSince, plural, storedSentence, type ToolStep } from "../tool-env";
 
 /** Ask for the same things as every identity and as nobody, and compare (lib/engine/access.ts). Reads only. */
@@ -19,14 +20,15 @@ export const accessStep: ToolStep = async (env) => {
     db.select().from(accessRules).where(eq(accessRules.targetId, env.targetId)),
   ]);
   const origin = new URL(env.baseUrl).origin;
+  const mark = egressMark(env);
   const source = env.state.source?.routes ?? [];
 
-  const subjects: Subject[] = [
+  const subjects = await withRoles(env, [
     { id: null, label: "Signed out", role: "", markers: [] },
     ...identities.map((i) => ({ id: i.id, label: i.label, role: i.role, markers: i.settings.markers ?? [], username: i.settings.username, checkUrl: origin + i.settings.checkPath })),
-  ];
+  ] satisfies Subject[]);
+  for (const { label, evidence } of env.state.roles.values()) for (const sentence of evidence) env.log.system(`${label}: ${sentence}`);
 
-  const mark = egressMark(env);
   const result = await compareAccess({
     baseUrl: env.baseUrl,
     subjects,
@@ -54,10 +56,11 @@ export const accessStep: ToolStep = async (env) => {
       result.rows.slice(i, i + 100).map((row) => ({ scanId: env.scanId, projectId: env.projectId, targetId: env.targetId, route: row.route, example: row.example ? cleanUrl(row.example) : null, source: row.source, sourceFile: row.sourceFile, cells: row.cells, createdAt: clock.now() })),
     );
   }
+  const waiting = result.waiting > 0 ? ` ${plural(result.waiting, "private text")} reached an account without a role, and ${result.waiting === 1 ? "waits" : "wait"} for a decision in the access table.` : "";
   const withoutText = identities.filter((i) => !i.settings.markers?.length);
   return {
     summary:
-      `Compared ${plural(result.rows.length, "route")} across ${plural(identities.length, "identity", "identities")} and a visitor, with ${plural(result.requests, "read")}. ${plural(result.recordsCompared, "record")} asked for by someone other than the owner. ${storedSentence(stored)}` +
+      `Compared ${plural(result.rows.length, "route")} across ${plural(identities.length, "identity", "identities")} and a visitor, with ${plural(result.requests, "read")}. ${plural(result.recordsCompared, "record")} asked for by someone other than the owner. ${storedSentence(stored)}${waiting}` +
       (withoutText.length > 0 ? ` No private text is set for ${withoutText.map((i) => i.label).join(", ")}, so a leak from there cannot be proven.` : ""),
     value: undefined,
   };

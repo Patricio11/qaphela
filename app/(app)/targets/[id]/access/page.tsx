@@ -9,7 +9,7 @@ import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { accessTable } from "@/db/queries";
 import type { AccessCell, Expectation } from "@/lib/engine/access";
-import { cellState, EXPECTED_WORD, needsDecision, OUTCOME_WORD, rowRank, ruleOf } from "@/lib/findings/access-view";
+import { accountView, cellState, EXPECTED_WORD, needsDecision, OUTCOME_WORD, rowRank, ruleOf } from "@/lib/findings/access-view";
 import { formatCount } from "@/lib/format";
 
 export const metadata = { title: "Access table" };
@@ -44,6 +44,7 @@ export default async function AccessPage({ params }: { params: Promise<{ id: str
   const { target, scan, rows, rules, findingIds, identityIds } = data;
   const readers = rows[0]?.cells.map(({ subject, label }) => ({ subject, label })) ?? [];
   const ordered = [...rows].sort((a, b) => rowRank(a.cells, a.route, rules) - rowRank(b.cells, b.route, rules) || a.route.localeCompare(b.route));
+  const accounts = (scan?.summary?.roles ?? []).map((report) => accountView(report, rows));
   const open = rows.filter((row) => row.cells.some((cell) => needsDecision(cell, ruleOf(rules, row.route, cell.subject)))).length;
   const unexpected = rows.filter((row) => rowRank(row.cells, row.route, rules) === 0).length;
 
@@ -55,6 +56,36 @@ export default async function AccessPage({ params }: { params: Promise<{ id: str
         </Link>
       </TopBar>
       <Page>
+        {accounts.length > 0 ? (
+          <Panel aria-label="Accounts">
+            <PanelHeader title="The accounts" note="What each account reached in this scan, and what the application says about its role. That is a hint for you to confirm, not proof, and never a finding." />
+            <ul>
+              {accounts.map((account) => (
+                <li key={account.id} className="border-b border-rule px-5 py-4 last:border-b-0">
+                  <h3 className="font-semibold break-words text-ink">{account.label}</h3>
+                  <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1">
+                    <dt className="text-ink-3">Role</dt>
+                    <dd className="break-words">{account.role || <span className="text-ink-2">Not set</span>}</dd>
+                    <dt className="text-ink-3">Evidence</dt>
+                    <dd className="break-words">{account.evidence.length > 0 ? account.evidence.join(" ") : <span className="text-ink-2">None found.</span>}</dd>
+                    <dt className="text-ink-3">Reached</dt>
+                    <dd className="break-words">
+                      {formatCount(account.opened)} of the routes below opened, {formatCount(account.refused)} refused it.
+                      {account.alone.length > 0 ? (
+                        <>
+                          {" "}
+                          Opened for this account only: <span className="font-mono text-[13px] break-all">{account.alone.slice(0, 10).join(", ")}</span>
+                          {account.alone.length > 10 ? `, and ${formatCount(account.alone.length - 10)} more` : null}
+                        </>
+                      ) : null}
+                    </dd>
+                  </dl>
+                  {account.question ? <p className="mt-2 font-medium text-ink">{account.question}</p> : null}
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
         <Panel aria-label="Access table">
           <PanelHeader
             title="Who can open what"

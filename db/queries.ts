@@ -90,7 +90,7 @@ export async function accessTable(db: Db, targetId: string) {
   const [target] = await db.select({ id: targets.id, name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
   if (!target) return null;
   const [[scan], rules, identities] = await Promise.all([
-    db.select({ id: scans.id, queuedAt: scans.queuedAt }).from(scans).where(and(eq(scans.targetId, targetId), sql`exists (select 1 from ${accessRoutes} where ${accessRoutes.scanId} = ${scans.id})`)).orderBy(desc(scans.queuedAt)).limit(1),
+    db.select({ id: scans.id, queuedAt: scans.queuedAt, summary: scans.summary }).from(scans).where(and(eq(scans.targetId, targetId), sql`exists (select 1 from ${accessRoutes} where ${accessRoutes.scanId} = ${scans.id})`)).orderBy(desc(scans.queuedAt)).limit(1),
     db.select({ route: accessRules.route, subject: accessRules.identityId, expected: accessRules.expected }).from(accessRules).where(eq(accessRules.targetId, targetId)),
     db.select({ id: scanIdentities.id }).from(scanIdentities).where(eq(scanIdentities.targetId, targetId)),
   ]);

@@ -6,6 +6,7 @@ import { canariesOf, canaryStore, cleanUpCanaries, createCanary } from "@/lib/wr
 import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
 import { StepError, StepSkip } from "../steps";
+import { withRoles } from "./roles";
 import { egressMark, egressSince, plural, storedSentence, type ToolStep } from "../tool-env";
 
 /**
@@ -28,10 +29,10 @@ export const writesStep: ToolStep = async (env) => {
   const missed = new Set((last?.summary?.writeTests ?? []).filter((row) => row.outcome === "untested").map((row) => row.recipe));
   const inTurn = [...recipes].sort((a, b) => Number(missed.has(b.name)) - Number(missed.has(a.name)));
   const { origin } = new URL(env.baseUrl);
-  const subjects: Subject[] = [
+  const subjects = await withRoles(env, [
     { id: null, label: "Signed out", role: "", markers: [] },
     ...identities.map((i) => ({ id: i.id, label: i.label, role: i.role, markers: i.settings.markers ?? [], username: i.settings.username, checkUrl: origin + i.settings.checkPath })),
-  ];
+  ] satisfies Subject[]);
   const store = canaryStore(db, clock, { projectId: env.projectId, targetId: env.targetId, scanId: env.scanId });
   const going = () => {
     if (env.signal.aborted) throw new StepError("Cancelled.");

@@ -106,7 +106,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               </>
             ) : null}
             <dt className="text-ink-3">Identities</dt>
-            <dd className="break-words">{identities.length > 0 ? identities.map((i) => `${i.label} (${i.role})`).join(", ") : "None: the scan saw what a visitor sees."}</dd>
+            <dd className="break-words">{identities.length > 0 ? identities.map((i) => `${i.label} (${i.role || "no role set"})`).join(", ") : "None: the scan saw what a visitor sees."}</dd>
             {scan.summary ? (
               <>
                 <dt className="text-ink-3">Requests</dt>

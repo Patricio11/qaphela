@@ -42,13 +42,16 @@ test.afterAll(() => {
 
 const targetId = async (name: Copy) => (await query<{ id: string }>("select t.id from targets t join projects p on p.id = t.project_id where p.name = $1 and t.name = $2", [PROJECT, name]))[0]?.id ?? "";
 
-async function addIdentity(page: Page, name: keyof typeof ACCESS_USERS) {
+/** In the fixed copy nobody has a role, not even the administrator, who reads everybody's records there by right. In the other, bob has none. */
+const hasRole = (copy: Copy, name: string) => copy === "Harbour vulnerable" && name !== "bob";
+
+async function addIdentity(page: Page, name: keyof typeof ACCESS_USERS, role: string) {
   const user = ACCESS_USERS[name];
   await page.getByRole("button", { name: "Add identity" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "How it signs in" }).click();
   await page.getByRole("option", { name: "JSON sign-in" }).click();
-  const fields = { Label: name, Role: user.role, "Sign-in address": "/api/login", "Username field": "email", "Password field": "password", "Username or email": name, Password: user.password, "Signed-in check": "/me", "Private text (optional)": user.note };
+  const fields = { Label: name, "Role (optional)": role, "Sign-in address": "/api/login", "Username field": "email", "Password field": "password", "Username or email": name, Password: user.password, "Signed-in check": "/me", "Private text (optional)": user.note };
   for (const [label, value] of Object.entries(fields)) await dialog.getByLabel(label, { exact: true }).fill(value);
   await dialog.getByRole("checkbox", { name: /dedicated test account/ }).check();
   await dialog.getByRole("button", { name: "Add identity" }).click();
@@ -87,7 +90,7 @@ test("a project with its source, two copies of the app, and three test accounts 
     await registerTarget(page, { name, baseUrl: `http://localhost:${port}`, profile: "Standard" });
     await page.getByRole("link", { name, exact: true }).click();
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
-    for (const user of ["alice", "bob", "carol"] as const) await addIdentity(page, user);
+    for (const user of ["alice", "bob", "carol"] as const) await addIdentity(page, user, hasRole(name as Copy, user) ? ACCESS_USERS[user].role : "");
     await expect(page.getByRole("region", { name: "Identities" })).toContainText(ACCESS_USERS.carol.note);
   }
   await page.getByRole("link", { name: "Access table" }).click();
@@ -201,6 +204,12 @@ test("the fixed copy: nothing is reported", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/targets/${await targetId("Harbour fixed")}/access`);
   await expect(page.getByRole("link", { name: "Not expected" })).toHaveCount(0);
+  // The administrator has no role here and reads what is not its own. That is a question, and no finding.
+  const carol = page.getByRole("region", { name: "Accounts" }).getByRole("listitem").filter({ has: page.getByRole("heading", { name: "carol" }) });
+  await expect(carol).toContainText("The answer at /api/profile says role: admin.");
+  await expect(carol).toContainText("it looks like an administrator");
+  await expect(page.getByRole("row").filter({ has: page.getByText("/orders/{id}", { exact: true }) })).toContainText("Needs a decision");
+  await expect(page.getByRole("region", { name: "Accounts" })).toContainText("It looks like an ordinary account and was judged as one.");
   await page.screenshot({ path: `${SHOTS}/p3b-access-fixed.png`, fullPage: true });
 });
 

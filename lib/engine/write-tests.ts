@@ -1,7 +1,8 @@
 import { type WriteAsk, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import { idBody, type Lookup, noSuchId, recipeBody, recipeType, recordGone, recordPath, requestName, valueAt, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Answer, Subject } from "./access";
-import { isElevated, markersIn } from "./access-parts";
+import { markersIn } from "./access-parts";
+import { mayBeMeant, standing, whyMeant } from "./roles";
 import type { ObservationDraft } from "./types";
 import { changeDraft, readDraft } from "./write-findings";
 
@@ -96,6 +97,8 @@ const LIMIT = /\bthe limit of\b/i;
 const failed = (status: number) => status === 429 || status >= 500 || status === 0;
 const label = (subject: Subject) => (subject.id === null ? null : subject.label);
 
+const RANK = { ordinary: 0, unknown: 1, elevated: 2 } as const;
+
 export async function testWrites(input: WriteInput): Promise<WriteTestResult> {
   return new WriteTests(input).run();
 }
@@ -130,7 +133,7 @@ class WriteTests {
     if (remove) plan.push({ action: "delete", request: requestName(remove.method, remove.path, remove.body?.query), run: (canary, viewers, tell) => this.testDelete(canary, viewers, tell) });
 
     // An ordinary account's record is the one that has to be safe from others.
-    const owners = [...this.identities].sort((a, b) => Number(isElevated(a.role)) - Number(isElevated(b.role)));
+    const owners = [...this.identities].sort((a, b) => RANK[standing(a)] - RANK[standing(b)]);
     let canary: Canary | null = null;
     let why = "No identity is signed in.";
     for (const owner of owners) {
@@ -144,7 +147,7 @@ class WriteTests {
     }
     const owner = canary?.owner ?? owners[0];
     // An administrator last: what it deletes is then not missed by anybody after it.
-    const others = this.input.subjects.filter((one) => one.id !== owner?.id).sort((a, b) => Number(isElevated(a.role)) - Number(isElevated(b.role)));
+    const others = this.input.subjects.filter((one) => one.id !== owner?.id).sort((a, b) => RANK[standing(a)] - RANK[standing(b)]);
     const viewers: Subject[] = [];
     const twins = new Map<Subject, string>();
     for (const viewer of canary ? others : []) {
@@ -306,11 +309,6 @@ class WriteTests {
     }
   }
 
-  /** An administrator may be meant to. Only a person can say, so it is not a finding. */
-  private mayBeMeant(viewer: Subject, owner: Subject): boolean {
-    return isElevated(viewer.role) && !isElevated(owner.role);
-  }
-
   private report(draft: ObservationDraft, viewer: Subject): void {
     this.findings.push({ draft, as: label(viewer) });
   }
@@ -329,7 +327,7 @@ class WriteTests {
       // The marker is not in the request, so nothing can have repeated it. This shows that the id is what brings the record.
       if (road.post?.idField !== null && holds(await this.open(canary, road, viewer.id, true))) throw new Unclear("The record also came when one that does not exist was asked for.");
       if (!road.post && this.input.mayRead(recipe.read.path, viewer.id)) return tell(viewer, "held", "It can read the record, and a person decided that it may.");
-      if (this.mayBeMeant(viewer, owner)) return tell(viewer, "ask", `It can read ${owner.label}'s record. An administrator may be meant to.`);
+      if (mayBeMeant(viewer, owner)) return tell(viewer, "ask", `It can read ${owner.label}'s record. ${whyMeant(viewer)}`);
       this.report(readDraft({ origin: this.input.origin, recipe, post: road.post, owner, viewer, marker, id: canary.id, answer: first }), viewer);
       tell(viewer, "broken", `It can read ${owner.label}'s record.`);
     });
@@ -359,7 +357,7 @@ class WriteTests {
       if (!first.shown && first.seen.text !== was) throw new Unclear(`It answered ${first.answer.status}, and the record then held something else than before, but not what was sent. Look at it by hand.`);
       if (!first.shown) return tell(viewer, first.answer.problem || failed(first.answer.status) ? "unclear" : "held", `It answered ${first.answer.status}, and the record was as before.`);
       // Nothing is claimed, so it is not done twice.
-      if (this.mayBeMeant(viewer, owner)) return tell(viewer, "ask", `It can change ${owner.label}'s record. An administrator may be meant to.`);
+      if (mayBeMeant(viewer, owner)) return tell(viewer, "ask", `It can change ${owner.label}'s record. ${whyMeant(viewer)}`);
       const second = await write(viewer);
       if (second.seen.state === "there") before = second.seen.text;
       if (second.seen.state !== "there" || !second.shown) throw new Unclear("The change showed once and not the second time.");
@@ -388,9 +386,9 @@ class WriteTests {
       const first = await this.destroy(lost, viewer.id);
       if ((await gone(lost)) === null) return tell(viewer, first.problem || failed(first.status) ? "unclear" : "held", `It answered ${first.status}, and the record was still there.`);
       left = null;
-      if (this.mayBeMeant(viewer, owner)) {
+      if (mayBeMeant(viewer, owner)) {
         await this.input.remove(lost.marker);
-        return tell(viewer, "ask", `It can delete ${owner.label}'s record. An administrator may be meant to.`);
+        return tell(viewer, "ask", `It can delete ${owner.label}'s record. ${whyMeant(viewer)}`);
       }
       // A new record that the owner can read while the first is gone: the owner is signed in, and the target answers.
       const victim = await this.another(given);

@@ -257,7 +257,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let source: SourceSummary | undefined;
   let running: EgressProxy | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
   const keepExchanges = async () => {
     const recorded = recordings.flatMap((list) => list.splice(0));
     for (const e of recorded) {
@@ -365,7 +365,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
-    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);
@@ -389,7 +389,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       subjectType: "scan",
       subjectId: scanId,
       projectId,
-      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined, source: undefined } : { error },
+      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined, source: undefined, roles: undefined } : { error },
     });
   }
   return "finished";

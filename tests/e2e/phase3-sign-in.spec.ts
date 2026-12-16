@@ -47,7 +47,7 @@ test("an account with two-factor codes signs in, also right after a code was use
   const fill = async (fields: Record<string, string>) => {
     for (const [label, value] of Object.entries(fields)) await dialog.getByLabel(label, { exact: true }).fill(value);
   };
-  await fill({ Label: "alice", Role: "user", "Sign-in address": "/login", "Username or email": "alice", Password: ALICE_PASSWORD, "Signed-in check": "/home" });
+  await fill({ Label: "alice", "Role (optional)": "user", "Sign-in address": "/login", "Username or email": "alice", Password: ALICE_PASSWORD, "Signed-in check": "/home" });
   await dialog.getByRole("checkbox", { name: /authenticator app/ }).check();
   await dialog.getByRole("checkbox", { name: /dedicated test account/ }).check();
   // A code is what people reach for first.
@@ -88,7 +88,7 @@ test("single sign-on in a window: cancelled keeps nothing, done keeps the sessio
   await expect(dialog.getByRole("checkbox", { name: /authenticator app/ })).not.toBeChecked();
   await dialog.getByRole("combobox", { name: "How it signs in" }).click();
   await page.getByRole("option", { name: "By hand, in a browser window" }).click();
-  for (const [label, value] of Object.entries({ Label: "bob", Role: "user", "Sign-in address": "/sso", "Signed-in check": "/home" })) await dialog.getByLabel(label, { exact: true }).fill(value);
+  for (const [label, value] of Object.entries({ Label: "bob", "Role (optional)": "user", "Sign-in address": "/sso", "Signed-in check": "/home" })) await dialog.getByLabel(label, { exact: true }).fill(value);
   await expect(dialog.getByLabel("Password", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/p3s-by-hand-form.png` });
   await dialog.getByRole("checkbox", { name: /dedicated test account/ }).check();

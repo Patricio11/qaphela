@@ -2,6 +2,7 @@ import type Docker from "dockerode";
 import type { IdentityRef } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
+import type { RoleReport } from "@/lib/engine/roles";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
@@ -25,6 +26,8 @@ export interface ScanState {
   imported: Set<string>;
   /** What the browser crawl, which starts from the front page alone, came to by itself: "identity address". An address can be in both. */
   linked: Set<string>;
+  /** What the application says about the role of each identity, by identity id. Filled by the first step that needs it. */
+  roles: Map<string, RoleReport>;
   /** The confirmed recipes the proxy was started with, or why it was started without any. */
   writes: { recipes: WriteRecipe[]; refused: string | null };
   recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };

@@ -26,6 +26,7 @@ import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
 import { type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
+import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
 import type { FormToken } from "./recipes.ts";
@@ -1138,6 +1139,8 @@ export function createWriter(config: ProxyConfig, door: (as: string | null) => E
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
   | { cmd: "verify"; id: string }
+  /** What the token of this identity says about its role. Nothing else of the token comes back. */
+  | { cmd: "token-roles"; id: string }
   | { cmd: "record"; on: boolean }
   /** `as`: the identity to ask as, or null for nobody. `id` only ties the answer to the question. */
   | { cmd: "ask"; id: string; as: string | null; url: string; headers?: Record<string, string> }
@@ -1162,6 +1165,7 @@ export type ProxyReply =
   | { event: "identity"; id: string; ok: true; port: number }
   | { event: "identity"; id: string; ok: false; reason: string }
   | { event: "verified"; id: string; ok: boolean }
+  | { event: "token-roles"; id: string; facts: RoleFact[] }
   | ({ event: "answer"; id: string; ok: true; key?: string } & AskAnswer)
   | { event: "session-facts"; id: string; ok: true; facts: SessionFacts }
   | { event: "session-facts"; id: string; ok: false; reason: string }
@@ -1274,6 +1278,9 @@ if (rawConfig) {
         (got) => write({ event: "answer", id, ok: true, ...got }),
         (error: unknown) => write({ event: "answer", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),
       );
+    } else if (command.cmd === "token-roles") {
+      const session = sessions.get(command.id);
+      write({ event: "token-roles", id: command.id, facts: session ? tokenRoles(session.credentials()) : [] });
     } else if (command.cmd === "verify") {
       const { id } = command;
       void (sessions.get(id)?.verify() ?? Promise.resolve(false)).then((ok) => write({ event: "verified", id, ok }));
