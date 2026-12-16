@@ -345,9 +345,10 @@ describe("reading a body", () => {
   it("takes no longer than its length, whatever is in it: one page must not be able to hold up a scan", () => {
     for (const piece of ["name=", '"', '\\"', '"a":', `"a"${" ".repeat(300)}`, 'name="a"\r\na\r\n', 'name="a"\r\n\r\n', "&_method=", "&", "\r\n", "mutation ", "mutation#", "mutation,", '"mutation ', '["', "[[", "{", "GET / HTTP/", 'a={"', '"{\\"', "8.", '"""']) {
       const body = Buffer.from(piece.repeat(Math.ceil(BODY_LIMIT / piece.length)).slice(0, BODY_LIMIT));
-      const start = performance.now();
+      const start = process.threadCpuUsage();
       bodyRefusal(body, undefined, rules);
-      expect(performance.now() - start, JSON.stringify(piece.slice(0, 20))).toBeLessThan(5_000);
+      // The work of this thread, and not the time that passes: the other test files run beside it.
+      expect(process.threadCpuUsage(start).user / 1000, JSON.stringify(piece.slice(0, 20))).toBeLessThan(5_000);
     }
     // Each body has its own limit above. All of them together take longer on a busy computer.
   }, 120_000);

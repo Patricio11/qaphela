@@ -148,7 +148,7 @@ the next scan goes by it.
 
 **The route inventory** (`lib/engine/routes.ts`) reads the Next.js `app` and `pages` trees from the
 project's folder. A route that nothing links to and whose name says it does something (`cron`, `send`)
-is listed and not opened. **Laravel is not read yet.**
+is listed and not opened. Laravel: see "3F: Laravel" below.
 
 **The order of a scan changed.** Crawl, then sign in and compare, then the tools that send thousands of
 requests. Those tools get only what a visitor reached.
@@ -681,4 +681,38 @@ by what a link says only while signed in.
 - **Where middleware rewrites an address by itself,** the new address is not known.
 - **A write that is harmless but removes something,** such as clearing old tokens, cannot be allowed. That route
   is for a test by hand.
-- **Laravel and other frameworks** are still not read.
+- **Laravel and other frameworks** were not read when this was built. Laravel: see the next section.
+
+## 3F: Laravel (built 2026-12-16, reviewed)
+
+The route list of a Laravel app, and the same guard check on it. Everything behind it is shared with Next.js:
+the proxy, the allowances, the scan page and the access table. The source is read as text and never run.
+
+- **The route list** (`lib/engine/laravel-routes.ts`) starts where the app loads its route files:
+  `bootstrap/app.php`, or the service providers of an older app. It knows groups, prefixes, resources,
+  controllers as text or class, route files loaded by name or by a pattern, and prefixes from a config file.
+- **The guard check** (`lib/engine/laravel-changes.ts`) starts at what answers a GET, the constructor, the
+  middleware before it (global, by group, by short name, in a controller) and the service providers. It follows
+  services, interfaces, parents, traits, facades, models, jobs, listeners, form requests, resources, Livewire
+  pages and Blade templates.
+- **The first route that fits wins,** as in Laravel. A route only makes an exception for another when it is sure
+  to be there and sure to fit. One with `where`, with a domain or under an `if` never does.
+- **The same page behind `/index.php`** is refused too, and below a folder when the target's address has one.
+- **A write that more than 10 routes come to is listed once,** by its file. So it is one decision for a person.
+- **Signing out in middleware** is let be, because it is for an account that may not go on. In a route it counts.
+- **What was not understood is listed** on the scan page: route definitions, route files that nothing was seen
+  to load, routes whose code is in a package, and packages that can add routes of their own.
+
+Tried on five public apps, read only: BookStack, snipe-it, Monica, koel and Pixelfed. All 2,831 routes that are
+written out in their route files were found, compared by how each address ends. On Monica, 7 of 422 GET routes
+are refused.
+
+### What it still cannot do
+
+- **Laravel's own list was not asked.** `artisan route:list` runs the app, so it needs a container and a go-ahead.
+- **Installed packages are not read,** and routes that they add are not in the list. Known ones are named.
+- **What happens behind a model is not seen:** model events and observers, view composers and `Route::bind`.
+- **A variable whose type is not written** goes by the name of the method, and only where few classes have it.
+- **A POST to another system does not count,** as with Next.js, because many only read that way.
+- **Volt and Folio pages** are only read as templates, or not at all.
+- **Other frameworks,** such as Symfony, Yii, Django and Rails, are not read. The scan page says so.

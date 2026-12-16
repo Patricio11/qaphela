@@ -161,7 +161,7 @@ const MOST_LISTED = 50;
 /** For the scan page: what the guard knew from the source, and what it did not. */
 export function summariseSource(reading: SourceReading | undefined): SourceSummary {
   if (!reading) return { state: "none", routes: 0, changing: 0, changingRoutes: [], unread: 0, unreadFiles: [], cut: false };
-  const { routes, places, allowed, lapsed, rewrites, unread, cut } = reading;
+  const { routes, places, allowed, lapsed, rewrites, laravel, unread, cut } = reading;
   const ok = new Set(allowed.map((one) => one.place));
   const refused = places.filter((one) => one.writes.length > 0 && !ok.has(one.place));
   // What every page shares comes first: allowing or changing it there settles the most.
@@ -181,6 +181,7 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
     lapsed: short(lapsed),
     unfinished: places.filter((one) => one.cut).map((one) => one.place).slice(0, MOST_LISTED),
     rewrites,
+    ...(laravel ? { laravel: { missed: laravel.missed.length, missedList: laravel.missed.slice(0, 10), elsewhere: laravel.elsewhere, packages: laravel.packages, crowded: laravel.crowded } } : {}),
     unread: unread.length,
     unreadFiles: unread.slice(0, MOST_LISTED),
     cut,
@@ -319,7 +320,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // Before the first request: the guard must know these routes before anything can open one.
       const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
       // Read now and not when the scan was queued: what a person took back meanwhile no longer counts.
-      if (project?.repoPath) state.source = await readSource(project.repoPath, await allowancesOf(db, targetId));
+      if (project?.repoPath) state.source = await readSource(project.repoPath, await allowancesOf(db, targetId), new URL(baseUrl).pathname);
       source = summariseSource(state.source);
       for (const sentence of sourceSentences(source)) proxyStep.logger.system(sentence);
       for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).`);

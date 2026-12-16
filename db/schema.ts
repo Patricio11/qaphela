@@ -181,6 +181,8 @@ export type SourceSummary = {
   /** Places with more code than is followed. */
   unfinished?: string[];
   rewrites?: { elsewhere: number; unclear: number; middleware: boolean };
+  /** Only of a Laravel app. `missed`: route definitions that were not understood. `elsewhere`: routes whose code is not in the repository. `packages`: installed ones that add routes themselves. `crowded`: more to refuse than the proxy can be told, so it refuses every address. */
+  laravel?: { missed: number; missedList: string[]; elsewhere: number; packages: string[]; crowded: boolean };
   unread: number;
   unreadFiles: string[];
   cut: boolean;

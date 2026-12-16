@@ -3,7 +3,7 @@
  * interface never links to, which a crawl cannot. Pure: it is given file paths and their text, and
  * reads them as text. Nothing from the repository is ever run.
  *
- * Built: the Next.js `app/` and `pages/` trees. Not built yet: Laravel's route list.
+ * Here: the Next.js `app/` and `pages/` trees. Laravel's route list is in laravel-routes.ts.
  */
 
 export interface SourceFile {

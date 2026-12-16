@@ -334,7 +334,8 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
 - [x] **The route inventory (`lib/engine/routes`)**, moved here from Phase 4: routes read from
       source (the Next.js `app/` and `pages/` trees first, Laravel's route list after) as route
       template, methods and source file. It finds the routes the interface never links to. *(Next.js)*
-- [ ] **The route inventory for Laravel.** Not built.
+- [x] **The route inventory for Laravel.** *Built and reviewed 2026-12-16. Routes that installed packages
+      add are not in it. It was not compared with `artisan route:list` yet.*
 - [x] **The access table:** for every route and every identity, what is expected and what happened.
       Qaphela proposes the expected side, a person confirms it, because some sharing is deliberate.
 - [x] **The access control engine (`lib/engine/access`, our own).** For an object that belongs to A,
@@ -411,7 +412,7 @@ not create; and no credential is in any log, exchange or finding.
 
 *Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
 listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
-the Laravel route inventory, 3E and 3F are open.*
+3E and the rest of 3F are open. The Laravel route inventory is built and reviewed.*
 
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.*
@@ -424,13 +425,13 @@ the Laravel route inventory, 3E and 3F are open.*
 - [ ] Both copies of the planted app get the cases. The fixed copy stays silent.
 
 ### 3F. Closing the limits of 3D (added 2026-12-16)
-*What 3D left open, so that it is not lost. The first item is built for Next.js.*
+*What 3D left open, so that it is not lost. The first item is built for Next.js and Laravel.*
 - [ ] **The guard goes by English names.** A GET that changes something under a harmless name is still
       opened. Read the source where there is one, read what links say for visitors too, and add words
       from other languages. Without the source this can be narrowed, not closed: say so in the report.
       *Built and reviewed 2026-12-16: link labels for visitors, words from other languages, the
-      wording in the report, and the source of Next.js apps. Still open: the source of Laravel apps, which
-      needs their route inventory first.*
+      wording in the report, and the source of Next.js apps. Built and reviewed 2026-12-16: the source of
+      Laravel apps. Other frameworks are not read, and the scan page says so.*
 - [ ] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
       rewrite, in a package, or more than five calls deep.
       *Built and reviewed 2026-12-16: middleware, layouts, rewrites, the repository's own packages, and

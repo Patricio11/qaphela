@@ -19,7 +19,7 @@ export type LoadImport = (specifier: string, from: string) => Promise<SourceFile
 /** Files that only pass a name on. */
 const MAX_HOPS = 20;
 /** Pieces of code looked at for one route. Where there are more, the scan page says so. */
-const MAX_PIECES = 5000;
+export const MAX_PIECES = 5000;
 
 const TOP = /(?:export|async|function|const|let|var|class|abstract|type|interface|enum|import|declare|module)\b/y;
 const NAMED = /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([\w$]+)/;
@@ -116,7 +116,7 @@ const DIRECT: RegExp[] = [
 const LOGS = /^(?:log|logs|auditlog|auditlogs|accesslog|accesslogs|audit|audits|metric|metrics|analytics|telemetry|visit|visits|pageview|pageviews)$/;
 const SESSIONS = /^sessions?$/;
 /** Many applications add a line to a log, or move the end of the session, on every visit. That is not what the guard is for. Anything taken out of a log still is. */
-function everyVisit(verb: string, table: string): boolean {
+export function everyVisit(verb: string, table: string): boolean {
   const words = table.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const last = words.at(-1) ?? "";
   return (/^(?:insert|create|save)/i.test(verb) && (LOGS.test(last) || LOGS.test(words.slice(-2).join("")))) || (/^update/i.test(verb) && SESSIONS.test(last));
@@ -128,20 +128,19 @@ const SQL = /\b(?:INSERT\s+INTO|DELETE\s+FROM|TRUNCATE\s+TABLE|DROP\s+TABLE|inse
 /** Functions whose own code cannot be read go by their name. */
 const VERB = /^(?:delete|destroy|cancel|revoke|refund|purge|archive|deactivate|suspend|approve|reject|withdraw|charge|capture|send(?:Mail|Email|Sms|Message|Notification|Invite|Invitation|Reminder))(?=[A-Z]|$)/;
 const HARMLESS = /(?:Cookie|Cookies|Header|Headers|Param|Params|Cache|Key|Keys|Prop|Props|Query|AnimationFrame|IdleCallback)$/;
-const sounds = (name: string) => VERB.test(name) && !HARMLESS.test(name) && !/^(?:delete|cancel|destroy|reject|archive|capture|approve|charge)$/.test(name);
+export const sounds = (name: string) => VERB.test(name) && !HARMLESS.test(name) && !/^(?:delete|cancel|destroy|reject|archive|capture|approve|charge)$/.test(name);
 
 const DATABASE = /(?:^|[a-z])(?:trx?|tx|db|database|knex)$/i;
 
-interface Own {
+export interface Own {
   /** As short text. Only names of functions and tables, never a value. */
   writes: string[];
   /** Writes that are let through: see `everyVisit`. */
   passed: string[];
 }
 
-/** The writes in this piece of code itself. */
-function direct(piece: Masked): Own {
-  const own: Own = { writes: [], passed: [] };
+/** Writes in SQL that is written out. Gives back where they stand. */
+export function addSql(piece: Masked, own: Own): Set<number> {
   const sql = new Set<number>();
   for (const match of piece.text.matchAll(SQL)) {
     // Inside a text, where `code` has only spaces: a page may well say "delete from your basket".
@@ -155,6 +154,13 @@ function direct(piece: Masked): Own {
     sql.add(match.index);
     own[everyVisit(verb, name) ? "passed" : "writes"].push(`SQL ${verb}${/^[\w$.]+$/.test(name) ? ` ${name}` : ""}`);
   }
+  return sql;
+}
+
+/** The writes in this piece of code itself. */
+function direct(piece: Masked): Own {
+  const own: Own = { writes: [], passed: [] };
+  const sql = addSql(piece, own);
   // Two patterns can see the same call.
   const ends = new Set<number>();
   for (const pattern of DIRECT) {
@@ -178,6 +184,8 @@ function direct(piece: Masked): Own {
 }
 
 const ADDS = /^(?:insert|insertInto|insertOne|insertMany|create|createMany|createManyAndReturn|update|updateTable|updateOne|updateMany|upsert|save|increment|decrement|findOneAndUpdate|findByIdAndUpdate)$/;
+/** The same in Laravel. `restore` and `sync` are not among them: they undo or take away. */
+const LARAVEL_ADDS = /^(?:insertOrIgnore|insertGetId|insertUsing|updateOrCreate|updateOrInsert|updateExistingPivot|firstOrCreate|createOrFirst|createOrUpdate|(?:force)?create(?:Many)?(?:Quietly)?|(?:save|update)(?:Quietly|OrFail)|saveMany(?:Quietly)?|(?:in|de)crement(?:Quietly|Each)|touch(?:Quietly)?|push|syncWithoutDetaching|attach|markAsRead|markAsUnread)$/;
 
 /**
  * May a person allow this write on a visit? A new row or a changed one, such as a counter. Never what takes
@@ -186,8 +194,9 @@ const ADDS = /^(?:insert|insertInto|insertOne|insertMany|create|createMany|creat
 export function mayAllow(write: string): boolean {
   const what = write.replace(/ in .*$/, "");
   if (what.startsWith("SQL ")) return /^SQL (?:INSERT|UPDATE) [\w$.]+$/.test(what);
-  const parts = what.replace(/\([^()]*\)$/, "").split(".");
-  return parts.length > 1 && ADDS.test(parts.at(-1) ?? "") && !/stripe|resend|mail|transporter|sendgrid|twilio/i.test(what);
+  const parts = what.replace(/\([^()]*\)$/, "").split(/\.|::|->/);
+  const verb = parts.at(-1) ?? "";
+  return parts.length > 1 && (ADDS.test(verb) || LARAVEL_ADDS.test(verb)) && !/^payment: |stripe|resend|mail|transporter|sendgrid|twilio/i.test(what);
 }
 
 /**
@@ -511,16 +520,17 @@ const MOST_EXCEPT = 50;
 /**
  * What the proxy is told. Each route comes with the ones that the application would choose before it, and
  * with the addresses that a rewrite leads there. `refused`: the places with a write that is not allowed.
+ * `wins`: how the application chooses between two routes that fit.
  */
-export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewrites): { changes: SourceChange[]; why: Map<SourceRoute, string> } {
+export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewrites, wins: (a: SourceRoute, b: SourceRoute) => boolean = before): { changes: SourceChange[]; why: Map<SourceRoute, string> } {
   const said = new Map<SourceRoute, string[]>();
   for (const place of refused) for (const route of place.routes) said.set(route, [...new Set([...(said.get(route) ?? []), ...place.writes])]);
   const why = new Map([...said].map(([route, writes]) => [route, sayWrites(writes)]));
   const guarded = new Map<string, SourceRoute>();
   for (const route of routes) if (why.has(route) && !guarded.has(route.template)) guarded.set(route.template, route);
   const pattern = ({ template, rest }: SourceRoute): RoutePattern => ({ route: template, ...(rest ? { rest } : {}) });
-  const exceptFor = (one: Pick<SourceRoute, "template" | "rest">, files = false) => {
-    const except = routes.filter((other) => !guarded.has(other.template) && !(files && other.template.includes("{")) && before(other, one)).map(pattern).slice(0, MOST_EXCEPT);
+  const exceptFor = (one: SourceRoute, files = false) => {
+    const except = routes.filter((other) => !guarded.has(other.template) && !(files && other.template.includes("{")) && wins(other, one)).map(pattern).slice(0, MOST_EXCEPT);
     return except.length > 0 ? { except } : {};
   };
   const own = [...guarded.values()].map((route): SourceChange => ({ ...pattern(route), why: why.get(route) ?? "", ...exceptFor(route) }));
@@ -528,7 +538,7 @@ export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewr
     own.flatMap((change): SourceChange[] => {
       const from = ledTo(rewrite, change);
       // Only an address without a changing part is sure to come before a rewrite.
-      return from ? [{ ...from, why: change.why, ...(rewrites.first ? {} : exceptFor({ template: from.route, ...(from.rest ? { rest: from.rest } : {}) }, true)) }] : [];
+      return from ? [{ ...from, why: change.why, ...(rewrites.first ? {} : exceptFor({ template: from.route, methods: [], file: "", kind: "page", ...(from.rest ? { rest: from.rest } : {}) }, true)) }] : [];
     }),
   );
   const everywhere = refused.flatMap((place) => (place.patterns ?? []).map((one): SourceChange => ({ ...one, why: sayWrites(place.writes) })));
