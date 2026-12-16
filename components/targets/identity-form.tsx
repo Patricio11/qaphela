@@ -28,6 +28,8 @@ export interface IdentityFormValues {
 
 const KINDS = IDENTITY_KINDS.map((kind) => ({ value: kind, label: KIND_INFO[kind].label }));
 
+const LOGOUT_METHODS = ["GET", "POST"].map((method) => ({ value: method, label: method }));
+
 export function IdentityDialog({ targetId, inClear, identity, trigger }: { targetId: string; inClear: boolean; identity?: IdentityFormValues; trigger: ReactNode }) {
   const router = useRouter();
   const toast = useToast();
@@ -38,6 +40,7 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
   const [enabled, setEnabled] = useState(identity?.enabled ?? true);
   const [otp, setOtp] = useState(identity?.hasOtp ?? false);
   const [testAccount, setTestAccount] = useState(false);
+  const [logoutMethod, setLogoutMethod] = useState<string>(identity?.settings.logoutMethod ?? "POST");
   const settings = identity?.settings;
   const info = KIND_INFO[kind];
   const signsIn = kind === "form" || kind === "json";
@@ -50,6 +53,7 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
       setOtp(identity?.hasOtp ?? false);
       setEnabled(identity?.enabled ?? true);
       setTestAccount(false);
+      setLogoutMethod(identity?.settings.logoutMethod ?? "POST");
       setErrors({});
     }
     setOpen(next);
@@ -78,6 +82,8 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
         checkPath: text("checkPath"),
         checkText: text("checkText"),
         avoidPaths: text("avoidPaths"),
+        logoutPath: text("logoutPath"),
+        logoutMethod,
         markers: text("markers"),
         enabled,
         testAccount,
@@ -176,6 +182,12 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
             error={errors.markers}
             hint="Put a made-up text in this account's own records, such as an order note or an address, and enter it here, one per line. If it reaches anyone else, a check is missing. Without one, a leak cannot be proven. It is shown in evidence, so never use a password."
           />
+          {signsIn ? (
+            <div className="grid grid-cols-[1fr_8rem] gap-4 max-sm:grid-cols-1">
+              <Input label="Sign-out address (optional)" name="logoutPath" mono placeholder="/logout" defaultValue={settings?.logoutPath} error={errors.logoutPath} hint="Tests whether signing out ends the session on the server. Opened once, at the end, with a sign-in made for it." />
+              <Select label="Sent as" options={LOGOUT_METHODS} value={logoutMethod} onValueChange={setLogoutMethod} />
+            </div>
+          ) : null}
           <Textarea
             label="Never open (optional)"
             name="avoidPaths"

@@ -1,0 +1,119 @@
+import { cookieDrafts, toDraft } from "./header-checks";
+import type { ObservationDraft } from "./types";
+
+/**
+ * What the session check found, written down. Pure. The facts come from the egress proxy, which is the
+ * only place that holds a credential, and carry names and answers, never a value.
+ */
+
+const TOOL = "session";
+
+export interface CheckedSession {
+  cookies: { name: string; attributes: string[]; needed: boolean }[];
+  credentials: { kind: "cookie" | "header"; name: string; jwt: { alg: string; lifetime: number | null } | null; accepted: ("garbage" | "signature" | "unsigned" | "expired")[] }[];
+  fixation: boolean | null;
+  logout: { path: string; method: "GET" | "POST"; status: number; ended: boolean } | null;
+}
+
+/** Longer than a working day: a stolen token outlives the session it was stolen from. */
+const LONG = 24 * 60 * 60;
+const SHEET = "https://cheatsheetseries.owasp.org/cheatsheets";
+
+function span(seconds: number): string {
+  const [n, unit] = seconds >= 2 * 86_400 ? [Math.round(seconds / 86_400), "days"] : [Math.round(seconds / 3600), "hours"];
+  return `${n} ${unit}`;
+}
+
+export function sessionDrafts(facts: CheckedSession, who: { label: string; checkUrl: string; loginUrl: string }): ObservationDraft[] {
+  const out: ObservationDraft[] = [];
+  const check = new URL(who.checkUrl);
+  const asked = (note: string) => `GET ${check.pathname}${check.search} HTTP/1.1\nhost: ${check.host}\n(${note})`;
+  const add = (d: Omit<Parameters<typeof toDraft>[1], "confidence" | "url" | "category" | "verified"> & { url?: string; verified?: boolean }) => out.push(toDraft(TOOL, { confidence: "high", url: who.checkUrl, category: "auth", verified: true, ...d }));
+
+  for (const cookie of facts.cookies.filter((one) => one.needed)) {
+    for (const draft of cookieDrafts(cookie, { url: who.loginUrl, secure: who.loginUrl.startsWith("https:"), certain: true })) {
+      out.push(toDraft(TOOL, { ...draft, rule: draft.rule.replace("headers:", "session:"), request: `(the sign-in of ${who.label})`, response: `set-cookie: ${[`${cookie.name}=****`, ...cookie.attributes].join("; ")}` }));
+    }
+  }
+
+  for (const { kind, name, jwt, accepted } of facts.credentials) {
+    const place = kind === "cookie" ? `the cookie ${name}` : `the header ${name}`;
+    if (accepted.length > 0) {
+      const how = {
+        garbage: "random characters of the same length",
+        signature: "the same token with a wrong signature",
+        unsigned: "the same token with its signature removed and alg set to none",
+        expired: "a token that says it ended yesterday, with a wrong signature",
+      };
+      add({
+        rule: "session:forged",
+        family: "session-forged",
+        title: "A made-up session is accepted",
+        cwe: jwt ? "CWE-347" : "CWE-287",
+        severity: "critical",
+        reasons: [jwt ? "Anyone can write a token with any user's name in it and be that user." : "Anyone can be signed in without an account."],
+        param: name,
+        description: `The signed-in check opened, twice each, with ${place} holding ${accepted.map((one) => how[one]).join("; and ")}. Without ${kind === "cookie" ? "the cookie" : "the header"} it refuses, so the server looks at it and does not check it.`,
+        remediation: jwt ? "Verify the signature of every token before reading anything from it, with a fixed list of algorithms that does not hold none. Then check that it has not ended." : "Look the session up in the server's own store, and refuse one that is not there.",
+        reference: jwt ? `${SHEET}/JSON_Web_Token_for_Java_Cheat_Sheet.html` : `${SHEET}/Session_Management_Cheat_Sheet.html`,
+        request: asked(`${place} holds ${how[accepted[0] ?? "garbage"]}`),
+        response: "The signed-in page. (Not stored.)",
+      });
+    }
+    if (jwt && (jwt.lifetime === null || jwt.lifetime > LONG)) {
+      add({
+        rule: "session:lifetime",
+        family: "session-lifetime",
+        title: jwt.lifetime === null ? "A session token never ends" : "A session token is valid for a long time",
+        cwe: "CWE-613",
+        severity: jwt.lifetime === null ? "medium" : "low",
+        reasons: ["Whoever gets hold of the token can use it until it ends.", "Read from the token itself. Whether the server can end it earlier is told by the sign-out test."],
+        param: name,
+        description: jwt.lifetime === null ? `The token in ${place} has no end date.` : `The token in ${place} is valid for ${span(jwt.lifetime)}.`,
+        remediation: "Let the token end after minutes or hours, and renew it with a refresh token that the server can withdraw.",
+        reference: `${SHEET}/Session_Management_Cheat_Sheet.html`,
+        request: `(the sign-in of ${who.label})`,
+        response: `alg: ${jwt.alg}\nexp: ${jwt.lifetime === null ? "not set" : `${jwt.lifetime} seconds after it was issued`}`,
+      });
+    }
+  }
+
+  if (facts.fixation) {
+    add({
+      rule: "session:fixation",
+      family: "session-fixation",
+      title: "The session keeps its identifier when someone signs in",
+      cwe: "CWE-384",
+      severity: "high",
+      reasons: ["Someone who can plant a cookie in a victim's browser is signed in as soon as the victim is.", "Planting one takes another flaw, or shared use of a computer."],
+      param: "",
+      url: who.loginUrl,
+      description: `The cookies that ${who.label} had before the password was sent were signed in afterwards, on their own, twice.`,
+      remediation: "Make a new session identifier at every sign-in, and forget the old one.",
+      reference: "https://owasp.org/www-community/attacks/Session_fixation",
+      request: asked(`only the cookies from before ${who.label} signed in`),
+      response: "The signed-in page. (Not stored.)",
+    });
+  }
+
+  if (facts.logout && !facts.logout.ended) {
+    const { path, method, status } = facts.logout;
+    add({
+      rule: "session:logout",
+      family: "session-logout",
+      title: "Signing out does not end the session on the server",
+      cwe: "CWE-613",
+      severity: "medium",
+      reasons: ["A stolen session keeps working after its owner has signed out."],
+      param: "",
+      url: new URL(path, who.checkUrl).toString(),
+      method,
+      description: `${who.label} signed out with ${method} ${path}, which answered ${status}. The session from before then still opened the signed-in check, twice.`,
+      remediation: "End the session on the server when someone signs out. With tokens that the server does not store, keep a list of withdrawn ones until they end, and let them end soon.",
+      reference: `${SHEET}/Session_Management_Cheat_Sheet.html`,
+      request: asked(`the session of ${who.label} from before signing out`),
+      response: "The signed-in page. (Not stored.)",
+    });
+  }
+  return out;
+}

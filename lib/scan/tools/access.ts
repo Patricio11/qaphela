@@ -1,23 +1,13 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { accessRoutes, accessRules, projects, scanIdentities } from "@/db/schema";
 import { type AccessInput, compareAccess, type Subject } from "@/lib/engine/access";
-import { redactSecrets } from "@/lib/engine/redact";
-import type { ObservationDraft } from "@/lib/engine/types";
 import { inScope } from "@/lib/scope";
 import { cleanUrl } from "@/lib/traffic/clean";
 import { DENIED_HEADER } from "@/scanner-images/egress-proxy/proxy";
+import { cleanDraft } from "../clean-draft";
 import { readSourceRoutes } from "../source-routes";
 import { StepError, StepSkip } from "../steps";
 import { egressMark, egressSince, plural, storedSentence, type ToolStep } from "../tool-env";
-
-/** Rule 9: an address can carry a token in its query, and evidence quotes the address. */
-function cleanDraft(draft: ObservationDraft): ObservationDraft {
-  const { location, evidence } = draft;
-  if (location.kind !== "url" || evidence.kind !== "http") return draft;
-  const [before, after] = [new URL(location.value), new URL(cleanUrl(location.value))];
-  const request = redactSecrets(evidence.request.split(before.pathname + before.search).join(after.pathname + after.search));
-  return { ...draft, location: { ...location, value: after.toString() }, evidence: { ...evidence, request } };
-}
 
 /** Ask for the same things as every identity and as nobody, and compare (lib/engine/access.ts). Reads only. */
 export const accessStep: ToolStep = async (env) => {

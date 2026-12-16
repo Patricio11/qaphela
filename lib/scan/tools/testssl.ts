@@ -13,13 +13,15 @@ export const testsslStep: ToolStep = async (env) => {
     throw new StepSkip(`Not run: the egress proxy has no TCP relay for port ${port}.`);
   }
 
+  // What goes through the relay cannot be read, so it is open for this step and no longer.
+  await env.proxy.relay(true);
   const result = await runTool(env, {
     image: IMAGES.testssl.ref,
     ...testsslCommand({ url: env.baseUrl, relayIp: env.proxy.ip }),
     // The image's files are readable only by its own unprivileged user.
     user: "1000:1000",
     timeoutMs: 8 * 60_000,
-  });
+  }).finally(() => env.proxy.relay(false));
   const entries = parseTestsslOutput(result.stdout);
   if (!entries) throw new StepError(result.timedOut ? "testssl.sh did not finish within eight minutes and was stopped." : `testssl.sh exited with code ${result.exitCode} and wrote no report.`, result.exitCode);
   const problems = testsslProblems(entries);

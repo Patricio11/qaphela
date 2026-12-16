@@ -19,6 +19,11 @@ describe("validateTarget", () => {
     expect(result.ok && result.value.scope.pathPrefixes).toEqual(["/", "/api"]);
   });
 
+  it("keeps the application's own routing names with the scope, once each, and nothing when there are none", () => {
+    const result = validateTarget(input({ overrideNames: " X-Acme-Do\n_go, X-Acme-Do\n" }));
+    expect(result.ok && result.value.scope).toEqual({ origins: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"], overrideNames: ["X-Acme-Do", "_go"] });
+  });
+
   it.each([
     ["no name", { name: "  " }, "name"],
     ["not a URL", { baseUrl: "localhost:3000" }, "baseUrl"],
@@ -28,6 +33,8 @@ describe("validateTarget", () => {
     ["a prefix without a slash", { pathPrefixes: "api" }, "pathPrefixes"],
     ["a prefix that climbs out", { pathPrefixes: "/api/../admin" }, "pathPrefixes"],
     ["prefixes that exclude the base URL itself", { baseUrl: "http://localhost:3000/shop", pathPrefixes: "/api" }, "pathPrefixes"],
+    ["a routing name with its value", { overrideNames: "X-Acme-Do: delete" }, "overrideNames"],
+    ["a routing name that every request has", { overrideNames: "Host" }, "overrideNames"],
     ["an unknown profile", { profile: "aggressive" }, "profile"],
     ["the Deep profile without its confirmation", { profile: "deep" }, "deepConfirmed"],
     ["notes that are too long", { notes: "x".repeat(2001) }, "notes"],

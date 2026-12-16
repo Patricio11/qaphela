@@ -29,7 +29,7 @@ const SECRET = "SECRETVALUE123";
 
 // A shop that leaks its server version, names its framework, and sets a session cookie.
 const shop = http.createServer((req, res) => {
-  if (req.url === "/old") return void res.writeHead(302, { location: "/" }).end();
+  if (new URL(req.url ?? "/", "http://localhost").pathname === "/old") return void res.writeHead(302, { location: "/" }).end();
   res.writeHead(200, { "content-type": "text/html", server: "nginx/1.18.0", "x-powered-by": "Express", "set-cookie": `sid=${SECRET}; Path=/` });
   res.end("<html><head><title>Fixture shop</title></head><body>hi</body></html>");
 });
@@ -135,8 +135,12 @@ test("register a target, scan it, watch the steps, read the findings", async ({ 
   await scan(page, "Fixture shop");
   await expect(scanStatus(page)).toContainText("Done", { timeout: 90_000 });
   await expect(page.getByText(/answered 200\. 3 observation\(s\): 3 new finding\(s\), 0 seen before\./)).toBeVisible();
-  await expect(page.getByText("3 new, 0 seen before, from 3 observation(s).")).toBeVisible();
-  await expect(page.getByText("First seen in this scan")).toHaveCount(3);
+  await expect(page.getByText("8 new, 0 seen before, from 8 observation(s).")).toBeVisible();
+  await expect(page.getByText("First seen in this scan")).toHaveCount(8);
+  // Since Phase 3C, Recon also reads the headers of the answers. All five are missing from the shop's front page.
+  for (const title of ["Content Security Policy (CSP) Header Not Set", "Missing Anti-clickjacking Header", "X-Content-Type-Options Header Missing", "Cookie No HttpOnly Flag", "Cookie without SameSite Attribute"]) {
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toContainText(/GET http:\/\/localhost:4390\/(?!old)/);
+  }
 
   // The scan started at /old, followed the same-host redirect, and reports the page it landed on.
   const row = page.getByRole("listitem").filter({ hasText: "Server header discloses the exact software version" });
@@ -162,11 +166,11 @@ test("scanning again makes a second scan and the same findings, not duplicates",
   test.setTimeout(120_000);
   await scan(page, "Fixture shop");
   await expect(scanStatus(page)).toContainText("Done", { timeout: 90_000 });
-  await expect(page.getByText("0 new, 3 seen before, from 3 observation(s).")).toBeVisible();
-  await expect(page.getByText("Seen before", { exact: true })).toHaveCount(3);
+  await expect(page.getByText("0 new, 8 seen before, from 8 observation(s).")).toBeVisible();
+  await expect(page.getByText("Seen before", { exact: true })).toHaveCount(8);
 
   await page.goto("/findings");
-  await expect(page.getByRole("heading", { name: `3 findings in ${PROJECT}` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `8 findings in ${PROJECT}` })).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-1/p1-findings.png", fullPage: true });
 
   await page.goto("/scans");

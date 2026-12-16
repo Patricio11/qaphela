@@ -91,6 +91,9 @@ export type IdentitySettings = {
   checkPath: string;
   checkText?: string;
   avoidPaths?: string[];
+  /** The address that signs out, and how it is called. Only the session check opens it, with a sign-in of its own. */
+  logoutPath?: string;
+  logoutMethod?: "GET" | "POST";
   /** Texts that exist only in this account's own records. Where one turns up tells who can read them. Not a secret, and shown in evidence. */
   markers?: string[];
 };

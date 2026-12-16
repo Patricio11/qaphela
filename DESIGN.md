@@ -241,6 +241,11 @@ does not nag once Docker is back.
 - **Recorded requests (Phase 3A).** `/scans/[id]/requests`, linked from the scan page. One row per
   request, opening to the request and the answer. Where the session was, it says whose goes there.
 
+- **Sign-out address and routing names (Phase 3C).** Both optional. An identity has a sign-out address
+  and how it is sent, with one sentence saying it is opened once, at the end, with a sign-in made for
+  it. The target form has "Routing headers and fields of your own", for an application that takes a
+  method, path or site from a name only it uses.
+
 - **Disposable setting (Phase 3D).** Its own ruled warning block on the target form, separate from the
   profile, with one checkbox carrying the full sentence: this target holds only test data and can be
   reset, and Qaphela may create, change and delete its own test records on it. Off by default. A

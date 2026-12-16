@@ -18,6 +18,8 @@ export interface Scope {
   origins: ScopeOrigin[];
   /** Path prefixes, each starting with "/". ["/"] means the whole origin. */
   pathPrefixes: string[];
+  /** Names of headers and fields that decide a method, a path or a site in this application. The proxy holds what they ask for to this scope. */
+  overrideNames?: string[];
 }
 
 export type ScopeDecision = { allowed: true } | { allowed: false; reason: string };

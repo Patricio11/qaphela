@@ -353,15 +353,19 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
       frameworks believe it. One policy (`scanner-images/egress-proxy/routing.ts`) now holds all of
       them to the profile and the scope, on every way HTTP leaves the proxy. *(2026-12-15. What it
       cost in nuclei coverage, and what it does not see: `docs/completed/PHASE_3_PROGRESS.md`.)*
-- [ ] **A short list of header tests, each with a control request**, not every combination: Host and
+- [x] **A short list of header tests, each with a control request**, not every combination: Host and
       the forwarded headers, the rewrite headers some proxies trust, Origin and Referer, CORS with
       credentials, a missing, malformed or expired token. A difference counts only when it repeats
       and the control does not show it.
-- [ ] **Cache safety:** every such request carries a unique cache key, so a test can never leave a
+- [x] **Cache safety:** every such request carries a unique cache key, so a test can never leave a
       poisoned page for a real visitor.
-- [ ] **Session checks with our own identities:** does logout end the session on the server, does the
+- [x] **Session checks with our own identities:** does logout end the session on the server, does the
       session id change at login, are the cookie flags and the token's expiry and signature checked.
-- [ ] Our own checks for security headers, cookie flags and CORS, moved here from Phase 4.
+- [x] Our own checks for security headers, cookie flags and CORS, moved here from Phase 4.
+- [x] **Added while building: four limits of the proxy fix, narrowed.** Override names by their shape
+      and an application's own, calls inside calls, false client addresses and schemes, and the
+      testssl relay. *(3C built 2026-12-16. How it was proven and what it still cannot see, such as
+      a signed token that is accepted after its end: `docs/completed/PHASE_3_PROGRESS.md`.)*
 
 ### 3D. Changing what is not yours (disposable targets only)
 *Agreed on 2026-12-15. In one study of disclosed reports, 84 confirmed as broken object level

@@ -5,7 +5,8 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
-import type { AskAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
 export const EGRESS_ALIAS = "egress";
 export const EGRESS_PORT = 8080;
@@ -26,7 +27,7 @@ export function proxyConfigFor(scope: Scope, intrusive = false): ProxyConfig {
   for (const origin of allow) {
     if (LOOPBACK.has(origin.host)) hostMap[origin.host] = DOCKER_HOST;
   }
-  return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS };
+  return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS, ...(scope.overrideNames?.length ? { overrideNames: scope.overrideNames } : {}) };
 }
 
 /** What a scan may send unless its profile is intrusive: requests that only read (Rule 2). */
@@ -60,6 +61,12 @@ export interface EgressProxy {
   verify(identityId: string): Promise<boolean>;
   /** Send one GET, as an identity or as nobody, under every rule a tool's request is held to. The answer is never logged. */
   ask(as: string | null, url: string, headers?: Record<string, string>): Promise<AskAnswer>;
+  /** As `ask`, with a header a server may believe too much, and with a cache key the proxy adds so no visitor can be given the answer. */
+  probe(as: string | null, url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
+  /** Sign a signed-in identity in once more and test that session, its end included. No secret comes back. */
+  checkSession(identityId: string): Promise<SessionFacts>;
+  /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
+  relay(on: boolean): Promise<void>;
   service: ServiceHandle;
 }
 
@@ -76,6 +83,8 @@ function parseLine(line: string): ProxyLine | null {
 
 /** Longer than a sign-in can take: the check, the page, the form, its redirects and the check again. */
 const REPLY_TIMEOUT_MS = 120_000;
+/** Some forty requests, and up to half a minute of waiting for the next two-factor code. */
+const SESSION_TIMEOUT_MS = 300_000;
 
 /**
  * Start the egress proxy for a scan: on the scan network under the name `egress`, and on Docker's
@@ -114,6 +123,8 @@ export async function startEgressProxy(
             exchanges.push(parsed);
             return;
           case "answer":
+          case "session-facts":
+          case "relay":
           case "identity":
           case "verified":
             waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed);
@@ -148,12 +159,12 @@ export async function startEgressProxy(
   }
 
   const command = (value: ProxyCommand) => service.send(JSON.stringify(value));
-  const ask = (key: string, value: ProxyCommand) =>
+  const ask = (key: string, value: ProxyCommand, timeoutMs = REPLY_TIMEOUT_MS) =>
     new Promise<ProxyReply>((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(key);
         reject(new Error("The egress proxy did not answer in time."));
-      }, REPLY_TIMEOUT_MS);
+      }, timeoutMs);
       waiting.set(key, (reply) => {
         clearTimeout(timer);
         waiting.delete(key);
@@ -192,6 +203,20 @@ export async function startEgressProxy(
       const reply = await ask(`answer:${id}`, { cmd: "ask", id, as, url, ...(headers ? { headers } : {}) });
       if (reply.event !== "answer" || !reply.ok) throw new Error(reply.event === "answer" && !reply.ok ? reply.reason : "No answer.");
       return { status: reply.status, headers: reply.headers, body: reply.body, truncated: reply.truncated };
+    },
+    async probe(as, url, headers, key) {
+      const id = randomUUID();
+      const reply = await ask(`answer:${id}`, { cmd: "probe", id, as, url, ...(headers ? { headers } : {}), ...(key ? { key } : {}) });
+      if (reply.event !== "answer" || !reply.ok) throw new Error(reply.event === "answer" && !reply.ok ? reply.reason : "No answer.");
+      return { status: reply.status, headers: reply.headers, body: reply.body, truncated: reply.truncated, key: reply.key ?? "" };
+    },
+    async checkSession(identityId) {
+      const reply = await ask(`session-facts:${identityId}`, { cmd: "session-check", id: identityId }, SESSION_TIMEOUT_MS);
+      if (reply.event !== "session-facts" || !reply.ok) throw new Error(reply.event === "session-facts" && !reply.ok ? reply.reason : "No answer.");
+      return reply.facts;
+    },
+    async relay(on) {
+      await ask("relay:relay", { cmd: "relay", on });
     },
   };
 }

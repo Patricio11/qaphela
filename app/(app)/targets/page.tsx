@@ -104,6 +104,7 @@ export default async function TargetsPage() {
                           name: target.name,
                           baseUrl: target.baseUrl,
                           pathPrefixes: target.scope.pathPrefixes.join("\n"),
+                          overrideNames: target.scope.overrideNames?.join("\n") ?? "",
                           profile: target.profile,
                           notes: target.notes ?? "",
                         }}

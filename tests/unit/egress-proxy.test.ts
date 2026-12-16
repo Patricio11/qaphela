@@ -241,7 +241,7 @@ describe("scoped TCP relay", () => {
   });
 
   it("pipes bytes to the one registered origin, whatever the client sends, and logs it", async () => {
-    const upstream = net.createServer((socket) => socket.on("data", (chunk) => socket.write(`echo:${chunk.toString()}`)));
+    const upstream = net.createServer((socket) => socket.on("data", (chunk) => socket.write(`echo:${chunk.toString("latin1")}`)));
     const upstreamPort = await listen(upstream);
     const log: ProxyLogEntry[] = [];
     const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 200 };
@@ -249,7 +249,7 @@ describe("scoped TCP relay", () => {
     const relayPort = await listen(relay);
 
     const reply = await new Promise<string>((resolve, reject) => {
-      const socket = net.connect(relayPort, "127.0.0.1", () => socket.write("CONNECT evil.test:443 HTTP/1.1\n\n"));
+      const socket = net.connect(relayPort, "127.0.0.1", () => socket.write("\x16\x03\x01 evil.test:443"));
       socket.on("data", (chunk) => {
         resolve(chunk.toString());
         socket.end();
@@ -257,9 +257,44 @@ describe("scoped TCP relay", () => {
       socket.on("error", reject);
     });
     // The bytes are carried as they are: the destination was fixed when the relay was made.
-    expect(reply).toBe("echo:CONNECT evil.test:443 HTTP/1.1\n\n");
+    expect(reply).toBe("echo:\x16\x03\x01 evil.test:443");
     expect(log).toEqual([expect.objectContaining({ kind: "relay", method: "TCP", host: "localhost", port: upstreamPort, decision: "allow", status: 200 })]);
     await close(relay);
+    await close(upstream);
+  });
+
+  it("carries TLS only, up to a size, for the first container that connects, and nothing once it is shut", async () => {
+    let reached = Buffer.alloc(0);
+    const upstream = net.createServer((socket) => void socket.on("error", () => {}).on("data", (chunk) => (reached = Buffer.concat([reached, Buffer.from(chunk)]))));
+    const upstreamPort = await listen(upstream);
+    const log: ProxyLogEntry[] = [];
+    const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 300 };
+    const relay = createTcpRelay(config, { host: "localhost", port: upstreamPort }, (entry) => log.push(entry));
+    const relayPort = await new Promise<number>((resolve) => relay.listen(0, "0.0.0.0", () => resolve((relay.address() as AddressInfo).port)));
+    /** Send, wait for the connection to end, and return what reached the target. */
+    const send = (parts: (string | Buffer)[], from = "127.0.0.1") => {
+      reached = Buffer.alloc(0);
+      return new Promise<Buffer>((resolve) => {
+        const socket = net.connect({ port: relayPort, host: "127.0.0.1", localAddress: from }, async () => {
+          for (const part of parts) {
+            socket.write(Buffer.isBuffer(part) ? part : Buffer.from(String(part), "latin1"));
+            await new Promise((next) => setTimeout(next, 30));
+          }
+        });
+        socket.on("error", () => {});
+        socket.on("close", () => resolve(reached));
+      });
+    };
+    expect((await send(["\x16\x03\x01hello"])).toString("latin1")).toBe("\x16\x03\x01hello");
+    expect((await send(["\x80\x2e", "\x01\x00\x02"])).toString("latin1")).toBe("\x80\x2e\x01\x00\x02");
+    for (const plain of ["DELETE /x HTTP/1.1\r\n\r\n", "\x80\x2e\x02", "\x17\x03\x03"]) expect((await send([plain])).length, plain).toBe(0);
+    expect(log.at(-1)).toMatchObject({ decision: "deny", reason: "the relay carries TLS only" });
+    expect((await send(["\x16", Buffer.alloc(300 * 1024)])).length).toBeLessThanOrEqual(256 * 1024);
+    expect(log.at(-1)).toMatchObject({ decision: "deny", reason: "the relay carried more than a TLS test sends" });
+    expect((await send(["\x16\x03\x01hello"], "127.0.0.2")).length).toBe(0);
+    expect(log.at(-1)).toMatchObject({ decision: "deny", reason: "the relay is in use by another container" });
+    await relay.shut();
+    expect((await send(["\x16\x03\x01hello"])).length).toBe(0);
     await close(upstream);
   });
 
@@ -443,12 +478,13 @@ describe("a connection that never opens", () => {
   });
 
   it("is tried once more by the TCP relay too", async () => {
-    const { upstream, port, log, config } = await setup((_req, res) => res.end("relayed"));
+    const { upstream, port, log, config } = await setup(() => {});
+    upstream.on("connection", (socket) => socket.end("relayed"));
     const relay = createTcpRelay(config, { host: "slow.test", port }, (entry) => log.push(entry));
     const relayPort = await listen(relay);
     const attempts = swallow(1);
     const reply = await new Promise<string>((resolve, reject) => {
-      const socket = net.connect(relayPort, "127.0.0.1", () => socket.write("GET / HTTP/1.1\r\nHost: slow.test\r\nConnection: close\r\n\r\n"));
+      const socket = net.connect(relayPort, "127.0.0.1", () => socket.write("\x16\x03\x01"));
       let text = "";
       socket.on("data", (chunk) => (text += chunk));
       socket.on("error", reject);

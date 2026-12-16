@@ -16,15 +16,17 @@
  * It never follows a redirect itself: the scanner receives the 3xx and must ask again through
  * the proxy, where the new host is checked like any other.
  */
+import { randomBytes } from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import readline from "node:readline";
-import { type Duplex, duplexPair } from "node:stream";
+import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
 import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
+import { checkSession, type SessionFacts } from "./session-check.ts";
 
 export interface AllowedOrigin {
   host: string;
@@ -61,6 +63,8 @@ export interface ProxyConfig {
    * JavaScript running in the crawler's browser, tries to send. Default: every method.
    */
   methods?: string[];
+  /** Headers and fields that decide a method, a path or a site in this application, as a person entered them. Held to the rules like the known ones (routing.ts). */
+  overrideNames?: string[];
 }
 
 export interface ProxyLogEntry {
@@ -186,20 +190,26 @@ export function hostHeaderAllowed(config: ProxyConfig, header: string | undefine
 /**
  * A host in a forwarded header. Stricter than the Host header: the port has to be registered too, and
  * a name under `.invalid` does not pass. A cache in front of the target does not know this header, so
- * it could keep a page that was made for a test and give it to a visitor.
+ * it could keep a page that was made for a test and give it to a visitor. Only a probe, which the
+ * proxy itself gave a cache key that nobody else asks for, may name one.
  */
-function forwardedHostAllowed(config: ProxyConfig, value: string): boolean {
+function forwardedHostAllowed(config: ProxyConfig, value: string, probe = false): boolean {
   const match = /^(\[[0-9a-f:.]+\]|[^:@/\\\s,]+)(?::(\d{1,5}))?$/i.exec(value);
   if (!match?.[1]) return false;
   const host = normaliseHost(match[1]);
+  if (probe && host.endsWith(".invalid")) return true;
   return config.allow.some((o) => normaliseHost(o.host) === host && (match[2] === undefined || o.port === Number(match[2])));
 }
 
 /** What a second method, path or site in a request is held to: what the request line is held to. `guard`: why a signed-in scan would not open a path. */
-function routeRules(config: ProxyConfig, target: { host: string; port: number }, guard: (path: string) => string | null = () => null): RouteRules {
+function routeRules(config: ProxyConfig, target: { secure: boolean; host: string; port: number; probe?: boolean }, guard: (path: string) => string | null = () => null): RouteRules {
   const rules: RouteRules = {
     method: (method) => methodAllowed(config, method),
-    host: (host) => forwardedHostAllowed(config, host),
+    host: (host) => forwardedHostAllowed(config, host, target.probe),
+    scheme: target.secure ? "https" : "http",
+    port: target.port,
+    own: config.overrideNames,
+    probe: target.probe,
     path: (path) => {
       const address = decide(config, target.host, target.port, path.split(/[?#]/)[0]);
       return address.allow ? (guard(path) ?? queryRefusal(path, rules)?.reason ?? null) : address.reason;
@@ -263,6 +273,8 @@ interface Target {
   port: number;
   /** Path and query, as they go on the request line. */
   path: string;
+  /** One of our own header checks. Only `probe` sets it, and only after it added a cache key. */
+  probe?: boolean;
 }
 
 const originOf = (t: Target) => {
@@ -335,7 +347,19 @@ export interface AskAnswer {
 export interface EgressServer extends http.Server {
   /** Send one GET from inside the proxy. It takes the same road as a tool's request, so every rule applies to it. */
   ask(url: string, headers?: Record<string, string>): Promise<AskAnswer>;
+  /**
+   * Send one GET with a header that a server may believe too much. The proxy adds a cache key to the
+   * address, so that no cache can give the answer to a visitor. Pass a key back to ask for the same
+   * cached page again; one that this proxy did not make is refused.
+   */
+  probe(url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
 }
+
+export type ProbeAnswer = AskAnswer & { key: string };
+/** The name of the cache key in the address. */
+export const CACHE_KEY = "qaphela";
+/** The headers a probe may set. Each still has to pass the rules: a host is registered or ends in `.invalid`, a path is in scope. */
+const PROBE_HEADERS = new Set(["host", "x-forwarded-host", "x-host", "forwarded", "x-forwarded-proto", "x-forwarded-for", "x-original-url", "x-rewrite-url", "origin", "referer"]);
 
 const ASK_BODY = 256 * 1024;
 /** Headers a check may set. Who is asking, and which site, are never among them. */
@@ -559,7 +583,7 @@ export function createEgressProxy(
   });
 
   // What comes out of a tunnel, decrypted or plain, is parsed as HTTP here and checked like any other request.
-  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number }>();
+  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean }>();
   const inside = http.createServer((req, res) => {
     const tunnel = tunnels.get(req.socket);
     const path = req.url ?? "/";
@@ -626,20 +650,19 @@ export function createEgressProxy(
     else client.once("data", begin);
   });
 
-  const ask = (raw: string, headers: Record<string, string> = {}): Promise<AskAnswer> =>
+  const question = (raw: string, headers: Record<string, string>, probing = false): Promise<AskAnswer> =>
     new Promise((resolve, reject) => {
       const url = new URL(raw);
       const secure = url.protocol === "https:";
       if (!secure && url.protocol !== "http:") throw new Error("Only http and https can be asked.");
       const [client, serverSide] = duplexPair();
-      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)) });
+      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}) });
       inside.emit("connection", serverSide);
-      const allowed = Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name)));
       const request = http.request({
         createConnection: () => client as net.Socket,
         method: "GET",
         path: url.pathname + url.search,
-        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", ...allowed, host: url.host, connection: "close" },
+        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", host: url.host, ...headers, connection: "close" },
       });
       request.on("error", reject);
       request.on("response", (res) => {
@@ -664,7 +687,22 @@ export function createEgressProxy(
       request.end();
     });
 
-  return Object.assign(server, { ask });
+  const ask = (raw: string, headers: Record<string, string> = {}) => question(raw, Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name))));
+  const keys = new Set<string>();
+  const probe = async (raw: string, headers: Record<string, string> = {}, key?: string): Promise<ProbeAnswer> => {
+    if (key !== undefined && !keys.has(key)) throw new Error("That cache key was not made by this proxy.");
+    const lower = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+    const wrong = Object.keys(lower).find((name) => !PROBE_HEADERS.has(name));
+    if (wrong !== undefined) throw new Error(`A probe does not set the header ${wrong.slice(0, 60)}.`);
+    const used = key ?? randomBytes(8).toString("hex");
+    keys.add(used);
+    const url = new URL(raw);
+    // Added to the text, so the rest of the query stays as it was written.
+    url.search = `${url.search === "" ? "?" : `${url.search}&`}${CACHE_KEY}=${used}`;
+    return { ...(await question(url.toString(), lower, true)), key: used };
+  };
+
+  return Object.assign(server, { ask, probe });
 }
 
 /**
@@ -796,6 +834,10 @@ export function createSender(config: ProxyConfig, identity: IdentityConfig, log:
  * port 443 is piped to the one registered host that has port 443, and to nothing else. The
  * destination is fixed when the proxy starts; nothing the client sends can change it.
  *
+ * What it carries cannot be read, so it is kept small instead: the worker opens it for the one step
+ * that needs it, the first container to connect is the only one that may, it carries TLS and nothing
+ * else, and only so many bytes.
+ *
  * A port is skipped when it is the proxy's own port, or when two allowed origins share it (the
  * relay could not tell which one was meant).
  */
@@ -815,14 +857,24 @@ export function createTcpRelay(
   origin: AllowedOrigin,
   log: (entry: ProxyLogEntry) => void,
   now: () => Date = () => new Date(),
-): net.Server {
+): net.Server & { shut(): Promise<void> } {
   const pace = createPacer(config.maxRps);
-  return net.createServer((client) => {
+  let owner: string | undefined;
+  const clients = new Set<net.Socket>();
+  const relay = net.createServer((client) => {
+    clients.add(client);
+    client.on("close", () => clients.delete(client));
     const base = { event: "request" as const, at: now().toISOString(), kind: "relay" as const, method: "TCP", host: origin.host, port: origin.port };
     const decision = decide(config, origin.host, origin.port);
     client.on("error", () => {});
     if (!decision.allow) {
       log({ ...base, decision: "deny", reason: decision.reason });
+      client.destroy();
+      return;
+    }
+    owner ??= client.remoteAddress;
+    if (client.remoteAddress !== owner) {
+      log({ ...base, decision: "deny", reason: "the relay is in use by another container" });
       client.destroy();
       return;
     }
@@ -837,7 +889,12 @@ export function createTcpRelay(
       const upstream = net.connect(origin.port, upstreamHost, () => {
         log({ ...base, decision: "allow", status: 200 });
         upstream.pipe(client);
-        client.pipe(upstream);
+        const refuse = (reason: string) => {
+          log({ ...base, decision: "deny", reason });
+          client.destroy();
+          upstream.destroy();
+        };
+        client.pipe(onlyTls(refuse)).pipe(upstream);
         closeWhenIdle(client, upstream, config.idleMs ?? 10_000);
       });
       upstream.on("close", () => clearTimeout(timer));
@@ -856,6 +913,38 @@ export function createTcpRelay(
     if (wait <= 0) open();
     else setTimeout(open, wait);
   });
+  return Object.assign(relay, {
+    shut: () =>
+      new Promise<void>((resolve) => {
+        relay.close(() => resolve());
+        for (const client of clients) client.destroy();
+      }),
+  });
+}
+
+/** More than testssl.sh sends on one connection. */
+const RELAY_BYTES = 256 * 1024;
+
+/** Lets a connection through that opens as TLS does, or as SSL 2 did, up to a number of bytes. */
+function onlyTls(refuse: (reason: string) => void): Transform {
+  let sent = 0;
+  let held: Buffer = Buffer.alloc(0);
+  let known = false;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      sent += chunk.length;
+      if (sent > RELAY_BYTES) return refuse("the relay carried more than a TLS test sends");
+      if (known) return done(null, chunk);
+      held = Buffer.concat([held, chunk]);
+      // A TLS record of the type handshake, or an SSL 2 length followed by a client hello.
+      const first = held[0] ?? 0;
+      if (first !== 0x16 && first < 0x80) return refuse("the relay carries TLS only");
+      if (first !== 0x16 && held.length < 3) return done();
+      if (first !== 0x16 && held[2] !== 1) return refuse("the relay carries TLS only");
+      known = true;
+      done(null, held);
+    },
+  });
 }
 
 /** What the worker can ask of a running proxy, one JSON line each on stdin. Credentials arrive this way and no other: not in the environment, not on a command line. */
@@ -864,14 +953,23 @@ export type ProxyCommand =
   | { cmd: "verify"; id: string }
   | { cmd: "record"; on: boolean }
   /** `as`: the identity to ask as, or null for nobody. `id` only ties the answer to the question. */
-  | { cmd: "ask"; id: string; as: string | null; url: string; headers?: Record<string, string> };
+  | { cmd: "ask"; id: string; as: string | null; url: string; headers?: Record<string, string> }
+  /** As `ask`, for our own header checks. `key`: the cache key of an earlier probe, to look at the same cached page. */
+  | { cmd: "probe"; id: string; as: string | null; url: string; headers?: Record<string, string>; key?: string }
+  /** Sign the identity in once more and test that session, its end included. */
+  | { cmd: "session-check"; id: string }
+  /** Open the raw TCP relays for the step that needs them, or close them. */
+  | { cmd: "relay"; on: boolean };
 
 /** The answers, one JSON line each on stdout. */
 export type ProxyReply =
   | { event: "identity"; id: string; ok: true; port: number }
   | { event: "identity"; id: string; ok: false; reason: string }
   | { event: "verified"; id: string; ok: boolean }
-  | ({ event: "answer"; id: string; ok: true } & AskAnswer)
+  | ({ event: "answer"; id: string; ok: true; key?: string } & AskAnswer)
+  | { event: "session-facts"; id: string; ok: true; facts: SessionFacts }
+  | { event: "session-facts"; id: string; ok: false; reason: string }
+  | { event: "relay"; id: "relay"; on: boolean }
   | { event: "answer"; id: string; ok: false; reason: string }
   | { event: "session"; id: string; state: string; detail: string };
 
@@ -888,12 +986,28 @@ if (rawConfig) {
   const recorder = () => (recording ? write : null);
   const server = createEgressProxy(config, write, undefined, { authority, recorder, pace, learned });
   const relays = relayPlan(config, port);
-  for (const origin of relays) {
-    const relay = createTcpRelay(config, origin, write);
-    // A port that cannot be bound only costs the raw-TCP tools; the HTTP proxy still starts.
-    relay.on("error", (error) => process.stderr.write(`relay ${origin.port}: ${error.message}\n`));
-    relay.listen(origin.port, "0.0.0.0");
-  }
+  const openRelays: ReturnType<typeof createTcpRelay>[] = [];
+  const setRelays = async (on: boolean) => {
+    await Promise.all(openRelays.splice(0).map((relay) => relay.shut()));
+    if (on) {
+      for (const origin of relays) {
+        const relay = createTcpRelay(config, origin, write);
+        await new Promise<void>((resolve) => {
+          // A port that cannot be bound only costs the raw-TCP tools.
+          relay.on("error", (error) => {
+            process.stderr.write(`relay ${origin.port}: ${error.message}\n`);
+            resolve();
+          });
+          relay.listen(origin.port, "0.0.0.0", () => {
+            openRelays.push(relay);
+            resolve();
+          });
+        });
+      }
+    }
+    write({ event: "relay", id: "relay", on });
+  };
+  let relaying = Promise.resolve();
 
   const sessions = new Map<string, IdentitySession>();
   const listeners = new Map<string, EgressServer>();
@@ -922,10 +1036,23 @@ if (rawConfig) {
     }
     if (command.cmd === "identity") void addIdentity(command.config);
     else if (command.cmd === "record") recording = command.on;
-    else if (command.cmd === "ask") {
+    else if (command.cmd === "relay") {
+      const { on } = command;
+      relaying = relaying.then(() => setRelays(on));
+    } else if (command.cmd === "session-check") {
+      const { id } = command;
+      const identity = sessions.get(id)?.config;
+      const facts = identity ? checkSession(identity, createSender(config, identity, write), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));
+      facts.then(
+        (got) => write({ event: "session-facts", id, ok: true, facts: got }),
+        (error: unknown) => write({ event: "session-facts", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),
+      );
+    } else if (command.cmd === "ask" || command.cmd === "probe") {
       const { id, as, url, headers } = command;
+      const key = command.cmd === "probe" ? command.key : undefined;
+      const probing = command.cmd === "probe";
       const through = as === null ? server : listeners.get(as);
-      const answer = through ? Promise.resolve().then(() => through.ask(url, headers)) : Promise.reject(new Error("that identity is not signed in"));
+      const answer: Promise<AskAnswer & { key?: string }> = through ? Promise.resolve().then(() => (probing ? through.probe(url, headers, key) : through.ask(url, headers))) : Promise.reject(new Error("that identity is not signed in"));
       answer.then(
         (got) => write({ event: "answer", id, ok: true, ...got }),
         (error: unknown) => write({ event: "answer", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),

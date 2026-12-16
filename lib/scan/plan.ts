@@ -4,12 +4,14 @@ import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
+import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
 import { schemathesisStep } from "./tools/schemathesis";
+import { sessionStep } from "./tools/session";
 import { testsslStep } from "./tools/testssl";
 import { zapStep } from "./tools/zap";
 
@@ -90,7 +92,10 @@ export function planFor(profile: Profile, identities: IdentityRef[] = []): Plann
   // After the last identity: it compares what everybody reached.
   const access: PlannedStep[] =
     identities.length > 0 && SCANNING.includes(profile) ? [{ tool: "access", title: "Compare what each identity can reach", imageRef: IMAGES.egressProxy.ref, critical: false, run: accessStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...anonymous(true)];
+  const headers: PlannedStep = { tool: "headers", title: profile === "recon" ? "Check the headers of the answers" : "Check the headers of the answers, and which request headers are believed", imageRef: IMAGES.egressProxy.ref, critical: false, run: headersStep };
+  // Last of the signed-in steps: signing out can end every session of the account.
+  const sessions = SCANNING.includes(profile) ? identities.map((identity): PlannedStep => ({ tool: "session", title: `Test the session of ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: sessionStep })) : [];
+  return [...anonymous(false), ...signedIn, ...access, headers, ...sessions, ...anonymous(true)];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */

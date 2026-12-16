@@ -35,7 +35,7 @@ const target = http.createServer((req, res) => {
 const log: ProxyLogEntry[] = [];
 const open: Server[] = [target];
 let port = 0;
-const ports: Record<"standard" | "deep" | "narrow" | "signedIn", number> = { standard: 0, deep: 0, narrow: 0, signedIn: 0 };
+const ports: Record<"standard" | "deep" | "narrow" | "own" | "signedIn", number> = { standard: 0, deep: 0, narrow: 0, own: 0, signedIn: 0 };
 let asker: EgressServer;
 
 const identity = (over: Partial<IdentityConfig> = {}): IdentityConfig => ({ id: "a", label: "user A", origin: `http://localhost:${port}`, kind: "cookie", checkPath: "/me", secret: "sid=GOODSESSION", ...over });
@@ -56,6 +56,7 @@ beforeAll(async () => {
   ports.standard = (await start(standard)).port;
   ports.deep = (await start(deep)).port;
   ports.narrow = (await start(narrow)).port;
+  ports.own = (await start(local(proxyConfigFor({ origins, pathPrefixes: ["/app"], overrideNames: ["X-Acme-Do", "go"] }, true)))).port;
   const session = new IdentitySession(identity(), createSender(standard, identity(), (entry) => log.push(entry)), () => 0);
   await session.start();
   const signedIn = await start({ ...deep, methods: READ_METHODS }, session);
@@ -184,14 +185,93 @@ describe("a site named a second time", () => {
   ])("%s", async (...one) => refused(one));
 });
 
+describe("a name that is not on the list", () => {
+  it.each<Case>([
+    ["a method header by its shape", "deep", "/x", { method: "POST", headers: { "X-Acme-Method": "DELETE" } }],
+    ["any header that says DELETE and nothing else", "deep", "/x", { method: "POST", headers: { "X-Todo": "DELETE" } }],
+    ["a path header by its shape", "narrow", "/app/x", { headers: { "X-Acme-Original-Path": "/admin" } }],
+    ["a site header by its shape", "standard", "/", { headers: { "X-Upstream-Host": "elsewhere.example" } }],
+    ["a method field by its shape", "deep", "/x", { method: "POST", headers: FORM, body: "httpMethod=DELETE" }],
+    ["the same in JSON", "deep", "/x", { method: "POST", headers: JSON_TYPE, body: '{"method_override":"PUT"}' }],
+    ["the same in the query", "deep", "/x?__verb=DELETE", { method: "POST" }],
+    ["a name the person entered, as a header with a method", "own", "/app/x", { method: "POST", headers: { "X-Acme-Do": "delete" } }],
+    ["a name the person entered, as a header with a path", "own", "/app/x", { headers: { "X-Acme-Do": "/admin" } }],
+    ["a name the person entered, as a header with a site", "own", "/app/x", { headers: { "X-Acme-Do": "elsewhere.example" } }],
+    ["a name the person entered, as a field in the query", "own", "/app/x?go=/admin", {}],
+    ["a name the person entered, deep in JSON", "own", "/app/x", { method: "POST", headers: JSON_TYPE, body: '{"a":[{"b":{"go":"/admin"}}]}' }],
+  ])("%s", async (...one) => refused(one));
+  it.each<Case>([
+    ["what a browser asks before a request to another site", "standard", "/", { method: "OPTIONS", headers: { "Access-Control-Request-Method": "DELETE", Origin: "http://localhost" } }],
+    ["a name the person entered, with what the scan may do", "own", "/app/x?go=/app/y", { headers: { "X-Acme-Do": "GET" } }],
+    ["the same names where nobody entered them", "narrow", "/app/x?go=/admin", {}],
+    ["a header shaped like a method's that names a function, as two nuclei templates send it", "deep", "/x", { method: "POST", headers: { "X-AjaxPro-Method": "GetStoreWarehouseByStore" } }],
+    ["headers of a Next.js page", "standard", "/", { headers: { "Next-Url": "/a", "Next-Router-State-Tree": "%5B%5D", RSC: "1" } }],
+  ])("%s", async (...one) => passes(one));
+});
+
+describe("a call inside a call", () => {
+  const graphql = (query: string) => ({ method: "POST", headers: JSON_TYPE, body: JSON.stringify({ query }) });
+  const OPS = "--b\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n";
+  it.each<Case>([
+    ["a GraphQL mutation", "deep", "/graphql", graphql("mutation { deleteUser(id: 1) { id } }")],
+    ["one with a name and variables", "deep", "/graphql", graphql("mutation Drop($id: ID!) { deleteUser(id: $id) { id } }")],
+    ["one behind a query, a comment and a string", "deep", "/graphql", graphql('query A { a(s: "}") } # mutation\n{ b }\nmutation # x\n B { c }')],
+    ["one longer than any field name", "deep", "/graphql", graphql(`query A { ${"a ".repeat(500)} } mutation { b }`)],
+    ["one of several in a list", "deep", "/graphql", { method: "POST", headers: JSON_TYPE, body: JSON.stringify([{ query: "{ a }" }, { query: "mutation { b }" }]) }],
+    ["one named twice, so a parser that keeps the last would miss it", "deep", "/graphql", { method: "POST", headers: JSON_TYPE, body: '{"query":"mutation { b }","query":"{ a }"}' }],
+    ["as plain GraphQL", "deep", "/graphql", { method: "POST", headers: { "content-type": "application/graphql" }, body: "mutation { b }" }],
+    ["as a form", "deep", "/graphql", { method: "POST", headers: FORM, body: `query=${encodeURIComponent("mutation { b }")}` }],
+    ["as a multipart form, with the JSON inside", "deep", "/graphql", { method: "POST", headers: MULTIPART, body: `${OPS}${JSON.stringify({ query: "mutation { b }" })}\r\n--b--` }],
+    ["in the query, on a profile that only reads", "standard", `/graphql?query=${encodeURIComponent("mutation { b }")}`, {}],
+    ["in the query, signed in", "signedIn", `/graphql?query=${encodeURIComponent("mutation { b }")}`, {}],
+    ["a stored operation that cannot be read", "deep", "/graphql", { method: "POST", headers: JSON_TYPE, body: '{"extensions":{"persistedQuery":{"version":1,"sha256Hash":"ab"}}}' }],
+    ["a batch with a DELETE, as WordPress takes it", "deep", "/wp-json/batch/v1", { method: "POST", headers: JSON_TYPE, body: '{"requests":[{"path":"/wp/v2/posts"},{"method":"DELETE","path":"/wp/v2/posts/1"}]}' }],
+    ["a batch in a form field", "deep", "/", { method: "POST", headers: FORM, body: `batch=${encodeURIComponent('[{"method":"DELETE","relative_url":"me"}]')}` }],
+    ["a batch in the query", "standard", `/?batch=${encodeURIComponent('[{"method":"POST","relative_url":"me"}]')}`, {}],
+    ["a batch that reads outside the scope", "narrow", "/app/batch", { method: "POST", headers: JSON_TYPE, body: '{"requests":[{"method":"GET","url":"/admin"}]}' }],
+    ["a batch that goes to another site", "deep", "/batch", { method: "POST", headers: JSON_TYPE, body: '{"requests":[{"url":"https://elsewhere.example/"}]}' }],
+    ["a batch in JSON that is not whole", "deep", "/batch", { method: "POST", headers: JSON_TYPE, body: '{"requests":[{"method":"DELETE","url":"/x"}' }],
+    ["whole requests in multipart/mixed", "deep", "/$batch", { method: "POST", headers: { "content-type": "multipart/mixed; boundary=b" }, body: "--b\r\nContent-Type: application/http\r\n\r\nDELETE /x HTTP/1.1\r\n\r\n--b--" }],
+  ])("%s is refused", async (...one) => refused(one));
+  it.each<Case>([
+    ["a GraphQL query", "deep", "/graphql", graphql('query Mutation { mutation(a: "mutation { b }") { c } }')],
+    ["a GraphQL query in the address", "standard", `/graphql?query=${encodeURIComponent("{ a }")}`, {}],
+    ["a text about a mutation", "deep", "/search", { method: "POST", headers: FORM, body: "q=mutation of a gene (BRCA1) { x }".replace("(BRCA1) { x }", "found in mice") }],
+    ["a batch that only reads, in scope", "narrow", "/app/batch", { method: "POST", headers: JSON_TYPE, body: '{"requests":[{"method":"GET","url":"/app/a"},{"url":"/app/b"}]}' }],
+    ["a JSON-RPC call", "deep", "/rpc", { method: "POST", headers: JSON_TYPE, body: '{"jsonrpc":"2.0","method":"list","params":{"url":"https://elsewhere.example/"}}' }],
+    ["an address in a form, as a request forgery test sends it", "deep", "/fetch", { method: "POST", headers: FORM, body: "url=http%3A%2F%2Felsewhere.example%2F&type=image" }],
+  ])("%s passes", async (...one) => passes(one));
+});
+
+describe("what a request claims about its sender", () => {
+  it.each<Case>([
+    ["an address that is somebody's", "standard", "/", { headers: { "X-Forwarded-For": "8.8.8.8" } }],
+    ["the same on Deep", "deep", "/", { headers: { "X-Forwarded-For": "8.8.8.8" } }],
+    ["one behind an address that is nobody's", "standard", "/", { headers: { "X-Forwarded-For": "127.0.0.1, 8.8.8.8" } }],
+    ["with a port, in another header", "standard", "/", { headers: { "True-Client-IP": "8.8.8.8:80" } }],
+    ["IPv6, in Forwarded", "standard", "/", { headers: { Forwarded: 'for="[2606:4700::1111]:80"' } }],
+    ["IPv4 written as IPv6", "standard", "/", { headers: { "X-Real-IP": "::ffff:8.8.8.8" } }],
+    ["https on a site that is http, which could lock visitors out through a cache", "standard", "/", { headers: { "X-Forwarded-Proto": "https" } }],
+    ["the same as a flag", "standard", "/", { headers: { "Front-End-Https": "on" } }],
+    ["the same in Forwarded", "standard", "/", { headers: { Forwarded: "proto=https" } }],
+    ["another port", "standard", "/", { headers: { "X-Forwarded-Port": "1" } }],
+  ])("%s is refused", async (...one) => refused(one));
+  it.each<Case>([
+    ["this computer, which is how a bypass is tested", "standard", "/", { headers: { "X-Forwarded-For": "127.0.0.1", "X-Real-IP": "::1", "X-Client-IP": "10.0.0.1" } }],
+    ["an address kept for examples", "standard", "/", { headers: { "X-Forwarded-For": "203.0.113.9" } }],
+    ["a text that is no address", "standard", "/", { headers: { "X-Forwarded-For": "<img src=x>", "X-Real-IP": "a1b2" } }],
+    ["the truth about the connection", "standard", "/", { headers: { "X-Forwarded-Proto": "http", "X-Forwarded-Ssl": "off" } }],
+  ])("%s passes", async (...one) => passes(one));
+});
+
 describe("what still works", () => {
   it.each<Case>([
     ["a plain read", "standard", "/a?b=1", {}],
     ["a read under the path scope", "narrow", "/app/x", {}],
-    ["ordinary application headers", "standard", "/", { headers: { "X-Requested-With": "XMLHttpRequest", "X-CSRF-Token": "t", "X-Account-Id": "AC-1", "X-Forwarded-For": "127.0.0.1", "X-Forwarded-Proto": "https", Origin: "https://elsewhere.example", Referer: "https://elsewhere.example/" } }],
+    ["ordinary application headers", "standard", "/", { headers: { "X-Requested-With": "XMLHttpRequest", "X-CSRF-Token": "t", "X-Account-Id": "AC-1", "X-Forwarded-For": "127.0.0.1", "X-Forwarded-Proto": "http", Origin: "https://elsewhere.example", Referer: "https://elsewhere.example/" } }],
     ["an override to a method the profile sends", "standard", "/", { method: "OPTIONS", headers: { "X-HTTP-Method-Override": "GET" } }],
     ["a rewrite to a path in scope", "narrow", "/app/x", { headers: { "X-Original-URL": "/app/y?z=1" } }],
-    ["a forwarded host that is the target", "standard", "/", { headers: { "X-Forwarded-Host": "localhost", Forwarded: "for=1.2.3.4;host=localhost;proto=http" } }],
+    ["a forwarded host that is the target", "standard", "/", { headers: { "X-Forwarded-Host": "localhost", Forwarded: "for=192.0.2.4;host=localhost;proto=http" } }],
     ["words that only look like an override", "standard", "/?payment_method=put&method=delete&q=_method", {}],
     ["a POST with a form on Deep", "deep", "/search", { method: "POST", headers: FORM, body: "q=delete&payment_method=put" }],
     ["a POST with JSON on Deep", "deep", "/search", { method: "POST", headers: JSON_TYPE, body: '{"method":"delete","note":"_method"}' }],
@@ -263,7 +343,7 @@ describe("reading a body", () => {
   const rules: RouteRules = { method: (method) => ["GET", "POST"].includes(method.toUpperCase()), host: () => false, path: () => null };
 
   it("takes no longer than its length, whatever is in it: one page must not be able to hold up a scan", () => {
-    for (const piece of ["name=", '"', '\\"', '"a":', `"a"${" ".repeat(300)}`, 'name="a"\r\na\r\n', 'name="a"\r\n\r\n', "&_method=", "&", "\r\n"]) {
+    for (const piece of ["name=", '"', '\\"', '"a":', `"a"${" ".repeat(300)}`, 'name="a"\r\na\r\n', 'name="a"\r\n\r\n', "&_method=", "&", "\r\n", "mutation ", "mutation#", "mutation,", '"mutation ', '["', "[[", "{", "GET / HTTP/", 'a={"', '"{\\"', "8.", '"""']) {
       const body = Buffer.from(piece.repeat(Math.ceil(BODY_LIMIT / piece.length)).slice(0, BODY_LIMIT));
       const start = performance.now();
       bodyRefusal(body, undefined, rules);

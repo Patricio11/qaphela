@@ -12,7 +12,7 @@
  */
 import type http from "node:http";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
-import { decidesRoute } from "./routing.ts";
+import { decidesRoute } from "./routing-names.ts";
 
 export interface IdentityConfig {
   id: string;
@@ -34,6 +34,9 @@ export interface IdentityConfig {
   checkText?: string;
   /** Path prefixes never requested as this identity, on top of the built-in guard. */
   avoidPaths?: string[];
+  /** The address that signs out, and how it is called. Opened once, by the session check, with a sign-in made for it. */
+  logoutPath?: string;
+  logoutMethod?: "GET" | "POST";
   username?: string;
   /** Two-factor sign-in: the name of the field the code goes in, and for json the address it is posted to when it is a second request. */
   otpField?: string;
@@ -98,6 +101,19 @@ export function findLoginForm(html: string, field: string): { action: string | n
   return null;
 }
 
+/** The hidden fields of the form that posts to an address, such as the CSRF token of a sign-out button. Empty when there is none. */
+function hiddenFieldsFor(html: string, path: string, pageUrl: string): [string, string][] {
+  for (const form of html.match(/<form\b[\s\S]*?<\/form>/gi) ?? []) {
+    const action = attribute(/<form\b[^>]*>/i.exec(form)?.[0] ?? "", "action");
+    if (!action || !URL.canParse(action, pageUrl) || new URL(action, pageUrl).pathname !== path.split("?")[0]) continue;
+    return (form.match(/<input\b[^>]*>/gi) ?? []).flatMap((input): [string, string][] => {
+      const name = attribute(input, "name");
+      return name && attribute(input, "type")?.toLowerCase() === "hidden" ? [[name, attribute(input, "value") ?? ""]] : [];
+    });
+  }
+  return [];
+}
+
 /** Cookies by name. One origin, so domain and path are not tracked. */
 export class CookieJar {
   private readonly cookies = new Map<string, string>();
@@ -138,6 +154,10 @@ export class CookieJar {
     }
     for (const [name, value] of this.cookies) merged.set(name, value);
     return merged.size > 0 ? [...merged].map(([name, value]) => `${name}=${value}`).join("; ") : null;
+  }
+
+  all(): Record<string, string> {
+    return Object.fromEntries(this.cookies);
   }
 
   clear(): void {
@@ -242,6 +262,9 @@ export class IdentitySession {
   private otpUsed = -1;
   private readonly wait: (ms: number) => Promise<void>;
   private bearer: string | null = null;
+  /** For the session check: what was in the jar before the password was sent, and the attributes of each cookie the target set. */
+  private before: Record<string, string> = {};
+  private readonly issued = new Map<string, string[]>();
   private logins = 0;
   private lastCheck = 0;
   private checking: Promise<boolean> | null = null;
@@ -293,8 +316,45 @@ export class IdentitySession {
     const headers: http.OutgoingHttpHeaders = { ...request.headers };
     if (signedIn) this.apply(headers);
     const response = await this.send({ ...request, headers: headers as Record<string, string> });
-    if (signedIn) this.jar.absorb(response.headers["set-cookie"], this.now());
+    if (signedIn) {
+      this.jar.absorb(response.headers["set-cookie"], this.now());
+      for (const line of response.headers["set-cookie"] ?? []) {
+        const [pair = "", ...attributes] = line.split(";");
+        this.issued.set(pair.slice(0, Math.max(0, pair.indexOf("="))).trim(), attributes.map((attribute) => attribute.trim()));
+      }
+    }
     return response;
+  }
+
+  /** What makes a request signed in, now. For the session check, inside the proxy only. */
+  credentials(): { cookies: Record<string, string>; headers: Record<string, string> } {
+    const headers: http.OutgoingHttpHeaders = {};
+    this.apply(headers);
+    delete headers.cookie;
+    return { cookies: this.jar.all(), headers: headers as Record<string, string> };
+  }
+
+  cookiesBeforeSignIn(): Record<string, string> {
+    return this.before;
+  }
+
+  issuedCookies(): ReadonlyMap<string, string[]> {
+    return this.issued;
+  }
+
+  /** Does the check pass with exactly these credentials? Nothing the answer sets is kept. */
+  async opensWith({ cookies, headers }: { cookies: Record<string, string>; headers: Record<string, string> }): Promise<boolean> {
+    const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+    return this.looksSignedIn(await this.send({ method: "GET", path: this.config.checkPath, headers: { accept: "*/*", ...headers, ...(cookie ? { cookie } : {}) } }));
+  }
+
+  /** Sign out, as the button on the page would. Returns the status. */
+  async signOut(path: string, method: "GET" | "POST"): Promise<number> {
+    if (method === "GET") return (await this.request({ method, path, headers: { accept: "*/*" } }, true)).status;
+    const { origin, checkPath } = this.config;
+    const page = await this.check(true);
+    const body = new URLSearchParams(hiddenFieldsFor(page.body, path, origin + checkPath)).toString();
+    return (await this.request({ method, path, headers: { "content-type": "application/x-www-form-urlencoded", accept: "*/*", origin, referer: origin + checkPath }, body }, true)).status;
   }
 
   private check(signedIn: boolean): Promise<ReceivedResponse> {
@@ -383,6 +443,7 @@ export class IdentitySession {
     const fields = new URLSearchParams(form.hidden);
     fields.set(usernameField, username);
     fields.set(passwordField, secret);
+    this.before = this.jar.all();
     const together = this.otp !== null && form.fields.includes(otpField);
     if (together) fields.set(otpField, await this.code());
     const response = await this.request(

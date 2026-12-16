@@ -39,7 +39,7 @@ describe("the credential vault", () => {
 describe("validateIdentity", () => {
   const target = { baseUrl: "https://app.test/app", scope: { origins: [{ host: "app.test", port: 443 }], pathPrefixes: ["/app"] } };
   const form: IdentityInput = {
-    label: " user A ", role: "user", kind: "form", username: "a@app.test", secret: " spaced pass ", headerName: "", loginPath: "/app/login", usernameField: "email", passwordField: "pass", tokenField: "", otp: false, otpSecret: "", otpField: "code", otpPath: "", checkPath: "/app/me", checkText: "", avoidPaths: "/app/billing\n", markers: "", enabled: true, testAccount: true,
+    label: " user A ", role: "user", kind: "form", username: "a@app.test", secret: " spaced pass ", headerName: "", loginPath: "/app/login", usernameField: "email", passwordField: "pass", tokenField: "", otp: false, otpSecret: "", otpField: "code", otpPath: "", checkPath: "/app/me", checkText: "", avoidPaths: "/app/billing\n", logoutPath: "", logoutMethod: "GET", markers: "", enabled: true, testAccount: true,
   };
   const errorsOf = (input: Partial<IdentityInput>, saved: Parameters<typeof validateIdentity>[2] = null) => {
     const result = validateIdentity({ ...form, ...input }, target, saved);
@@ -67,6 +67,17 @@ describe("validateIdentity", () => {
     expect(errorsOf({ checkPath: "/admin" }).checkPath).toMatch(/outside the target's scope/);
     expect(errorsOf({ loginPath: "//evil.test/login" })).toHaveProperty("loginPath");
     expect(errorsOf({ loginPath: "https://evil.test/login" })).toHaveProperty("loginPath");
+  });
+  it("takes a sign-out address for a sign-in it can repeat, and not the signed-in check", () => {
+    const value = (input: Partial<IdentityInput>) => {
+      const result = validateIdentity({ ...form, ...input }, target, null);
+      return result.ok ? result.value.settings : result.fieldErrors;
+    };
+    expect(value({ logoutPath: "/app/leave", logoutMethod: "POST" })).toMatchObject({ logoutPath: "/app/leave", logoutMethod: "POST" });
+    expect(value({ logoutPath: "/app/leave", logoutMethod: "DELETE" })).toMatchObject({ logoutMethod: "GET" });
+    expect(value({ logoutPath: "/elsewhere" })).toHaveProperty("logoutPath", "This path is outside the target's scope, so the scan may not open it.");
+    expect(value({ logoutPath: "/app/me" }).logoutPath).toMatch(/signed-in check/);
+    expect(value({ kind: "cookie", secret: "sid=1", logoutPath: "/app/leave" })).not.toHaveProperty("logoutPath");
   });
   it("keeps a saved credential only for the same kind and the same origin", () => {
     expect(errorsOf({ secret: "" })).toHaveProperty("secret");
@@ -112,13 +123,13 @@ describe("the plan with identities", () => {
       const plan = planFor(profile, [a]);
       const first = plan.findIndex((step) => step.identity);
       expect(plan.slice(0, first).map((step) => step.tool)).toEqual(["httpx", "katana", "testssl"]);
-      expect(plan.slice(first).filter((step) => step.identity !== a).map((step) => step.tool)).toEqual({ recon: [], standard: ["access", "zap", "nuclei", "schemathesis"], deep: ["access", "zap", "nuclei", "schemathesis", "oob"] }[profile]);
+      expect(plan.slice(first).filter((step) => step.identity !== a).map((step) => step.tool)).toEqual({ recon: ["headers"], standard: ["access", "headers", "zap", "nuclei", "schemathesis"], deep: ["access", "headers", "zap", "nuclei", "schemathesis", "oob"] }[profile]);
       expect(plan[first]?.tool).toBe("sign-in");
       expect(stepsFor(profile, [a]).slice(1).map((step) => step.title)).toEqual(plan.map((step) => step.title));
     }
   });
   it("only crawls and reads while signed in, on Deep too", () => {
-    expect(planFor("deep", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap"]);
+    expect(planFor("deep", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap", "session"]);
     expect(planFor("recon", [a]).some((step) => step.tool === "access")).toBe(false);
     expect(planFor("standard").some((step) => step.tool === "access")).toBe(false);
     expect(planFor("recon", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana"]);

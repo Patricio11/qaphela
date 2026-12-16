@@ -1,7 +1,7 @@
 import type { IdentitySettings } from "@/db/schema";
 import { IDENTITY_KINDS, type IdentityKind } from "@/lib/engine/types";
 import { inScope, type Scope } from "@/lib/scope";
-import { decidesRoute } from "@/scanner-images/egress-proxy/routing";
+import { decidesRoute } from "@/scanner-images/egress-proxy/routing-names";
 
 /** Turns what a person typed into the identity form into an identity, or into per-field messages. Pure. */
 
@@ -29,6 +29,9 @@ export interface IdentityInput {
   checkText: string;
   /** One path prefix per line. */
   avoidPaths: string;
+  /** Empty: signing out is not tested. */
+  logoutPath: string;
+  logoutMethod: string;
   /** One per line. */
   markers: string;
   enabled: boolean;
@@ -89,7 +92,7 @@ export function validateIdentity(input: IdentityInput, target: { baseUrl: string
   if (!IDENTITY_KINDS.includes(kind)) return { ok: false, fieldErrors: { ...errors, kind: "Choose how it signs in." } };
   const signsIn = kind === "form" || kind === "json";
 
-  const path = (field: "loginPath" | "checkPath" | "otpPath", what: string): string => {
+  const path = (field: "loginPath" | "checkPath" | "otpPath" | "logoutPath", what: string): string => {
     const value = text(input[field]);
     if (!value.startsWith("/") || value.startsWith("//") || /[\s#\\]/.test(value) || value.length > 500) errors[field] = `Enter ${what} as a path, starting with /.`;
     else if (!inScope(target.scope, origin + value).allowed) errors[field] = "This path is outside the target's scope, so the scan may not open it.";
@@ -118,6 +121,11 @@ export function validateIdentity(input: IdentityInput, target: { baseUrl: string
 
   let otpSecret: string | null = null;
   if (signsIn || kind === "browser") settings.loginPath = path("loginPath", "the sign-in address");
+  if (signsIn && text(input.logoutPath)) {
+    settings.logoutPath = path("logoutPath", "the sign-out address");
+    settings.logoutMethod = input.logoutMethod === "POST" ? "POST" : "GET";
+    if (settings.logoutPath === checkPath) errors.logoutPath = "This is the signed-in check. Enter the address that signs out.";
+  }
   if (signsIn) {
     settings.username = text(input.username);
     if (settings.username.length === 0 || settings.username.length > 200) errors.username = "Enter the username or email it signs in with.";

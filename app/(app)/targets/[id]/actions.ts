@@ -35,6 +35,8 @@ const Input = z.object({
   checkPath: Text,
   checkText: Text,
   avoidPaths: Text,
+  logoutPath: Text,
+  logoutMethod: Text,
   markers: Text,
   enabled: z.boolean(),
   testAccount: z.boolean(),

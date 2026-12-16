@@ -17,6 +17,7 @@ export interface TargetFormValues {
   name: string;
   baseUrl: string;
   pathPrefixes: string;
+  overrideNames: string;
   profile: string;
   notes: string;
 }
@@ -43,6 +44,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         name: text("name"),
         baseUrl: text("baseUrl"),
         pathPrefixes: text("pathPrefixes"),
+        overrideNames: text("overrideNames"),
         profile,
         notes: text("notes"),
         deepConfirmed,
@@ -91,6 +93,16 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
             defaultValue={target?.pathPrefixes}
             error={errors.pathPrefixes}
             hint="Path prefixes the scan stays under, one per line. Leave empty for everything under the base URL's path."
+          />
+          <Textarea
+            label="Routing headers and fields of your own (optional)"
+            name="overrideNames"
+            mono
+            rows={2}
+            placeholder="X-Acme-Action"
+            defaultValue={target?.overrideNames}
+            error={errors.overrideNames}
+            hint="Does your application read a method, a path or a site from a header or field of its own? Enter the names, one per line. The usual ones are known. A scan cannot use them to leave the scope."
           />
           <Select label="Profile" options={PROFILE_OPTIONS} value={profile} onValueChange={setProfile} error={errors.profile} hint={info?.runs} />
           {info?.intrusive ? (

@@ -3,7 +3,7 @@ import type net from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { createScanAuthority } from "../../scanner-images/egress-proxy/certs";
 import { createPlantedApp, overTls, PLANTED_USERS } from "../fixtures/planted-app.mjs";
-import { createProject, leftovers, openAll, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
+import { createProject, leftovers, openAll, proxyRequests, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
  * Phase 3A, through the real interface, on a production build with the worker and Docker running:
@@ -165,8 +165,9 @@ test("a Standard scan looks as each identity, only reads, and signs in again whe
   // The target's own count, not Qaphela's word for it.
   expect(app.planted).toMatchObject({ failedLogins: 0, logouts: 0, deletes: 0 });
   expect(dropBob).toBe(false);
-  expect(app.planted.logins).toBe(3);
-  expect(writes.sort()).toEqual(["POST /api/login", "POST /api/login", "POST /login"]);
+  // One each for the scan, one more after the session dropped, and one each for the session check.
+  expect(app.planted.logins).toBe(5);
+  expect(writes.sort()).toEqual(["POST /api/login", "POST /api/login", "POST /api/login", "POST /login", "POST /login"]);
   // The imported page was visited. The imported link that deletes was not.
   expect(opened.some((url) => url.includes("from=har"))).toBe(true);
 
@@ -209,6 +210,10 @@ test("an https target is scanned signed in, with the same limits inside TLS", as
   await expect(page.getByText(/A browser would not trust it/)).toBeVisible();
   const [row] = await query<{ identity: string; status_code: number }>("select identity, status_code from scan_urls where scan_id = $1 and url like '%/account/settings'", [scanId]);
   expect(row).toEqual({ identity: "user A", status_code: 200 });
+  // The raw relay is open for this one step, and the TLS test still gets through it.
+  const [tls] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'testssl'", [scanId]);
+  expect(tls?.status, tls?.summary).toBe("done");
+  expect((await proxyRequests(scanId)).filter((r) => r.kind === "relay" && r.decision === "deny")).toEqual([]);
   await openAll(page, /^Show log/);
 });
 

@@ -226,11 +226,11 @@ single sign-on in a real Chrome window. `tests/e2e/juice-shop.spec.ts` repeats t
 - **Single-page apps that keep a token in browser storage** are only partly covered: their API calls
   carry the session, but their scripts do not know they are signed in. A recording helps.
 
-## 3C. Headers, origins and sessions (first step only, built 2026-12-15)
+## 3C. Headers, origins and sessions (built 2026-12-16)
 
-Only the proxy fix below is built. The header tests, cache safety and the session checks are not.
+Built in two steps: the proxy fix first, on 2026-12-15, then the checks and a harder proxy.
 
-### The gap
+### First step: the gap
 
 The proxy checked the method, path and Host header of each request. A request can name them a second
 time, and many frameworks and reverse proxies believe the second one. Shown on the old proxy with a
@@ -238,7 +238,7 @@ local target: a POST with `X-HTTP-Method-Override: DELETE`, a GET with `X-Origin
 outside the scope, a signed-in GET with `X-Original-URL: /logout`, and an `X-Forwarded-Host` naming
 another site all reached the target.
 
-### What was built
+### First step: what was built
 
 - **One policy** (`scanner-images/egress-proxy/routing.ts`, proxy 0.6.0): an explicit list of method,
   path and host headers, and of method fields in the query and the body. What they name must pass the
@@ -252,7 +252,7 @@ another site all reached the target.
 - **A backslash counts as a separator** when the proxy looks for `..` in a path.
 - The scan page and the step log say how many requests were refused for this.
 
-### What was tested
+### First step: what was tested
 
 | Check | Result |
 |-------|--------|
@@ -262,7 +262,7 @@ another site all reached the target.
 | `npm run test:e2e` | 44 passed, 2 skipped (Juice Shop, run only on request) |
 | Nine nuclei templates through both proxy images | 33 requests reached the target before, 30 after |
 
-### What it cost, and what it does not see
+### First step: what it cost
 
 - **Four nuclei templates left the Deep list** (10,426 to 10,422), because they ask for PUT or PATCH
   through an override: `CVE-2022-0968`, `CVE-2024-4439`, `CVE-2026-88804`, `wp-footnote-xss`.
@@ -271,8 +271,70 @@ another site all reached the target.
   the request is refused, so cache poisoning through that header is not tested until 3C has its own
   checks with a cache key. In the end-to-end scans that are still stored, 21 requests were refused,
   all for this reason.
-- **Only listed headers and fields are recognised.** An application's own override is not.
-- **Calls wrapped in another call**, such as batch endpoints and GraphQL, are not opened.
-- **`X-Forwarded-For` and `X-Forwarded-Proto` pass.** They do not choose a method, path or site.
-- **The raw relay for testssl.sh is not inspected.** It carries raw TCP to the target's own port, and
-  any container on the scan's network can reach it.
+- It left four limits: names that are not listed, calls inside calls, `X-Forwarded-For` and
+  `X-Forwarded-Proto`, and the testssl relay. The second step narrows all four.
+
+### Second step: the four limits
+
+| Limit | Now | What remains |
+|-------|-----|--------------|
+| An application's own override | Names shaped like an override are caught, and a person can enter the application's own on the target form | An oddly named one that nobody enters |
+| Calls inside calls | GraphQL mutations and stored operations are refused. Each call in a batch must pass the rules for method, path and site | A batch format the proxy does not know |
+| `X-Forwarded-For`, `X-Forwarded-Proto` | A public address that could be somebody's, and a false scheme or port, are refused. Loopback, private and example addresses pass | Nothing known |
+| The testssl relay | Open only during the testssl step, to the first container that connects, for TLS only, up to 256 KB | What is inside that TLS cannot be read |
+
+### Second step: the checks
+
+- **Headers** (`lib/engine/header-checks.ts`). What answers miss: CSP, framing, nosniff, HSTS, cookie
+  flags. Filed under ZAP's own names, so both tools give one finding. Then which request headers the
+  server believes: Host and the forwarded headers, rewrite headers, Referer, `X-Forwarded-For`, and
+  CORS with credentials. Each has a control and must show the same thing twice. Recon does only the
+  first part and sends no test header.
+- **Cache safety.** The proxy itself adds a fresh cache key to every such request, so no check can
+  leave it out. Where a cache ignores the query, the tests that could leave a page behind are not run,
+  and the log says so.
+- **Sessions** (`scanner-images/egress-proxy/session-check.ts`), on Standard and Deep. Made-up, wrongly
+  signed, unsigned and expired tokens, the token's lifetime, whether the identifier changes at sign-in,
+  and whether signing out ends the session on the server. It runs inside the proxy, so no session
+  leaves it. It signs in once more and signs out once, of that session only.
+
+### Second step: how it was proven
+
+| Check | Result |
+|-------|--------|
+| Vulnerable copy, Standard scan | every planted flaw found, no page left in the cache for a visitor |
+| Fixed copy, Standard scan | nothing from either new step |
+| Secrets | no password, session or token in a full dump of the database |
+| testssl.sh through the new relay | 170 checks, no refusal |
+| New routing tests on the first step's policy | 41 of 122 failed; all pass now |
+| `npm test` | 450 tests in 20 files, all passing |
+| `npm run typecheck`, `npm run lint`, `npm run build` | clean |
+| End to end | 49 passed and 2 skipped (Juice Shop, run only on request), over two runs |
+
+The full end-to-end run had 40 passes and one failure: Phase 1 expected 3 findings from a Recon scan,
+which now also reports five missing headers and cookie flags. They are real. The test was corrected,
+nothing else was changed, and its file then passed whole, with the 8 tests that had not run.
+
+An earlier full run was thrown away: two old workers were still taking jobs from the queue.
+
+### Second step: what it cost
+
+Every nuclei template's requests were read against the old and the new policy, without sending them.
+Standard loses nothing. On Deep, 13 more templates have a request refused: six GraphQL
+(`CVE-2019-9879`, `CVE-2019-9881`, `CVE-2025-24786`, `CVE-2026-34976`, `CVE-2026-75650`,
+`graphql-array-batching`), one batch with a PUT (`CVE-2022-24112`), three with a public client address
+(`CVE-2023-26802`, `CVE-2024-35584`, `CVE-2026-0692`), one with a false scheme (`CVE-2025-64525`) and
+two whose inner call names another site (`CVE-2026-25123`, `CVE-2026-63030`).
+
+### What is not proven, and what it cannot do
+
+- **A rightly signed token that has ended** cannot be made without the server's key. A server that
+  checks the signature and ignores the end is not caught.
+- **Signing out** is tested only for a form or JSON sign-in with a sign-out address.
+- **CORS stays "unverified".** The header is shown twice, but whether a browser sends the cookie
+  depends on SameSite, which is not tested.
+- **A cache is recognised by what it says in its headers.** A silent one that also ignores the query
+  would not be noticed beforehand.
+- **An old worker fails new scans.** After an update, a worker that was not stopped takes a scan,
+  refuses it as queued by another version, and the scan has to be started again.
+- The checks were proven on our own app and have not been run on Juice Shop.

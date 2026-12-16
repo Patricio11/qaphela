@@ -11,6 +11,8 @@ export interface TargetInput {
   baseUrl: string;
   /** Path prefixes, separated by commas or new lines. Empty means the base URL's own path. */
   pathPrefixes: string;
+  /** Headers and fields that decide a method, a path or a site in this application, one per line. */
+  overrideNames?: string;
   profile: string;
   notes: string;
   /** Ticked on the form when the Deep profile is chosen: the person says the target is theirs to probe. */
@@ -72,6 +74,14 @@ export function validateTarget(input: TargetInput): TargetValidation {
     }
   }
 
+  const names = [...new Set((input.overrideNames ?? "").split(/[\n,]/).map((n) => n.trim()).filter((n) => n.length > 0))];
+  const badName = names.find((n) => !/^[\w$.-]{2,80}$/.test(n));
+  if (badName) errors.overrideNames = `"${badName.slice(0, 60)}" is not a name. Enter the name of a header or a field, without its value.`;
+  else if (names.length > 20) errors.overrideNames = "Use at most 20 names.";
+  // The connection itself rests on these, and every request carries them.
+  else if (names.some((n) => /^(host|cookie|accept.*|user-agent|content-.*|connection)$/i.test(n))) errors.overrideNames = "Host and the other standard headers are checked already. Enter only names of your own.";
+  else if (scope && names.length > 0) scope = { ...scope, overrideNames: names };
+
   const profile = input.profile as Profile;
   if (!PROFILES.includes(profile)) errors.profile = "Choose a profile.";
   else if (!AVAILABLE_PROFILES.includes(profile)) errors.profile = "That profile is not built yet.";
@@ -94,12 +104,12 @@ export function describeScope(scope: Scope): string {
 export const PROFILE_INFO: Record<Profile, { label: string; runs: string; intrusive: boolean }> = {
   recon: {
     label: "Recon",
-    runs: "Fingerprints and maps the target: httpx, the katana crawl, and testssl.sh when the target is HTTPS. Only reads.",
+    runs: "Fingerprints and maps the target: httpx, the katana crawl, the security headers, and testssl.sh when the target is HTTPS. Only reads.",
     intrusive: false,
   },
   standard: {
     label: "Standard",
-    runs: "Recon, plus the ZAP passive scan, nuclei without its intrusive templates, and read-only API tests when the target has an OpenAPI specification. Only reads: GET, HEAD and OPTIONS. Expect several thousand requests over a few minutes.",
+    runs: "Recon, plus tests of which request headers the server believes, the ZAP passive scan, nuclei without its intrusive templates, and read-only API tests when the target has an OpenAPI specification. Only reads: GET, HEAD and OPTIONS. Expect several thousand requests over a few minutes.",
     intrusive: false,
   },
   deep: {
