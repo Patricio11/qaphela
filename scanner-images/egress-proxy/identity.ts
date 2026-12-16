@@ -11,6 +11,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import type http from "node:http";
+import { actionLabel, decodedPath, readings, saysChange, saysEnd, withoutPasswordReset } from "./guard.ts";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
 import { decidesRoute } from "./routing-names.ts";
 
@@ -188,12 +189,7 @@ export class CookieJar {
   }
 }
 
-/** Words that end the session or change something when their address is opened. Matched as whole words of a path segment or a query value. */
-const ENDS_SESSION = /^(logout|logoff|signout|signoff)$/;
 const CHANGES_REASON = "it looks like it changes something";
-const CHANGES = new Set(["delete", "remove", "destroy", "purge", "deactivate", "disable", "unsubscribe", "revoke", "cancel", "reset", "erase", "wipe", "terminate", "suspend", "unsuspend", "resend", "refund", "approve", "reject", "withdraw", "unlink", "activate", "reactivate"]);
-/** These are verbs only where a path segment starts with them: `/payment/void` and `/send-invoice`, not `/list?sort=reverse`. */
-const CHANGES_FIRST = new Set(["reverse", "void", "capture", "settle", "send"]);
 
 /**
  * Why a scan must not open this address, or null. An app that deletes on a plain GET link is broken,
@@ -201,12 +197,7 @@ const CHANGES_FIRST = new Set(["reverse", "void", "capture", "settle", "send"]);
  * script. So the guard refuses it and the refusal is listed on the scan page (Rule 7).
  */
 export function guardReason(path: string, avoid: string[] = []): string | null {
-  let decoded = path;
-  try {
-    decoded = decodeURIComponent(path);
-  } catch {
-    // Malformed escapes: judged as written.
-  }
+  const decoded = decodedPath(path);
   const [pathname = ""] = decoded.split("?");
   for (const prefix of avoid) {
     const p = prefix.replace(/\/$/, "");
@@ -214,9 +205,8 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
   }
   const inPath = pathname.split(/[/;]/).length;
   for (const [i, part] of decoded.split(/[/?&=;]/).entries()) {
-    const words = part.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    if (words.some((word) => ENDS_SESSION.test(word)) || /\b(log|sign)-(out|off)\b/.test(words.join("-"))) return "it would end the session";
-    if (words.some((word) => CHANGES.has(word)) || (i < inPath && CHANGES_FIRST.has(words[0] ?? ""))) return CHANGES_REASON;
+    if (readings(part).some(saysEnd)) return "it would end the session";
+    if (saysChange(part, i < inPath)) return CHANGES_REASON;
   }
   return null;
 }
@@ -226,17 +216,13 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
  * works for everybody. A visitor has no session to end, and the page to reset a password is theirs to see.
  */
 export function visitorGuardReason(path: string): string | null {
-  return guardReason(path.replace(/\breset(?=[-_]?password\b)|(?<=\bpassword[-_/]?)reset\b/gi, "")) === CHANGES_REASON ? CHANGES_REASON : null;
+  return guardReason(withoutPasswordReset(path)) === CHANGES_REASON ? CHANGES_REASON : null;
 }
 
-const plainText = (html: string) => decodeEntities(html.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;|&#xa0;/gi, " ")).replace(/\s+/g, " ").trim();
-
-/** What a link or a button says, when it says that it ends the session or changes something. Short labels only: an article called "How to cancel" is not a button. */
-function actionLabel(label: string): boolean {
-  const words = label.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  if (words.length === 0 || words.length > 5) return false;
-  return /^(log|sign) ?(out|off)\b/.test(words.join(" ")) || words.some((word) => ENDS_SESSION.test(word)) || CHANGES.has(words[0] ?? "") || (words.length <= 2 && words.some((word) => CHANGES.has(word)));
-}
+const ACCENTS: Record<string, string> = { uml: "\u0308", acute: "\u0301", grave: "\u0300", circ: "\u0302", tilde: "\u0303", cedil: "\u0327" };
+/** `&ouml;` as the letter it stands for. */
+const accented = (_whole: string, letter: string, accent: string) => (letter + (ACCENTS[accent.toLowerCase()] ?? "")).normalize("NFC");
+const plainText = (html: string) => decodeEntities(html.replace(/<[^>]*>/g, " ").replace(/&([a-z])(uml|acute|grave|circ|tilde|cedil);/gi, accented).replace(/&szlig;/g, "\u00df").replace(/&nbsp;|&#160;|&#xa0;/gi, " ")).replace(/\s+/g, " ").trim();
 
 /**
  * The addresses on a page whose link says it deletes, cancels or signs out, however innocent the

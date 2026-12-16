@@ -19,6 +19,10 @@ export interface SourceRoute {
   methods: string[];
   file: string;
   kind: "page" | "handler";
+  /** `[...slug]`: the last part takes any number of segments, and as `[[...slug]]` ("any") also none. */
+  rest?: "some" | "any";
+  /** What its source changes when it is only opened (source-changes.ts). Such a route is listed and not opened. */
+  changes?: string;
 }
 
 const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
@@ -33,6 +37,8 @@ function segmentOf(name: string): string | null | undefined {
   return dynamic(name.replace(/^%5F/i, "_"));
 }
 
+const restOf = (name = ""): Pick<SourceRoute, "rest"> => (name.startsWith("[[...") ? { rest: "any" } : name.startsWith("[...") ? { rest: "some" } : {});
+
 function exportedMethods(text: string): string[] {
   return METHODS.filter((method) => new RegExp(`export\\s+(?:async\\s+)?(?:function\\s*\\*?|const|let|var)\\s+${method}\\b|export\\s*(?:const\\s*)?\\{[^}]*\\b${method}\\b[^}]*\\}`).test(text));
 }
@@ -41,12 +47,15 @@ function appRoute(parts: string[], file: SourceFile): SourceRoute | null {
   const name = (parts.at(-1) ?? "").replace(CODE, "");
   if (name !== "page" && name !== "route") return null;
   const segments: string[] = [];
+  let last = "";
   for (const part of parts.slice(0, -1)) {
     const segment = segmentOf(part);
     if (segment === undefined) return null;
-    if (segment !== null) segments.push(segment);
+    if (segment === null) continue;
+    segments.push(segment);
+    last = part;
   }
-  return { template: `/${segments.join("/")}`, methods: name === "page" ? ["GET"] : exportedMethods(file.text), file: file.path, kind: name === "page" ? "page" : "handler" };
+  return { template: `/${segments.join("/")}`, methods: name === "page" ? ["GET"] : exportedMethods(file.text), file: file.path, kind: name === "page" ? "page" : "handler", ...restOf(last) };
 }
 
 function pagesRoute(parts: string[], file: SourceFile): SourceRoute | null {
@@ -55,7 +64,7 @@ function pagesRoute(parts: string[], file: SourceFile): SourceRoute | null {
   if (names.length === 1 && /^(_.*|404|500)$/.test(names[0] ?? "")) return null;
   if (names.at(-1) === "index") names.pop();
   const methods = api ? METHODS.filter((method) => new RegExp(`["'\`]${method}["'\`]`).test(file.text)) : ["GET"];
-  return { template: `/${names.map(dynamic).join("/")}`, methods, file: file.path, kind: api ? "handler" : "page" };
+  return { template: `/${names.map(dynamic).join("/")}`, methods, file: file.path, kind: api ? "handler" : "page", ...restOf(names.at(-1)) };
 }
 
 export function nextRoutes(files: SourceFile[], basePath = ""): SourceRoute[] {

@@ -25,6 +25,7 @@ import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
+import { type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
 import type { FormToken } from "./recipes.ts";
@@ -70,6 +71,8 @@ export interface ProxyConfig {
   methods?: string[];
   /** Headers and fields that decide a method, a path or a site in this application, as a person entered them. Held to the rules like the known ones (routing.ts). */
   overrideNames?: string[];
+  /** Routes that the application's own source says change something when they are only opened. Opened by nobody, signed in or not. */
+  sourceChanges?: SourceChange[];
   /**
    * Only for a target marked disposable: what the write step may do (ledger.ts). Absent: nothing here
    * ever changes a record. `origin` is the one site it writes to.
@@ -434,9 +437,11 @@ export function createEgressProxy(
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
-      if (!session) return visitorGuardReason(path);
+      const source = sourceReason(config.sourceChanges ?? [], path);
+      if (source) return source;
       const said = learned.get(originOf(target) + path);
-      return session.guard(path) ?? (said === undefined ? null : `its link says "${said}"`);
+      // An address that forgot to ask who is calling works for a visitor too, so what its link says counts for both.
+      return (session ? session.guard(path) : visitorGuardReason(path)) ?? (said !== undefined && (session || visitorLabel(said)) ? `its link says "${said}"` : null);
     };
     const guarded = guard(target.path);
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
@@ -472,7 +477,7 @@ export function createEgressProxy(
     const rerouted = queryRefusal(target.path, rules) ?? headerRefusal(headers, rules);
     if (rerouted) return refuseRoute(rerouted);
     // The links on a page are read here, so it has to come uncompressed.
-    if (session) headers["accept-encoding"] = "identity";
+    if (session || method === "GET") headers["accept-encoding"] = "identity";
 
     // A few recordings per method, path, parameter names and custom headers: the route is replayed, not each visit.
     const record = target.write || target.unseen ? null : (extras.recorder?.() ?? null);
@@ -514,10 +519,14 @@ export function createEgressProxy(
         }
         // Over https, HSTS from the target would stick in a crawler's browser. Harmless, and evidence, so it is left alone.
         const page = /^text\/html/i.test(String(upstreamRes.headers["content-type"] ?? "")) && method !== "HEAD";
-        if (page && session) {
+        if (page) {
           // Read before the tool does: a crawler opens a link as soon as it has the page.
           readPage(upstreamRes, res, status, answer, (html) => {
-            for (const [path, label] of actionLinks(html, originOf(target) + target.path)) if (learned.size < LEARNED_LIMIT) learned.set(originOf(target) + path, label);
+            for (const [path, label] of actionLinks(html, originOf(target) + target.path)) {
+              const key = originOf(target) + path;
+              // One address can have two links. The label that counts for a visitor as well is the one to keep.
+              if (learned.size < LEARNED_LIMIT && (visitorLabel(label) || (session && !learned.has(key)))) learned.set(key, label);
+            }
           });
         } else {
           res.writeHead(status || 502, answer);

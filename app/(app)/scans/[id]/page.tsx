@@ -14,6 +14,7 @@ import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
+import { sourceSentences } from "@/lib/scan/source-sentences";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
 
@@ -143,6 +144,25 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                   ) : null}
                   {egress?.guardedProbes ? `. Not sent, because they look like they change something, though only a scanner's guess: ${formatCount(egress.guardedProbes)}` : null}
                 </dd>
+                {scan.summary.source ? (
+                  <>
+                    <dt className="text-ink-3">Source</dt>
+                    <dd className="break-words">
+                      {sourceSentences(scan.summary.source).map((sentence) => (
+                        <p key={sentence}>{sentence}</p>
+                      ))}
+                      {scan.summary.source.changingRoutes.length > 0 ? (
+                        <ul aria-label="Routes whose source changes something" className="mt-1 font-mono text-[13px] break-all text-ink-2">
+                          {scan.summary.source.changingRoutes.map((one) => (
+                            <li key={`${one.route} ${one.file}`}>
+                              {one.route}: {one.why}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </dd>
+                  </>
+                ) : null}
                 {recorded.total > 0 ? (
                   <>
                     <dt className="text-ink-3">Recorded</dt>

@@ -590,6 +590,7 @@ were caught.
   once. The scan page says how many. The target's own addresses are still listed by name.
 - **The guard goes by names, in English, and not by intentions.** A GET that changes something under an
   innocent name is opened. What a link says ("Delete") is read only while signed in. Use the avoid list.
+  *Narrowed since, see "3F, first item" below.*
 - **GraphQL:** no values inside the document, fragments, aliases or directives, no stored queries, and no
   record that is made by GraphQL and read another way. A person has to shorten such a document first.
 - **Bodies:** no files (multipart), and no objects or lists as fields outside GraphQL. No ids in a query
@@ -599,3 +600,32 @@ were caught.
   and a mailbox other than Mailpit.
 - **One owner per recipe**, and functions for administrators that are sent by POST, stay as they were.
 - **A record that is only readable as HTML** cannot be a recipe.
+
+## 3F, first item: the guard (built 2026-12-16, reviewed)
+
+The guard refuses a GET that would change something. Until now it went by English words in an address, and
+by what a link says only while signed in.
+
+- **The source is read** when the project has a source folder with a Next.js app. Before the first request
+  Qaphela reads every route and follows what it calls on a GET, into other files of the folder. A write to a
+  database, a PUT, PATCH or DELETE to another system, or a message that is sent makes it a route that nobody
+  opens, signed in or not. The scan page lists these routes with the reason and the file. The access table
+  shows them as not opened.
+- **What a link says counts for visitors too.** "Cancel", "Reset", "Log out" and "Reset password" do not,
+  because a visitor changes nothing with them.
+- **Words from other languages:** German, Dutch, Afrikaans, French, Spanish, Portuguese, Italian and
+  Russian, and a few in Chinese, Japanese and Arabic. With or without accents, and encoded or not.
+- **The scan page says what it could not know.** Without source: the risk is narrowed and not ruled out.
+  With source: how many routes were read, which files were not, and that this too rules nothing out.
+
+### What it still cannot do
+
+- **Only Next.js.** For Laravel and every other framework the scan says that its source was not read.
+- **It is a reader and no compiler.** It does not see a change made in a package, in middleware, in a
+  layout, through a rewrite, or more than five calls deep. A function in a package goes by its name.
+- **Two writes are let through on purpose:** a new line in a log, and an update of a session. Many
+  applications do both on every visit, and without this nothing of them could be scanned.
+- **The word lists are not complete**, and other languages are not in them.
+- **A button that a script builds** is still not read.
+- **It can refuse too much.** A route that counts its views in an ordinary table is not opened and so not
+  scanned. The scan page lists it, so that a person can test it by hand.

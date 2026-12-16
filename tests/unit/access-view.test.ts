@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccessCell } from "@/lib/engine/access";
 import { cellState, needsDecision, rowRank } from "@/lib/findings/access-view";
 import { followed } from "@/lib/scan/tools/katana";
-import { readSourceRoutes } from "@/lib/scan/source-routes";
+import { readSource } from "@/lib/scan/source-routes";
 
 const cell = (over: Partial<AccessCell>): AccessCell => ({ subject: "b", label: "user B", outcome: "allowed", status: 200, detail: "", confirmed: null, proposed: null, finding: null, ...over });
 
@@ -63,9 +63,9 @@ describe("reading routes from a repository", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   it("walks the route trees, and follows no link out of the folder", async () => {
-    expect((await readSourceRoutes(path.join(root, "repo"))).map((r) => `${r.methods.join(",")} ${r.template}`)).toEqual(["GET /shop/api/orders", "GET /shop/orders/{id}"]);
+    expect((await readSource(path.join(root, "repo"))).routes.map((r) => `${r.methods.join(",")} ${r.template}`)).toEqual(["GET /shop/api/orders", "GET /shop/orders/{id}"]);
   });
   it("finds nothing in a folder that is not there", async () => {
-    expect(await readSourceRoutes(path.join(root, "gone"))).toEqual([]);
+    expect((await readSource(path.join(root, "gone"))).routes).toEqual([]);
   });
 });

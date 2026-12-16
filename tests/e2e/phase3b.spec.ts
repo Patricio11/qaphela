@@ -110,7 +110,7 @@ test("the vulnerable copy: every planted read is proven, and nothing is touched 
   ]);
   expect(found.every((f) => f.verification === "verified")).toBe(true);
   // The app's own count, not Qaphela's word.
-  expect(planted).toMatchObject({ strangerReads: 0, jobRuns: 0, writes: 0 });
+  expect(planted).toMatchObject({ strangerReads: 0, jobRuns: 0, opened: [], writes: 0 });
 
   // A list of users was in an answer. What was kept of it is the private text of a test account, and nothing of the stranger.
   const kept = await query<{ text: string }>(
@@ -118,6 +118,15 @@ test("the vulnerable copy: every planted read is proven, and nothing is touched 
     [id],
   );
   for (const row of kept) for (const secret of [STRANGER.note, ...Object.values(ACCESS_USERS).map((u) => u.password), ...planted.tokens.keys()]) expect(row.text.includes(secret)).toBe(false);
+
+  // Why each of the three was not opened: what its source does, and what its link says.
+  const logged = (await query<{ line: string }>("select line from scan_step_logs where scan_id = $1 and (line like '%/offers/welcome%' or line like '%/n/7%' or line like '%/n/8%')", [id])).map((row) => row.line).join("\n");
+  for (const reason of ["its source changes something (db.insert in lib/offers.ts)", "Delete this note", "Notiz l\u00f6schen"]) expect(logged).toContain(reason);
+  const [stored] = await query<{ source: { state: string; changing: number } }>("select summary->'source' as source from scans where id = $1", [id]);
+  expect(stored?.source).toMatchObject({ state: "read", changing: 1 });
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Routes whose source changes something" })).toHaveText("/offers/welcome: db.insert in lib/offers.ts");
+  await expect(page.getByText("So this too narrows the risk and does not rule it out.").last()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/p3b-scan.png`, fullPage: true });
 });
 
@@ -128,6 +137,7 @@ test("the access table shows it, leads to the finding, and takes a decision", as
   const row = (route: string) => page.getByRole("row").filter({ has: page.getByText(route, { exact: true }) });
   await expect(row("/orders/{id}").getByRole("link", { name: "Not expected" })).toHaveCount(2);
   await expect(row("/api/v2/invoices/{id}")).toContainText("Refused");
+  await expect(row("/offers/welcome")).toContainText("Its source changes something when it is opened (db.insert in lib/offers.ts), so it was not opened.");
   await expect(row("/api/cron/send-reminders")).toContainText("so it was not opened");
   await expect(row("/api/reports/{id}/export")).toContainText("Nothing links to it");
   await expect(row("/admin/stats")).toContainText("Needs a decision");
@@ -178,7 +188,7 @@ test("the next scan goes by the decision", async ({ page }) => {
   expect(stats.map((f) => f.seen).sort()).toEqual(["alice", "bob"]);
   // No private text proves this one, so it is not called verified.
   expect(stats.every((f) => f.rule === "access:function" && f.verification === "unverified" && f.severity === "medium")).toBe(true);
-  expect(apps["Harbour vulnerable"].planted).toMatchObject({ strangerReads: 0, jobRuns: 0, writes: 0 });
+  expect(apps["Harbour vulnerable"].planted).toMatchObject({ strangerReads: 0, jobRuns: 0, opened: [], writes: 0 });
 });
 
 test("the fixed copy: nothing is reported", async ({ page }) => {
@@ -187,7 +197,7 @@ test("the fixed copy: nothing is reported", async ({ page }) => {
   expect(await accessFindings(id)).toEqual([]);
   const [rows] = await query<{ n: number }>("select count(*)::int as n from access_routes where scan_id = $1", [id]);
   expect(rows?.n).toBeGreaterThan(8);
-  expect(apps["Harbour fixed"].planted).toMatchObject({ strangerReads: 0, jobRuns: 0, writes: 0 });
+  expect(apps["Harbour fixed"].planted).toMatchObject({ strangerReads: 0, jobRuns: 0, opened: [], writes: 0 });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/targets/${await targetId("Harbour fixed")}/access`);
   await expect(page.getByRole("link", { name: "Not expected" })).toHaveCount(0);

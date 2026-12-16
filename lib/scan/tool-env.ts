@@ -10,6 +10,7 @@ import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { EgressProxy } from "./egress";
 import type { PersistResult } from "./persist";
+import type { SourceReading } from "./source-routes";
 import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSkip } from "./steps";
 
 /** What one scan carries from step to step. */
@@ -27,6 +28,8 @@ export interface ScanState {
   /** The confirmed recipes the proxy was started with, or why it was started without any. */
   writes: { recipes: WriteRecipe[]; refused: string | null };
   recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };
+  /** The routes of the project's source, read once when the scan started. Absent: the project has no source folder. */
+  source?: SourceReading;
   /** What the write tests and the recovery check found, for the scan's summary. */
   writeTests?: WriteRow[];
   recovery?: RecoveryFacts;

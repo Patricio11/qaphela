@@ -274,6 +274,25 @@ describe("the parts", () => {
     expect(identifiers({ url: "http://t.test/shops/blue", headers: {} }, new Set(), source)).toHaveLength(1);
     expect(identifiers({ url: "http://t.test/shops/new", headers: {} }, new Set(), source)).toHaveLength(0);
   });
+  it("never asks for a route whose source changes something, and says why", async () => {
+    const asked: string[] = [];
+    const route = (template: string, changes?: string): SourceRoute => ({ template, methods: ["GET"], file: "x", kind: "page", ...(changes ? { changes } : {}) });
+    const result = await compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [{ id: null, label: "Signed out", role: "", markers: [] }, { id: "a", label: "A", role: "user", markers: ["mine 123"], checkUrl: "http://t.test/me" }],
+      reached: [],
+      source: [route("/plain"), route("/welcome", "db.insert in lib/offers.ts")],
+      rules: [],
+      inScope: () => true,
+      ask: async (_as, url) => {
+        asked.push(new URL(url).pathname);
+        return { status: 200, body: "<p>mine 123</p>", contentType: "text/html" };
+      },
+    });
+    expect(asked).toContain("/plain");
+    expect(asked).not.toContain("/welcome");
+    expect(cell(result, "/welcome", "a")?.detail).toBe("Its source changes something when it is opened (db.insert in lib/offers.ts), so it was not opened.");
+  });
   it("sees that a word names a record when two accounts' addresses differ only there", () => {
     expect(namedApart("http://t.test/files?doc=a-plan&v=1", "http://t.test/files?v=1&doc=b-plan")).toEqual(["a-plan", "b-plan"]);
     expect(namedApart("http://t.test/plans/a/x", "http://t.test/plans/b/x")).toEqual(["a", "b"]);

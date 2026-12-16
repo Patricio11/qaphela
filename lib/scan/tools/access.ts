@@ -1,11 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRoutes, accessRules, projects, scanIdentities } from "@/db/schema";
+import { accessRoutes, accessRules, scanIdentities } from "@/db/schema";
 import { compareAccess, type Subject } from "@/lib/engine/access";
 import { inScope } from "@/lib/scope";
 import { cleanUrl } from "@/lib/traffic/clean";
 import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
-import { readSourceRoutes } from "../source-routes";
 import { StepError, StepSkip } from "../steps";
 import { egressMark, egressSince, plural, storedSentence, type ToolStep } from "../tool-env";
 
@@ -15,14 +14,12 @@ export const accessStep: ToolStep = async (env) => {
   const ids = [...env.state.sessions.keys()];
   if (ids.length === 0) throw new StepSkip("Not run: no identity is signed in, so there is nobody to compare.");
 
-  const [identities, rules, [project]] = await Promise.all([
+  const [identities, rules] = await Promise.all([
     db.select({ id: scanIdentities.id, label: scanIdentities.label, role: scanIdentities.role, settings: scanIdentities.settings }).from(scanIdentities).where(and(eq(scanIdentities.targetId, env.targetId), inArray(scanIdentities.id, ids))).orderBy(scanIdentities.createdAt),
     db.select().from(accessRules).where(eq(accessRules.targetId, env.targetId)),
-    db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, env.projectId)),
   ]);
   const origin = new URL(env.baseUrl).origin;
-  const source = project?.repoPath ? await readSourceRoutes(project.repoPath) : [];
-  if (project?.repoPath) env.log.system(source.length > 0 ? `Read ${source.length} routes from the source in ${project.repoPath}.` : `No Next.js routes were found in ${project.repoPath}. Other frameworks are not read yet.`);
+  const source = env.state.source?.routes ?? [];
 
   const subjects: Subject[] = [
     { id: null, label: "Signed out", role: "", markers: [] },

@@ -156,7 +156,11 @@ export type ScanSummary = {
   writeTests?: WriteRow[];
   /** The same for the recovery of the throwaway account. */
   recovery?: RecoveryFacts;
+  /** What the guard knew from the project's source. Absent on scans from before it was read for this. */
+  source?: SourceSummary;
 };
+/** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */
+export type SourceSummary = { state: "none" | "no-routes" | "read"; routes: number; changing: number; changingRoutes: { route: string; file: string; why: string }[]; unread: number; unreadFiles: string[]; cut: boolean };
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };

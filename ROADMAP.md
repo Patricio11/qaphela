@@ -411,7 +411,7 @@ not create; and no credential is in any log, exchange or finding.
 
 *Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
 listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
-the Laravel route inventory, 3E and 3F are open.*
+the Laravel route inventory, 3E, 3F and 3G are open.*
 
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.*
@@ -424,15 +424,46 @@ the Laravel route inventory, 3E and 3F are open.*
 - [ ] Both copies of the planted app get the cases. The fixed copy stays silent.
 
 ### 3F. Closing the limits of 3D (added 2026-12-16)
-*Not built yet. What 3D left open, so that it is not lost.*
+*What 3D left open, so that it is not lost. The first item is built for Next.js.*
 - [ ] **The guard goes by English names.** A GET that changes something under a harmless name is still
       opened. Read the source where there is one, read what links say for visitors too, and add words
       from other languages. Without the source this can be narrowed, not closed: say so in the report.
+      *Built and reviewed 2026-12-16: link labels for visitors, words from other languages, the
+      wording in the report, and the source of Next.js apps. Still open: the source of Laravel apps, which
+      needs their route inventory first.*
+- [ ] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
+      rewrite, in a package, or more than five calls deep.
+- [ ] **The two writes it lets through**, a new line in a log and an update of a session: list them on the
+      scan page, so that nobody has to guess what was let through.
+- [ ] **Where it refuses too much**, such as a page that counts its views: a person can allow a route that
+      the source reader refuses, by name and with a reason, and it is audited.
 - [ ] **Scanner probes that the guard holds back**, about 50 of nuclei's on one Deep scan. Find the ones
       that are false alarms. The guard is not loosened to win coverage.
 - [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
       keeping the scan worker waiting.
 - [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
+
+### 3G. Optional roles (decided 2026-12-16)
+*Not built yet. Qaphela hardly uses the role today, so asking for one adds little and invites a guess.*
+- [ ] **Scanning without identities** works already: the signed-in steps are not planned. A test states it as
+      a rule, so that it stays that way.
+- [ ] **The role is optional** when an identity is added or edited. Without one the sign-in and all checks
+      with private texts run as usual.
+- [ ] **Without a role, no false alarm.** An account that may be an administrator's and reads a user's record
+      is "Needs a decision", and no finding, until a person confirms the role.
+- [ ] **The likely role is shown with its evidence**, such as what the profile answer or the token says. It is
+      a hint for a person to confirm, never proof and never a finding.
+- [ ] **What this account reached**, beside the role. Not called "permissions": a scan shows only what an
+      account could open, and changes are tried only on a disposable target.
+- [ ] **A given role is the baseline.** Where the access does not fit it, the access table asks once and keeps
+      the answer. A later scan that breaks that decision is a finding. A name such as "manager" is not.
+- [ ] **The identity form asks for what proves the most:** two accounts with the same role, each with a
+      private text.
+
+Later, once more addresses are known: a full map of what each role may do.
+
+**Order of what is left in Phase 3** (decided 2026-12-16): the guard (first item of 3F), 3G, the route
+inventory for Laravel, the other items of 3F, then 3E.
 
 ---
 

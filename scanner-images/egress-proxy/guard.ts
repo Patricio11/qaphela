@@ -1,0 +1,140 @@
+/**
+ * The words by which the guard knows an address or a link that changes something, and the addresses that
+ * the application's own source says do. A word can only be a hint: an address that changes something under
+ * a harmless name is known from the source alone.
+ *
+ * Pure. Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
+ */
+
+const list = (words: string) => words.trim().split(/\s+/);
+
+/** Without accents, in lower case: an address often leaves them out, and a link has them. */
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/ß/g, "ss");
+
+/** Percent escapes decoded. Where one is malformed the others still are, byte by byte, so that it cannot hide a word. */
+export function decodedPath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path.replace(/%([0-9a-f]{2})/gi, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  }
+}
+
+/** The words of a text. Read twice when it mixes scripts, so that a letter from another one cannot hide an English word. */
+export function readings(text: string): string[][] {
+  const plain = fold(text).replace(/(\p{Ll})(\p{Lu})/gu, "$1-$2").toLowerCase();
+  const all = plain.split(/[^\p{L}]+/u).filter(Boolean);
+  const latin = plain.split(/[^a-z]+/).filter(Boolean);
+  return all.join() === latin.join() ? [all] : [all, latin];
+}
+
+const ENDS = new Set(
+  list(`logout logoff signout signoff
+    abmelden ausloggen afmelden uitloggen uitlog deconnexion deconnecter sair salir disconnetti disconnettersi выйти`),
+);
+const ENDS_PAIR = /\b(log|sign)-(out|off)\b|\b(cerrar-sesion|cerrarsesion|encerrar-sessao|terminar-sessao|teken-uit|meld-af)\b/;
+/** Does it say that the session ends? */
+export const saysEnd = (words: string[]): boolean => words.some((word) => ENDS.has(word)) || ENDS_PAIR.test(words.join("-"));
+
+const ENGLISH = list("delete remove destroy purge deactivate disable unsubscribe revoke cancel reset erase wipe terminate suspend unsuspend resend refund approve reject withdraw unlink activate reactivate");
+/**
+ * The same in German, Dutch, Afrikaans, French, Spanish, Portuguese, Italian and Russian, without accents.
+ * Left out because they are everyday words: `wissen` is also "knowledge", `activa` and `attiva` also "active".
+ */
+const FOREIGN = new Set(
+  list(`
+    loschen loesche loeschen entfernen stornieren storniere kundigen kuendigen abbrechen deaktivieren aktivieren ablehnen genehmigen widerrufen sperren entsperren erstatten zurucksetzen zuruecksetzen abbestellen
+    verwijderen verwijder annuleren annuleer uitwissen deactiveren deactiveer activeren activeer weigeren goedkeuren intrekken terugbetalen opzeggen
+    skrap verwyder kanselleer deaktiveer aktiveer goedkeur afkeur herroep opskort terugbetaal uitvee
+    supprimer supprime effacer efface annuler annule desactiver desactive refuser approuver rembourser revoquer suspendre resilier reinitialiser renvoyer desabonner
+    eliminar elimina borrar borra anular anula cancelar cancela suprimir quitar desactivar activar rechazar aprobar reembolsar revocar restablecer reenviar
+    excluir exclui apagar apaga deletar desativar ativar rejeitar aprovar estornar revogar redefinir
+    eliminare cancellare cancella rimuovere rimuovi annullare annulla disattivare disattiva attivare rifiutare approvare rimborsare revocare sospendere sospendi disdire ripristinare
+    удалить отменить отключить отозвать
+  `).map(fold),
+);
+/** Chinese, Japanese and Arabic for delete and cancel. They are written without spaces, so they are looked for anywhere. */
+const ANYWHERE = ["删除", "刪除", "取消", "注销", "削除", "解約", "حذف"];
+const CHANGES = new Set([...ENGLISH, ...FOREIGN]);
+/** These are verbs only where a path segment starts with them: `/payment/void` and `/send-invoice`, not `/list?sort=reverse`. */
+const FIRST = new Set(list("reverse void capture settle send remover suspender enviar envoyer senden versenden verzenden stuur inviare"));
+
+/** Does a piece of an address say that something changes? `first`: it is a segment of the path. */
+export function saysChange(text: string, first: boolean): boolean {
+  if (ANYWHERE.some((word) => text.includes(word))) return true;
+  return readings(text).some((words) => words.some((word) => CHANGES.has(word)) || (first && FIRST.has(words[0] ?? "")));
+}
+
+const PASSWORD = new Set(list("password passwort kennwort wachtwoord wagwoord contrasena senha motdepasse passe clave"));
+const RESETS = new Set(list("reset zurucksetzen zuruecksetzen restablecer redefinir reinitialiser ripristinare"));
+/** The page to set a new password, which is there for visitors: `/reset-password`, `/passwort-zuruecksetzen`. */
+const newPassword = (words: string[]) => words.some((word) => PASSWORD.has(word)) && words.some((word) => RESETS.has(word)) && words.every((word) => RESETS.has(word) || !(CHANGES.has(word) || FIRST.has(word)));
+
+/** An address as a visitor is held to it: without the words of the page to reset a password. */
+export const withoutPasswordReset = (path: string): string =>
+  path
+    .replace(/\breset(?=[-_]?password\b)|(?<=\bpassword[-_/]?)reset\b/gi, "")
+    .split(/([/?&=;])/)
+    .map((part) => (newPassword(readings(decodedPath(part))[0] ?? []) ? "" : part))
+    .join("");
+
+/** What a link or a button says, when it says that it ends the session or changes something. Short labels only: an article called "How to cancel" is not a button. */
+export function actionLabel(label: string): boolean {
+  if (ANYWHERE.some((word) => label.includes(word)) && label.length <= 12) return true;
+  const words = readings(label)[0] ?? [];
+  const last = words.at(-1) ?? "";
+  if (words.length === 0 || words.length > 5) return false;
+  // A page to read, found at the foot of most shops.
+  if (words.join(" ") === "refund policy") return false;
+  // "Diese Bestellung löschen": German and Dutch have the verb at the end.
+  return saysEnd(words) || CHANGES.has(words[0] ?? "") || (words.length <= 2 && words.some((word) => CHANGES.has(word))) || FOREIGN.has(last);
+}
+
+/** On its own this goes back, or empties a search form. */
+const GOES_BACK = new Set(list("cancel reset abbrechen zurucksetzen annuleren annuleer kanselleer annuler reinitialiser cancelar restablecer annulla annullare"));
+
+/** The same for a visitor, who has no session to end, and who may ask for a new password. */
+export function visitorLabel(label: string): boolean {
+  if (!actionLabel(label)) return false;
+  const words = readings(label)[0] ?? [];
+  if (words.length === 1 && GOES_BACK.has(words[0] ?? "")) return false;
+  return !newPassword(words) && !(saysEnd(words) && !saysChange(label, true));
+}
+
+/** A route as the source has it. `rest`: its last part takes any number of segments, with `any` also none. */
+export interface RoutePattern {
+  route: string;
+  rest?: "some" | "any";
+}
+
+/** A route that the source says changes something when it is only opened. `except`: routes that the application chooses before this one. */
+export interface SourceChange extends RoutePattern {
+  why: string;
+  except?: RoutePattern[];
+}
+
+/** The segments of an address as a server would come to see them. */
+function segmentsOf(path: string): string[] {
+  const out: string[] = [];
+  for (const segment of (path.split(/[?#]/)[0] ?? "").split("/").map(decodedPath).join("/").split(/[\\/]/)) {
+    if (segment === "..") out.pop();
+    else if (segment !== "" && segment !== ".") out.push(segment);
+  }
+  return out;
+}
+
+function matches({ route, rest }: RoutePattern, have: string[], same: (a: string, b: string) => boolean): boolean {
+  const want = route.split("/").filter(Boolean);
+  const fixed = rest ? want.slice(0, -1) : want;
+  if (rest ? have.length < fixed.length + (rest === "some" ? 1 : 0) : have.length !== want.length) return false;
+  return fixed.every((segment, i) => segment.startsWith("{") || same(segment, have[i] ?? ""));
+}
+
+/** Why the source says that opening this address changes something, or null. */
+export function sourceReason(changes: SourceChange[], path: string): string | null {
+  if (changes.length === 0) return null;
+  const have = segmentsOf(path);
+  // In any case for a refusal, and exactly for an exception: when in doubt, it is not opened.
+  const found = changes.find((one) => matches(one, have, (a, b) => a.toLowerCase() === b.toLowerCase()) && !one.except?.some((other) => matches(other, have, (a, b) => a === b)));
+  return found ? `its source changes something (${found.why})` : null;
+}

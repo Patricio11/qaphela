@@ -140,7 +140,7 @@ interface Candidate extends ReadRequest {
 const UNASKED: Answer = { status: 0, body: "", contentType: "" };
 const READABLE = /html|json|xml|text\/(plain|csv)|^$/i;
 const ok = (answer: Answer) => !answer.blocked && answer.status >= 200 && answer.status < 300;
-const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !looksLikeAction(route.template);
+const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !route.changes && !looksLikeAction(route.template);
 const rowName = (route: SourceRoute) => route.template.replace(/\{[^}]*\}/g, "{id}");
 
 export async function compareAccess(input: AccessInput): Promise<AccessResult> {
@@ -476,7 +476,7 @@ class Comparison {
     for (const route of source) {
       const name = rowName(route);
       if (!route.methods.includes("GET") || rows.length >= MAX_ROUTES || groups.has(name) || rows.some((row) => matchesTemplate(route.template, row.route.split("?")[0] ?? ""))) continue;
-      const detail = looksLikeAction(route.template) ? "Its name says it does something and nothing links to it, so it was not opened." : route.template.includes("{") ? "No test account is known to have a record here." : null;
+      const detail = route.changes ? `Its source changes something when it is opened (${route.changes}), so it was not opened.` : looksLikeAction(route.template) ? "Its name says it does something and nothing links to it, so it was not opened." : route.template.includes("{") ? "No test account is known to have a record here." : null;
       if (!detail) continue;
       rows.push({
         route: name,

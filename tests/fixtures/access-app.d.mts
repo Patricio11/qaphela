@@ -14,6 +14,8 @@ export const ACCESS_USERS: { alice: Person; bob: Person; carol: Person };
 export const STRANGER: Omit<Person, "password" | "role"> & { name: string };
 export const ACCESS_SOURCE: Record<string, string>;
 export interface AccessPlanted {
+  /** Links of the front page that change something and were opened. */
+  opened: string[];
   logins: number;
   /** Requests that asked for the record of somebody who is not a test account. */
   strangerReads: number;

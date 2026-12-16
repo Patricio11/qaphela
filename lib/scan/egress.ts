@@ -3,7 +3,9 @@ import type Docker from "dockerode";
 import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
+import { fitChanges } from "@/lib/engine/source-changes";
 import { egressAllowlist, type Scope } from "@/lib/scope";
+import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
 import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
@@ -113,9 +115,10 @@ const RECOVERY_TIMEOUT_MS = 600_000;
  * default bridge so it (and only it) can reach out. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
+  const sourceChanges = fitChanges(options.sourceChanges ?? []);
   const own = await localNames(options.scope.origins.map((origin) => origin.host));
   const entries: ProxyLogEntry[] = [];
   const exchanges: RecordedExchange[] = [];
@@ -131,7 +134,7 @@ export async function startEgressProxy(
       egressNetwork: "bridge",
       extraHosts: [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false, own), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false, own), ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,

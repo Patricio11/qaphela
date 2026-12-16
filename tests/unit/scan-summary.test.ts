@@ -1,8 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { summariseEgress, upstreamAnswered } from "@/lib/scan/run-scan";
+import { summariseEgress, summariseSource, upstreamAnswered } from "@/lib/scan/run-scan";
+import { sourceSentences } from "@/lib/scan/source-sentences";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 
 const entry = (over: Partial<ProxyLogEntry>): ProxyLogEntry => ({ event: "request", at: "2026-12-15T00:00:00.000Z", kind: "http", method: "GET", host: "localhost", port: 3000, decision: "allow", ...over });
+
+describe("what a scan says about the source", () => {
+  const route = (template: string, changes?: string) => ({ template, methods: ["GET"], file: `app${template}/page.tsx`, kind: "page" as const, ...(changes ? { changes } : {}) });
+  const said = (reading?: Parameters<typeof summariseSource>[0]) => sourceSentences(summariseSource(reading)).join(" ");
+
+  it("says without source that a harmless looking address can only be narrowed, not ruled out", () => {
+    expect(summariseSource(undefined).state).toBe("none");
+    expect(said()).toContain("No source code was available");
+    expect(said()).toContain("It does not rule it out.");
+    const empty = said({ routes: [], changes: [], unread: [], cut: false });
+    expect(empty).toContain("Other frameworks are not read yet.");
+    expect(empty).toContain("It does not rule it out.");
+  });
+  it("says with source what was read, what was not, and still promises nothing", () => {
+    const text = said({ routes: [route("/a", "db.update in lib/a.ts"), route("/b")], changes: [], unread: ["lib/big.ts"], cut: true });
+    for (const part of ["2 routes read", "therefore refused: 1.", "1 (lib/big.ts)", "routes can be missing", "does not rule it out"]) expect(text).toContain(part);
+    expect(said({ routes: [route("/b")], changes: [], unread: [], cut: false })).toContain("None was seen to change something");
+  });
+  it("cuts the list and not the number", () => {
+    const summary = summariseSource({ routes: Array.from({ length: 70 }, (_, i) => route(`/r${i}`, "x")), changes: [], unread: [], cut: false });
+    expect([summary.changing, summary.changingRoutes.length]).toEqual([70, 50]);
+    expect(sourceSentences(summary).join(" ")).toContain("The first 50 are listed.");
+  });
+});
 
 describe("summariseEgress", () => {
   it("counts allowed and refused requests and lists each refused host once", () => {

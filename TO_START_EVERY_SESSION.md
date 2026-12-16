@@ -114,9 +114,11 @@ login screen until Phase 11.
   crAPI (`scanner-images/dev-targets/crapi`). See `docs/completed/PHASE_3_PROGRESS.md`.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
-  not (`identity.ts`). It goes by names only.
-- **Still open in Phase 3:** 3E (the second sign-in step), and the route inventory for Laravel. After it
-  the order is in `ROADMAP.md`.
+  not (`guard.ts`, `identity.ts`): by the words of an address and of a link, in English and eleven other
+  languages, and for a Next.js project with a source folder by what its GET routes do
+  (`lib/engine/source-changes.ts`). Without source a harmless name can be narrowed, not ruled out.
+- **Still open in Phase 3**, in this order: 3G (optional roles), the route inventory for Laravel, the rest
+  of 3F, and 3E (the second sign-in step). See `ROADMAP.md`.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

@@ -1,7 +1,7 @@
 import { and, count, countDistinct, eq, inArray } from "drizzle-orm";
 import type Docker from "dockerode";
 import type { Db } from "@/db/client";
-import { findings, type IdentityRef, observations, type ScanConfig, scanIdentities, type ScanSummary, scans, scanSteps, scanUrls, targets } from "@/db/schema";
+import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
@@ -19,6 +19,8 @@ import { pruneExchanges, storeExchanges } from "./exchanges";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
+import { readSource, type SourceReading } from "./source-routes";
+import { sourceSentences } from "./source-sentences";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
 import { linkedKey } from "./tools/katana";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
@@ -152,6 +154,15 @@ export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number;
   };
 }
 
+const MOST_LISTED = 50;
+
+/** For the scan page: what the guard knew from the source, and what it did not. */
+export function summariseSource(reading: SourceReading | undefined): SourceSummary {
+  const { routes = [], unread = [], cut = false } = reading ?? {};
+  const changing = routes.flatMap(({ template, file, changes }) => (changes ? [{ route: template, file, why: changes }] : []));
+  return { state: !reading ? "none" : routes.length === 0 ? "no-routes" : "read", routes: routes.length, changing: changing.length, changingRoutes: changing.slice(0, MOST_LISTED), unread: unread.length, unreadFiles: unread.slice(0, MOST_LISTED), cut };
+}
+
 /** Store the site map. Called once, when the scan ends, with whatever the scan had mapped by then. */
 async function storeSiteMap(db: Db, scanId: string, projectId: string, entries: SiteMapEntry[]): Promise<void> {
   for (let i = 0; i < entries.length; i += 500) {
@@ -243,6 +254,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let stepsFailed = 0;
   let egress: ProxyLogEntry[] = [];
   const turns: { from: number; probes: boolean }[] = [];
+  let source: SourceSummary | undefined;
   let running: EgressProxy | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
@@ -280,7 +292,13 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         state.recoveryCheck = { recovery: refused ? null : recovery, refused };
         proxyStep.logger.system(refused ? `Account recovery: not allowed. ${refused}` : `Account recovery: allowed for ${recovery.email}, with the mailbox at ${recovery.mailbox}.`);
       }
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), onLog: proxyStep.logger.sink }, docker);
+      // Before the first request: the guard must know these routes before anything can open one.
+      const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
+      if (project?.repoPath) state.source = await readSource(project.repoPath);
+      source = summariseSource(state.source);
+      for (const sentence of sourceSentences(source)) proxyStep.logger.system(sentence);
+      for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${one.route} (${one.why}).`);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
@@ -347,7 +365,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
-    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);
@@ -371,7 +389,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       subjectType: "scan",
       subjectId: scanId,
       projectId,
-      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined } : { error },
+      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined, source: undefined } : { error },
     });
   }
   return "finished";

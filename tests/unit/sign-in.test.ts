@@ -163,8 +163,9 @@ describe("the link guard in the proxy", () => {
     expect((await get(ports[0], "/o/7")).status).toBe(403);
     expect(opened).not.toContain("/o/7");
     expect(log.at(-1)).toMatchObject({ decision: "deny", reason: expect.stringContaining('its link says "Delete order"') });
-    // A visitor has no session to do harm with.
-    expect((await get(ports[1], "/o/7")).status).toBe(200);
+    // An address that does not ask who is calling would do it for a visitor as well.
+    expect((await get(ports[1], "/o/7")).status).toBe(403);
+    expect(opened).not.toContain("/o/7");
     expect((await get(ports[0], "/big")).body === big).toBe(true);
     // Half a page must not look like a whole one.
     await expect(get(ports[0], "/cut")).rejects.toThrow();
