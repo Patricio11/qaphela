@@ -14,7 +14,7 @@ import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } f
 import { pruneExchanges, storeExchanges } from "./exchanges";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
-import { imagesFor, planFor, stepsFor } from "./plan";
+import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
 import { linkedKey } from "./tools/katana";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
@@ -66,7 +66,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the scan.");
-  await planSteps({ db, clock, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, identities));
+  await planSteps({ db, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, identities));
   await logAction(db, clock, {
     action: "scan.started",
     subjectType: "scan",
@@ -156,33 +156,50 @@ export interface ScanDeps {
   cancelPollMs?: number;
 }
 
-/** Called by the worker. Never throws: the outcome is written to the scan row. */
-export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
+/**
+ * Called by the worker. The outcome of the scan is written to the scan row. "outdated": nothing was
+ * run or written, because the scan was planned by a newer version than this worker. It is still queued.
+ * `workerStartedAt` tells a scan from before an update from a worker that missed one.
+ */
+export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId: string): Promise<"finished" | "outdated"> {
   const { db, clock, docker } = deps;
   const [scan] = await db.select().from(scans).where(eq(scans.id, scanId)).limit(1);
   // Cancelled while it waited in the queue, or not a real scan: nothing to do.
-  if (!scan || scan.status !== "queued" || !scan.projectId || !scan.targetId || !scan.targetSnapshot || !scan.profile) return;
+  if (!scan || scan.status !== "queued" || !scan.projectId || !scan.targetId || !scan.targetSnapshot || !scan.profile) return "finished";
   const { projectId, targetId, profile } = scan;
   const { baseUrl, scope } = scan.targetSnapshot;
 
   const ctx: ScanContext = { db, clock, scanId, projectId };
-  const steps = await db.select().from(scanSteps).where(eq(scanSteps.scanId, scanId)).orderBy(scanSteps.position);
+  const stored = () => db.select().from(scanSteps).where(eq(scanSteps.scanId, scanId)).orderBy(scanSteps.position);
+  const ownSteps = stepsFor(profile, scan.config.identities);
+  const compared = comparePlans(await stored(), ownSteps, { queued: scan.queuedAt, workerStarted: deps.workerStartedAt });
+  if (compared === "outdated") return "outdated";
+  const claimed = await db.transaction(async (tx) => {
+    // In one statement, so a scan that was just cancelled, or handed to the queue twice, is not run.
+    const taken = await tx.update(scans).set({ status: "running", startedAt: clock.now() }).where(and(eq(scans.id, scanId), eq(scans.status, "queued"))).returning({ id: scans.id });
+    if (taken.length === 0) return false;
+    if (compared === "replan") {
+      await tx.delete(scanSteps).where(eq(scanSteps.scanId, scanId));
+      await planSteps({ db: tx, scanId, projectId }, ownSteps);
+    }
+    return true;
+  });
+  if (!claimed) return "finished";
+  const steps = await stored();
   const loggers = new Map<string, StepLogger>(steps.map((step) => [step.id, createStepLogger(ctx, step.id)]));
   const plan = planFor(profile, scan.config.identities);
-  // By position, because a tool can run more than once. The name is checked too: a scan queued before an update may have another plan.
+  // By position, because a tool can run more than once.
   const stepAt = (position: number, tool: string) => {
     const step = steps[position];
     const logger = step ? loggers.get(step.id) : undefined;
     return step && logger && step.tool === tool ? { id: step.id, logger } : null;
   };
   const proxyStep = stepAt(0, "egress-proxy");
-  if (!proxyStep || steps.length !== plan.length + 1 || plan.some((step, i) => !stepAt(i + 1, step.tool))) {
-    await db.update(scans).set({ status: "failed", error: "This scan was queued by another version of Qaphela. Start it again.", finishedAt: clock.now() }).where(eq(scans.id, scanId));
-    await skipRemainingSteps(ctx, "Not run: the scan was queued by another version of Qaphela.");
-    return;
+  if (!proxyStep) {
+    await db.update(scans).set({ status: "failed", error: "The steps of this scan could not be read. Start it again.", finishedAt: clock.now() }).where(eq(scans.id, scanId));
+    return "finished";
   }
-
-  await db.update(scans).set({ status: "running", startedAt: clock.now() }).where(eq(scans.id, scanId));
+  if (compared === "replan") proxyStep.logger.system("This scan was queued before Qaphela was updated. Its steps were planned again, by the version that runs it.");
 
   // Cancellation: the dashboard sets a flag, we see it here and abort whatever container is running.
   const abort = new AbortController();
@@ -306,4 +323,5 @@ export async function runScan(deps: ScanDeps, scanId: string): Promise<void> {
       detail: cancelled || error === null ? { ...summary, egress: undefined } : { error },
     });
   }
+  return "finished";
 }

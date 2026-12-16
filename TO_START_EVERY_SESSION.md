@@ -103,8 +103,10 @@ login screen until Phase 11.
   (cookie flags, made-up tokens, the identifier at sign-in, signing out). Known-answer app:
   `tests/fixtures/header-app.mjs`, a vulnerable and a fixed copy. See
   `docs/completed/PHASE_3_PROGRESS.md`.
-- **Run one scan worker at a time.** They share one queue, and one left over from before an update
-  takes new scans and fails them.
+- **One scan worker is active at a time** (`lib/scan/worker-lease.ts`). Start a new one after an
+  update: the old one finishes its scan and ends. A worker that meets a scan planned by a newer
+  version puts it back in the queue and ends. Workers from before 2026-12-16 do not know this and
+  have to be stopped by hand, once.
 - **Next: Phase 3D, changing what is not yours. The build order is 3, 5, 4, then 6 onwards**
   (roadmap v0.4, agreed 2026-12-15).
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how

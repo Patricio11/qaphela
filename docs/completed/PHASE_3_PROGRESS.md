@@ -335,6 +335,26 @@ two whose inner call names another site (`CVE-2026-25123`, `CVE-2026-63030`).
   depends on SameSite, which is not tested.
 - **A cache is recognised by what it says in its headers.** A silent one that also ignores the query
   would not be noticed beforehand.
-- **An old worker fails new scans.** After an update, a worker that was not stopped takes a scan,
-  refuses it as queued by another version, and the scan has to be started again.
 - The checks were proven on our own app and have not been run on Juice Shop.
+
+### After it: one worker at a time (built 2026-12-16)
+
+Testing 3C showed that a worker left over from before an update took new scans and failed them. Also, a
+worker that started marked the running scan of another live worker as failed and removed its containers.
+
+- **A worker holds a lock in Postgres** (`lib/scan/worker-lease.ts`), which is freed when it dies. One
+  started later asks it to step down. It takes no new job, finishes its scan and ends. Only then does
+  the new one clear leftovers and take jobs.
+- **No scan is lost to an update.** One queued before the worker started is planned again by that
+  worker. One queued later with other steps means the worker is behind: it puts the scan back in the
+  queue, says so, and ends with code 1.
+- **Proven with real processes** (`tests/e2e/worker.spec.ts`), in a database of its own: a handover
+  during a scan, a worker that missed an update, one killed mid-scan, three started together, and a
+  cut database connection.
+
+What it does not do:
+
+- A worker from before this change does not know the lock. Stop it by hand, once.
+- A worker notices that it is behind by the list of steps. Where an update changes a step and not the
+  list, it goes on with the old code until a new worker is started.
+- Nothing starts a worker by itself. Until one is started, the scan stays queued, and its page says so.

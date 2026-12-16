@@ -109,3 +109,16 @@ export function imagesFor(profile: Profile): PinnedImage[] {
   for (const tool of toolsFor(profile)) images.set(tool.image.key, tool.image);
   return [...images.values()];
 }
+
+/**
+ * How the steps a scan was queued with relate to the ones this worker would run. They differ when the
+ * dashboard and the worker are not the same version, and the times say which one is behind.
+ *
+ * "replan": the scan was queued before this worker started, so it waited through an update. The
+ * worker runs it by its own plan. "outdated": it was queued after, so the dashboard was updated and
+ * this worker was not. It must leave the scan for a newer one.
+ */
+export function comparePlans(queued: { tool: string }[], own: { tool: string }[], at: { queued: Date; workerStarted: Date }): "same" | "replan" | "outdated" {
+  if (queued.length === own.length && own.every((step, i) => step.tool === queued[i]?.tool)) return "same";
+  return at.queued < at.workerStarted ? "replan" : "outdated";
+}

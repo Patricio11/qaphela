@@ -16,12 +16,14 @@ import { runIdentityCheck } from "@/lib/scan/identity-check";
 import { type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
 import { runScan } from "@/lib/scan/run-scan";
 import { runSelfTest } from "@/lib/scan/selftest";
+import { WorkerLease } from "@/lib/scan/worker-lease";
 
 const log = (message: string) => console.log(`[worker] ${message}`);
 
 /**
- * Part A runs one worker. So on start, any scan still marked running belonged to a worker that
- * died, and any labelled container or network is its debris. Say so and clear it.
+ * Called only while this worker holds the lease, so no other one is alive. Any scan still marked
+ * running then belonged to a worker that died, and any labelled container or network is its debris.
+ * Say so and clear it.
  */
 async function recoverFromCrash(): Promise<void> {
   const db = getDb();
@@ -60,61 +62,92 @@ async function recoverFromCrash(): Promise<void> {
   }
 }
 
+/** How long a worker that steps down may take to finish its job: as long as the queue lets a job run. */
+const FINISH_MS = QUEUE_OPTIONS.expireInSeconds * 1000;
+const SIGNAL_MS = 120_000;
+let stopping = false;
+
 async function main() {
   const webUrl = process.env.QAPHELA_WEB_URL ?? "http://localhost:4310";
-  await recoverFromCrash();
+  const workerStartedAt = systemClock.now();
 
-  const boss = new PgBoss({ connectionString: databaseUrl() });
-  boss.on("error", (error) => console.error("[worker] queue error", error));
-  await boss.start();
-  for (const queue of Object.values(QUEUES)) {
-    await boss.createQueue(queue, QUEUE_OPTIONS);
-    // Creating a queue that exists changes nothing, so new settings are written over the old ones.
-    await boss.updateQueue(queue, QUEUE_OPTIONS);
-  }
-
-  await boss.work<SelfTestJob>(QUEUES.selftest, async (jobs) => {
-    for (const job of jobs) {
-      log(`self-test ${job.data.scanId} started`);
-      await runSelfTest({ db: getDb(), clock: systemClock, docker: getDocker(), webUrl }, job.data.scanId);
-      log(`self-test ${job.data.scanId} finished`);
-    }
-  });
-  await boss.work<ScanJob>(QUEUES.scan, async (jobs) => {
-    for (const job of jobs) {
-      log(`scan ${job.data.scanId} started`);
-      await runScan({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.scanId);
-      log(`scan ${job.data.scanId} finished`);
-    }
-  });
-  await boss.work<IdentityCheckJob>(QUEUES.identityCheck, async (jobs) => {
-    for (const job of jobs) {
-      log(`identity check ${job.data.identityId} started`);
-      await runIdentityCheck({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.identityId);
-    }
-  });
-  await boss.work<IdentityCheckJob>(QUEUES.handSignIn, async (jobs) => {
-    for (const job of jobs) {
-      log(`sign-in by hand ${job.data.identityId} started`);
-      await runHandSignIn({ db: getDb(), clock: systemClock, docker: getDocker() }, job.data.identityId);
-    }
-  });
-  log(`Ready. Dashboard expected at ${webUrl}.`);
-
-  let stopping = false;
-  const stop = async () => {
+  let boss: PgBoss | null = null;
+  const lease = new WorkerLease({ connectionString: databaseUrl(), log, onSuperseded: () => void stop("A worker that was started later is taking over.", FINISH_MS, 0) });
+  /** Take no new job, finish the current one, let go of the lease, and end. */
+  async function stop(why: string, timeout: number, code: number): Promise<void> {
     if (stopping) return;
     stopping = true;
-    log("Stopping: waiting for the current job.");
-    await boss.stop({ graceful: true, timeout: 120_000 });
-    await closeDb();
-    process.exit(0);
-  };
-  process.on("SIGINT", () => void stop());
-  process.on("SIGTERM", () => void stop());
+    log(`${why} Stopping, after the current job if there is one.`);
+    try {
+      await boss?.stop({ graceful: true, timeout });
+      await lease.release();
+      await closeDb();
+    } catch (error) {
+      console.error("[worker] while stopping", error);
+    }
+    process.exit(code);
+  }
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      // Already finishing a long job for another worker: a person who asks now waits no longer than usual.
+      if (stopping) setTimeout(() => process.exit(1), SIGNAL_MS).unref();
+      void stop("Asked to stop.", SIGNAL_MS, 0);
+    });
+  }
+
+  if (!(await lease.acquire())) return;
+  await recoverFromCrash();
+  if (stopping) return;
+
+  const queue = new PgBoss({ connectionString: databaseUrl() });
+  boss = queue;
+  queue.on("error", (error) => console.error("[worker] queue error", error));
+  await queue.start();
+  for (const name of Object.values(QUEUES)) {
+    await queue.createQueue(name, QUEUE_OPTIONS);
+    // Creating a queue that exists changes nothing, so new settings are written over the old ones.
+    await queue.updateQueue(name, QUEUE_OPTIONS);
+  }
+
+  /** Runs a job, or puts it back in the queue when it is for another worker. A job is never dropped. */
+  const work = <T extends object>(name: string, run: (data: T) => Promise<"outdated" | void>) =>
+    queue.work<T>(name, async (jobs) => {
+      for (const job of jobs) {
+        if (!stopping && (await lease.confirm())) {
+          if ((await run(job.data)) !== "outdated") continue;
+          // Ends with an error, so whatever keeps the worker running starts it again, on the new code.
+          void stop("This worker is older than the dashboard that queued the scan. Start it again to run the scan.", FINISH_MS, 1);
+        }
+        await queue.send(name, job.data);
+        log(`Put a job back in the queue "${name}" for another worker.`);
+      }
+    });
+
+  await work<SelfTestJob>(QUEUES.selftest, async ({ scanId }) => {
+    log(`self-test ${scanId} started`);
+    await runSelfTest({ db: getDb(), clock: systemClock, docker: getDocker(), webUrl }, scanId);
+    log(`self-test ${scanId} finished`);
+  });
+  await work<ScanJob>(QUEUES.scan, async ({ scanId }) => {
+    log(`scan ${scanId} started`);
+    const outcome = await runScan({ db: getDb(), clock: systemClock, docker: getDocker(), workerStartedAt }, scanId);
+    if (outcome === "outdated") return outcome;
+    log(`scan ${scanId} finished`);
+  });
+  await work<IdentityCheckJob>(QUEUES.identityCheck, async ({ identityId }) => {
+    log(`identity check ${identityId} started`);
+    await runIdentityCheck({ db: getDb(), clock: systemClock, docker: getDocker() }, identityId);
+  });
+  await work<IdentityCheckJob>(QUEUES.handSignIn, async ({ identityId }) => {
+    log(`sign-in by hand ${identityId} started`);
+    await runHandSignIn({ db: getDb(), clock: systemClock, docker: getDocker() }, identityId);
+  });
+  log(`Ready. Dashboard expected at ${webUrl}.`);
 }
 
 main().catch((error) => {
+  // Asked to stop while it was still starting: `stop` ends the process.
+  if (stopping) return;
   console.error("[worker] fatal", error);
   process.exit(1);
 });

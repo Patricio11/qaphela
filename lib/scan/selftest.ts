@@ -44,7 +44,7 @@ export async function createSelfTest(db: Db, clock: Clock, userId: string): Prom
     .values({ kind: "selftest", status: "queued", startedBy: userId, queuedAt: clock.now() })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the self-test.");
-  await planSteps({ db, clock, scanId: scan.id, projectId: null }, [...STEPS]);
+  await planSteps({ db, scanId: scan.id, projectId: null }, [...STEPS]);
   await logAction(db, clock, { action: "selftest.started", subjectType: "scan", subjectId: scan.id, userId });
   return scan.id;
 }

@@ -19,7 +19,7 @@ export interface StepPlan {
 }
 
 /** Create a scan's steps up front, all queued, so the scan page can show the whole plan at once. */
-export async function planSteps(ctx: ScanContext, plan: StepPlan[]): Promise<string[]> {
+export async function planSteps(ctx: Pick<ScanContext, "scanId" | "projectId"> & { db: Pick<Db, "insert"> }, plan: StepPlan[]): Promise<string[]> {
   const rows = await ctx.db
     .insert(scanSteps)
     .values(
