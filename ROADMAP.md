@@ -1,4 +1,4 @@
-# QAPHELA - ROADMAP (v0.4)
+# QAPHELA - ROADMAP (v0.5)
 
 > Read with `TO_START_EVERY_SESSION.md` (context, rules, stack) and `DESIGN.md` (dashboard look
 > and behaviour). *Qaphela* is a working name.
@@ -11,6 +11,17 @@
 > - **Part B (Phases 11 to 15)** turns it into a service: accounts, scheduling, CI integration,
 >   scan-over-time regression, hardening.
 > - **Part C** is a list of things to build only when they are actually needed.
+>
+> **What changed in v0.5** (2026-12-16, from what a bank and the South African Reserve Bank ask of
+> payment providers: SARB Directive 1 of 2024):
+>
+> - **Build order: 3, then 4A, 5, 4B, 6 onwards.** Phase 4 is split. Known vulnerable packages, leaked
+>   secrets and exposed files come before Phase 5, because they are among the first things asked for.
+> - Added: can the second sign-in step be skipped (3E), payment checks (6B), a read-only review of a
+>   cloud account (8B), the SARB directive in the compliance mapping (9), and an incident record (9).
+> - Added to 4A: targets with a local name of their own, such as `shop.test`, served on this computer.
+> - Said plainly: Qaphela finds weak points. It is not monitoring, malware protection, protection
+>   against floods of traffic, or a backup, and no report may suggest that it is.
 >
 > **What changed in v0.4** (2026-12-15, what a larger organisation will ask for):
 >
@@ -396,29 +407,51 @@ on a target that is not marked disposable; no request in the proxy log touched a
 not create; and no credential is in any log, exchange or finding.
 `docs/completed/PHASE_3_COMPLETE.md`.
 
+### 3E. The second sign-in step (added 2026-12-16)
+*Small, and on its own: 3A to 3D do not wait for it.*
+- [ ] **Can it be skipped?** For an identity with two-factor codes: after the password and before the
+      code, does the session already open a signed-in page, or an address the access table knows? The
+      proof is the identity's private text in the answer, with the full sign-in as the control.
+- [ ] **Does a code work twice**, and does one from an earlier time step still work after a newer one?
+- [ ] An identity whose role is elevated and that signs in without a second step is listed for a person
+      to judge. It is not a finding by itself.
+- [ ] Both copies of the planted app get the cases. The fixed copy stays silent.
+
 ---
 
 ## Phase 4: The SAST, dependency, secret and config layer
-*Built after Phase 5.*
+*Built in two parts. 4A comes straight after Phase 3, 4B after Phase 5.*
 
 *Goal: read the source and the dependencies for the same bugs at their origin.*
 
-- [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
-      observation with the file, the line and the code snippet as evidence. Semgrep's own rulepacks
-      are left out: their licence allows internal use only, not offering them as a service, which
-      Part B would do. Any third-party rule needs its licence checked and recorded.
+### 4A. Known vulnerabilities, secrets and exposed files (before Phase 5)
+- [ ] **Local names:** a target such as `https://shop.test` that this computer's hosts file sends to a
+      loopback address. Today only `localhost` is sent on to the Docker host, so such a target cannot be
+      scanned. The worker looks the name up when the scan starts, accepts only a loopback address, and
+      pins it for that scan. If the answer is anything else, the scan is refused. Whether such a target
+      may be marked disposable is decided separately, with its own test for a name that changes.
 - [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
       package is an observation of category `deps` with the package, the version, the fixed
       version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.
+- [ ] **Known to be exploited:** the CISA KEV list, from a cached public feed. A package or product on it
+      is listed first and says why. (EPSS and the rest of the risk scoring stay in Phase 5.)
 - [ ] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
       be checked against old scans without rescanning.
 - [ ] **Import-level reachability:** for each vulnerable package, record whether the source
       actually imports it. An unimported package is marked and ranked lower, never hidden.
 - [ ] **Secrets:** `gitleaks` over the repo and its history. Category `secrets`, with the match
-      **redacted** in the evidence (never store the live secret, Rule 9).
+      **redacted** in the evidence (never store the live secret, Rule 9). The same rules read the
+      scripts the target sends to a browser, where a payment provider's secret key must never be.
+      Qaphela never tries a key it finds.
 - [ ] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
       listing, verbose error pages, source maps in production. These run against the live target.
       (Security headers, cookie flags and CORS moved to Phase 3C.)
+
+### 4B. Our own source rules (after Phase 5)
+- [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
+      observation with the file, the line and the code snippet as evidence. Semgrep's own rulepacks
+      are left out: their licence allows internal use only, not offering them as a service, which
+      Part B would do. Any third-party rule needs its licence checked and recorded.
 - [ ] **Correlation through the route inventory** (the inventory itself is built in Phase 3B): a
       SAST observation in a file that serves a route, and a DAST observation on that route in a
       matching category, are linked as one finding with both evidences and a higher confidence.
@@ -433,7 +466,7 @@ the scan page shows routes in source against routes tested. `docs/completed/PHAS
 
 ## Phase 5: Verification, attack paths and risk scoring
 *Goal: turn many tools' overlapping noise into one clean, proven, ranked list, and show how the
-findings connect. Built straight after Phase 3.*
+findings connect. Built after Phase 4A.*
 
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
@@ -504,6 +537,40 @@ two unrelated findings on the same target are not joined.
 with evidence, the stack detector picks the right packs, and every rule fires on its planted case
 and stays silent on clean code. `docs/completed/PHASE_6_COMPLETE.md`.
 
+### 6B. Payment checks (added 2026-12-16)
+*Goal: can somebody pay less, pay once for two things, or be marked as paid without paying? OWASP
+describes the subject as WSTG-BUSL-10. It is the part of a payment system no general scanner knows.*
+
+**The rule comes first: no real money can move.** Payments stay on the "never" list of the write tests.
+These checks are a step of their own, with a confirmation of their own, and run only when all of this
+holds:
+- the target is marked disposable and runs in Docker on this machine, on a network without a route out,
+  so that it cannot reach a real provider whatever its settings say. A setting called "sandbox" is not
+  proof;
+- the provider it talks to is **our own stand-in**, which answers as a provider would and notes every
+  call;
+- card numbers are the published test numbers, and no other number is accepted in a recipe.
+
+- [ ] **Reading only, for any payment target:** the list of scripts on a payment page, where each comes
+      from and whether it can be changed unseen, and what changed since the last scan (PCI DSS 6.4.3 and
+      11.6.1 ask for this). A payment page over plain HTTP. A secret key in a script (4A).
+- [ ] **The provider's message (webhook):** without a signature, with a wrong one, with a right one over
+      a changed body, an old one, and the same one twice.
+- [ ] **The amount:** changed in the browser's request, negative, zero, with more decimals, in another
+      currency. Is what was paid compared with what was owed?
+- [ ] **The return page:** does opening "payment successful" mark an order as paid?
+- [ ] **Twice at once:** the same payment, refund or voucher in two requests together. A handful of
+      requests, never a flood.
+- [ ] **Whose payment:** one merchant reads, refunds or cancels another's. This is the Phase 3 engine
+      with payment recipes.
+- [ ] **The proof is the state the merchant reads back**, and the stand-in's own record of calls, never a
+      status code. As in 3D, the honest payment goes first.
+- [ ] **A vulnerable and a fixed copy** of a small payment app, with every case planted.
+
+**Done when:** every planted case is found on the vulnerable copy and none on the fixed one, the checks
+are refused for a target that has a route out, and a capture of the target's network shows that nothing
+but the stand-in was ever called.
+
 ---
 
 ## Phase 7: The AI layer (off by default, grounded)
@@ -556,6 +623,31 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 never touches a host or port range outside the registered scope.
 `docs/completed/PHASE_8_COMPLETE.md`.
 
+### 8B. A cloud account, read-only (added 2026-12-16)
+*Goal: the questions a bank asks first. Who is an administrator, is a second step on, how old are the
+keys, what is open to the internet, and is anybody logging it?*
+
+- [ ] **A design review before any code.** A cloud account is not a web target: it has no base URL, it
+      needs a credential of a new kind, and its addresses belong to the provider. One provider
+      at a time, each proven before the next: AWS, then Azure, then Google Cloud.
+- [ ] **An existing tool in our sandbox.** First candidate: Prowler (Apache-2.0; AWS, Azure, Google
+      Cloud). Check its licence, image and output format before choosing it.
+- [ ] **The credential is what makes it read-only.** Many cloud APIs use POST to read, so the proxy's
+      method rule cannot tell reading from changing. Only a role with the provider's own read-only
+      policies is accepted, short-lived where the provider offers it. The scan first asks what the role
+      may do, and refuses to run with one that can write.
+- [ ] **A proxy allowlist of its own:** the API addresses of that provider and account, nothing else. It
+      is never mixed with the scope of a web target.
+- [ ] **The first checks:** administrators without a second step; keys that are old or never used; roles
+      that can do everything; access given to other accounts; storage, databases and admin ports open to
+      the internet; logging that is off or can be deleted; secrets in plain settings; backups that are
+      missing or not protected from deletion.
+- [ ] Account numbers and names of people are kept out of logs. The findings say what is open, and are as
+      sensitive as a credential.
+
+**Done when:** a throwaway account with each weakness planted gives every finding, a clean one gives
+none, a credential that can write is refused, and the provider's own log shows only reading.
+
 ---
 
 ## Phase 9: Reports and export
@@ -566,10 +658,17 @@ never touches a host or port range outside the registered scope.
 - [ ] **A target-over-time report:** what was found, fixed and newly introduced across scans.
 - [ ] **Machine export:** the findings as JSON and as SARIF, CSV for a spreadsheet, the SBOM as
       CycloneDX. Findings carry their CWE and OWASP Top 10 mapping where the tool supplied it.
-- [ ] **Compliance mapping:** findings are mapped to OWASP ASVS, PCI DSS and ISO 27001 controls by a
+- [ ] **Compliance mapping:** findings are mapped to OWASP ASVS, PCI DSS, ISO 27001 and **SARB Directive 1
+      of 2024** (payment institutions in South Africa; mainly 5.1.3 and the testing section) controls by a
       versioned table a person maintains, from the CWE and the category. The report says which
       controls had evidence against them, which were tested without a finding, and which a scan cannot
-      test. It never says that a target complies: a scan cannot show that.
+      test. It never says that a target complies: a scan cannot show that. It also says what a scan does
+      not replace, such as the external scans PCI DSS wants from an approved vendor.
+- [ ] **An incident record:** what happened and when, what it touched, how long it may have been open,
+      whose data, what was done, who leads. Finding dates help to say when a weak point was first *seen*,
+      never when it began. It keeps two clocks, 24 hours to tell SARB and 48 hours for the report
+      (Directive 1 of 2024, 5.2.1), and exports a draft with the fields the directive and a bank ask for.
+      **A person checks it and sends it. Qaphela sends nothing.** It holds no card or personal data.
 - [ ] Every export is audited.
 
 **Done when:** a scan produces a clean printable report and a valid SARIF file, the
@@ -785,10 +884,12 @@ Saving a target on Deep needs a ticked confirmation, checked on the server.
 | The planted app, a vulnerable and a fixed copy | access control | every planted case is found, and the fixed copy stays silent |
 | A small DVWA-style PHP app (Docker) | DAST, Laravel/PHP pack | PHP-side dynamic and framework checks |
 | A checked-in vulnerable repo (JS/TS and PHP) | SAST, deps, secrets | source bugs, vulnerable packages, a leaked key in history |
+| A small payment app, a vulnerable and a fixed copy, with our own stand-in provider | payments | every planted payment flaw is found, and nothing reaches a real provider |
+| A throwaway cloud account with planted weaknesses | cloud | each is found, and only reading was done |
 | A planted-services compose | network | open and outdated services are found |
 | Your own Next.js app | the real thing | a true, short, useful list |
 
 Every scanning phase is proven against the relevant known-answer target, and the find rate and the
 false-positive count go in that phase's document.
 
-*Last updated: 2026-12-15 · v0.4 · Qaphela (working name)*
+*Last updated: 2026-12-16 · v0.5 · Qaphela (working name)*
