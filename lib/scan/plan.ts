@@ -1,4 +1,4 @@
-import type { IdentityRef } from "@/db/schema";
+import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { IMAGES, type PinnedImage } from "@/lib/docker/images";
 import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
@@ -10,9 +10,11 @@ import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
+import { recoveryStep } from "./tools/recovery";
 import { schemathesisStep } from "./tools/schemathesis";
 import { sessionStep } from "./tools/session";
 import { testsslStep } from "./tools/testssl";
+import { writesStep } from "./tools/writes";
 import { zapStep } from "./tools/zap";
 
 /**
@@ -81,8 +83,12 @@ export interface PlannedStep extends StepPlan {
  * can slow a target down or bring it down, and it then no longer answers a sign-in: the first Deep
  * scan of Juice Shop lost its whole signed-in half that way. They read and never write, on every
  * profile.
+ *
+ * The write tests and the recovery check are no part of a profile: they are there when a person
+ * confirmed something for them on a disposable target, and only then.
  */
-export function planFor(profile: Profile, identities: IdentityRef[] = []): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery"> = {}): PlannedStep[] {
+  const { identities = [] } = config;
   const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
   const signedIn = identities.flatMap((identity): PlannedStep[] => [
     { tool: "sign-in", title: `Sign in as ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: signInStep },
@@ -95,12 +101,15 @@ export function planFor(profile: Profile, identities: IdentityRef[] = []): Plann
   const headers: PlannedStep = { tool: "headers", title: profile === "recon" ? "Check the headers of the answers" : "Check the headers of the answers, and which request headers are believed", imageRef: IMAGES.egressProxy.ref, critical: false, run: headersStep };
   // Last of the signed-in steps: signing out can end every session of the account.
   const sessions = SCANNING.includes(profile) ? identities.map((identity): PlannedStep => ({ tool: "session", title: `Test the session of ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: sessionStep })) : [];
-  return [...anonymous(false), ...signedIn, ...access, headers, ...sessions, ...anonymous(true)];
+  // After everything that reads, so no test record is ever crawled or compared, and before the sessions are tested.
+  const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
+  const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
+  return [...anonymous(false), ...signedIn, ...access, headers, ...writes, ...sessions, ...recovery, ...anonymous(true)];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */
-export function stepsFor(profile: Profile, identities: IdentityRef[] = []): StepPlan[] {
-  return [PROXY_STEP, ...planFor(profile, identities).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
+export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1] = {}): StepPlan[] {
+  return [PROXY_STEP, ...planFor(profile, config).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
 }
 
 /** Every image a scan on this profile needs, each once. */

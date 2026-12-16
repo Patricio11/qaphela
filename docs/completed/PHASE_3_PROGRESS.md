@@ -418,3 +418,68 @@ completing it would help. The "never" rules are now judged first.
   objects as fields, form tokens, GraphQL, a query string in a recipe, a record that is only readable as
   HTML, and a change at an address that is not under the one where the record is read.
 - A record left behind because the target was down is tried again only when a worker starts.
+
+## 3D, slice 2: write tests, body ids and account recovery (built 2026-12-16, reviewed)
+
+**A scan of a disposable target now changes things: its own records, and the password of one throwaway
+account.** Both only after a person confirmed how.
+
+### What was built
+
+- **The write tests** (`lib/engine/write-tests.ts`). One identity makes a record with a random marker.
+  Everybody else, signed out included, tries to read it, change it and delete it. The proof is what the
+  owner reads back afterwards, never the status: the planted app answers 403 and changes the record all
+  the same, and 200 without doing anything.
+- **The owner goes first.** If the owner's own change or delete does not work, a form token may be
+  missing, and the result is "not known", not "held". A finding needs the same thing to happen twice.
+- **Not reported:** what an administrator can do with a user's record is listed for a person to judge.
+  Two identities that are, or may be, one account are not compared.
+- **Ids in a body** (open since 3B). A recipe can name its record in a field of the body, for the read,
+  the update and the delete, and can have up to five more reads by POST, such as a search. Each address
+  has to be directly under the one that creates the record. The proxy compares the body letter by letter,
+  so only the scan's own id goes out. Reads by POST have a limit of their own, 200 per scan.
+- **Reading is tested only when a person said that nobody but the owner may read such a record.**
+- **Account recovery** (`scanner-images/egress-proxy/recovery-check.ts`). Seven checks: a made-up token,
+  a used one, an older one, sessions that stay open, a link that can be led elsewhere, a token in the
+  answer, and whether the answer tells which accounts exist. A reset counts only when the new password
+  signs in. At most 20 requests. Tokens, messages and passwords never leave the proxy.
+- **It cannot reach a person.** The account's address has to be at a reserved name (`example.com`,
+  `.test` and the like). The mailbox is a Mailpit on this computer or a private network, which is only
+  read. An account the scan signs in with is refused.
+- **On the scan page:** "Write tests", "Test records" and "Account recovery", each row with a word and a
+  sentence, and how many records were made, removed and left.
+
+### How it was proven
+
+- **Two copies of one app** (`tests/fixtures/write-app.mjs`), with the real worker, proxy container,
+  browser and a real Mailpit (`tests/e2e/phase3d-writes.spec.ts`). Vulnerable copy: all 7 planted write
+  and read flaws (one of them also signed out) and all 7 recovery flaws found, and nothing else from these two steps. Fixed copy: no
+  finding from them, in two scans.
+- **Only its own records.** Every change and every read by POST in the proxy log names a record of that
+  scan. The app's own count of changes to, and POST reads of, anybody else's record is 0.
+- **No secret kept.** Every password, session token and reset token the app ever accepted was looked for
+  in every table that belongs to the project. So was the text of a stranger's record. None was found.
+- **Cancelled in the middle** of a write test: all records removed. **A recipe without a delete:** the
+  record is listed as "Left behind".
+- **26 safeguards were broken on purpose**, one at a time. A test failed each time.
+
+Found by these tests and fixed: a code followed by a full stop was not read out of a message; a link with
+a broken escape would have stopped the recovery check; and a record that somebody else's attempt altered
+into something other than what was sent was called "held".
+
+### What is not proven, and what it cannot do
+
+- **60 changes are about 5 recipes with three identities.** The rest is marked "Not tested" and goes first
+  in the next scan. The eight recipes of the planted app needed two scans.
+- **Not run against crAPI**, which the roadmap names as a known-answer target for Phase 3. Juice Shop was
+  not run with write tests either. Both copies of the app were written here, so they hold only the flaws
+  we thought of.
+- **Ids in a body:** only directly under the create address, so not `/api/updateNote`. A read by POST
+  that answers 200 for a record that is gone cannot show a delete, and such records may be listed as left.
+- **Functions for administrators that are sent by POST** stay on the "never" list, for testing by hand.
+- **One owner per recipe.** A check that is missing only for another owner's records is not seen.
+- **Recovery:** Mailpit only. Not tried: guessing codes, how many tries are allowed, how long a token
+  lives, whether a token works for another account, security questions, text messages, and accounts with
+  two-factor codes.
+- The limits of slice 1 stand: form tokens, GraphQL, lists as fields and records readable only as HTML
+  are not supported.

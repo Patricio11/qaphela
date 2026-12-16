@@ -88,14 +88,14 @@ export async function confirmRecipe(db: Db, clock: Clock, who: Who & { recipeId:
   const now = clock.now();
   await db.update(writeRecipes).set({ recipe: read.recipe, confirmedAt: now, confirmedBy: who.userId, updatedAt: now }).where(eq(writeRecipes.id, row.id));
   // The fields by name only: a person may have typed anything as a value.
-  const { create, update, remove } = read.recipe;
+  const { create, read: back, update, remove, lookups = [], ownerOnly = false } = read.recipe;
   await logAction(db, clock, {
     action: "write_recipe.confirmed",
     subjectType: "write_recipe",
     subjectId: row.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { targetId: target.id, create: `POST ${create.path}`, fields: Object.keys(create.fields), update: update ? `${update.method} ${update.path}` : null, delete: remove ? `${remove.method} ${remove.path}` : null },
+    detail: { targetId: target.id, create: `POST ${create.path}`, fields: Object.keys(create.fields), update: update ? `${update.method} ${update.path}` : null, delete: remove ? `${remove.method} ${remove.path}` : null, read: `${back.post ? "POST" : "GET"} ${back.path}`, reads: lookups.map((one) => `POST ${one.path}`), ownerOnly },
   });
   return { ok: true, value: undefined };
 }

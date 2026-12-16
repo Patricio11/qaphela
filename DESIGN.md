@@ -256,6 +256,18 @@ does not nag once Docker is back.
   testing" with the reason for each. A recipe lists its requests and says Confirmed, Not confirmed yet or
   Needs changes. The confirm dialog shows every value that will be sent, and its box is never pre-ticked.
   The scan page lists test records with a word each: Removed, Left behind, Still there, Not made.
+  When an address has no `{id}`, the dialog asks which field of the body names the record. "Who may read
+  such a record" starts at "Others may read it, or not sure"; only with "Only its owner" is reading
+  tested, and up to five more reads by POST can be added.
+
+- **Write test results (Phase 3D).** On the scan page, right under the findings: "Write tests", one row
+  per attempt with a word first, never colour alone: Got through, For you to judge (an administrator
+  could), Not known, Not tested, Held. Worst first. Then "Test records", and "Account recovery" with
+  Weak, Not known or Held for each check. Every row says in a sentence what happened.
+
+- **Account recovery (Phase 3D).** A panel on the write recipes page: the throwaway account, the mailbox
+  and the two requests, with Confirmed, Not confirmed or Needs changes. The dialog says that the
+  application's mail has to go to the local mailbox and nowhere else. Its box is never pre-ticked.
 
 - **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
   never colour alone: Allowed, Withheld (it answered, without the private value), Refused, Not tested,

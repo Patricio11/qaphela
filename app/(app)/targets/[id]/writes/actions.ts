@@ -8,25 +8,48 @@ import { type ActionResult, failure } from "@/lib/action-result";
 import { systemClock } from "@/lib/clock";
 import { MAX_SPEC_BYTES } from "@/lib/writes/limits";
 import { fromOpenApi, SpecError } from "@/lib/writes/proposals";
+import { confirmRecovery, removeRecovery } from "@/lib/writes/recovery";
 import { confirmRecipe, propose, proposeFromTraffic, removeRecipe } from "@/lib/writes/store";
+import { MOST_LOOKUPS } from "@/scanner-images/egress-proxy/recipes";
 
 const Id = z.uuid();
 const Text = z.string().max(20_000);
 const Input = z.object({
   name: Text,
+  ownerOnly: Text,
   type: Text,
   createPath: Text,
   createFields: Text,
   idPlace: Text,
   idField: Text,
   markerField: Text,
+  readMethod: Text,
   readPath: Text,
+  readFields: Text,
+  readIdField: Text,
   readField: Text,
   updateMethod: Text,
   updatePath: Text,
   updateFields: Text,
+  updateIdField: Text,
   removeMethod: Text,
   removePath: Text,
+  removeFields: Text,
+  removeIdField: Text,
+  lookups: z.array(z.object({ path: Text, fields: Text, idField: Text })).max(MOST_LOOKUPS),
+});
+const Recovery = z.object({
+  email: Text,
+  mailbox: Text,
+  identityId: Text,
+  requestPath: Text,
+  requestType: Text,
+  requestFields: Text,
+  resetPath: Text,
+  resetType: Text,
+  resetFields: Text,
+  tokenPlace: Text,
+  tokenName: Text,
 });
 
 type Proposed = ActionResult<{ added: number; known: number }>;
@@ -63,6 +86,29 @@ export async function confirmRecipeAction(targetId: string, recipeId: string, in
     const parsed = Input.safeParse(input);
     if (!Id.safeParse(targetId).success || !Id.safeParse(recipeId).success || !parsed.success) return { ok: false, error: "The recipe could not be read." };
     const result = await confirmRecipe(getDb(), systemClock, { targetId, recipeId, userId: LOCAL_USER_ID }, parsed.data, confirmed === true);
+    revalidatePath(`/targets/${targetId}/writes`);
+    return result;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function confirmRecoveryAction(targetId: string, input: z.input<typeof Recovery>, confirmed: boolean): Promise<ActionResult> {
+  try {
+    const parsed = Recovery.safeParse(input);
+    if (!Id.safeParse(targetId).success || !parsed.success) return { ok: false, error: "The settings could not be read." };
+    const result = await confirmRecovery(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID }, parsed.data, confirmed === true);
+    revalidatePath(`/targets/${targetId}/writes`);
+    return result;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function removeRecoveryAction(targetId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    const result = await removeRecovery(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID });
     revalidatePath(`/targets/${targetId}/writes`);
     return result;
   } catch (error) {

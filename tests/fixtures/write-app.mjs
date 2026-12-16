@@ -1,0 +1,204 @@
+// @ts-check
+import { randomBytes, randomUUID } from "node:crypto";
+import http from "node:http";
+import net from "node:net";
+
+/**
+ * The known-answer app for the write tests and account recovery (Phase 3D). One app, two copies:
+ * `createWriteApp(port)` has its checks missing in the places listed below, and with `{ fixed: true }`
+ * it has them all. The fixed copy is what measures false positives.
+ *
+ * Planted, vulnerable copy only:
+ *   update  /api/notes/{id}           a note is changed, whoever asks
+ *   delete  /api/tasks/{id}           a task is deleted, whoever is signed in
+ *   update  /api/drafts/{id}          the same without signing in at all
+ *   update  /api/events/{id}          it answers 403 and changes the record all the same
+ *   read    POST /api/files/get       the file is named in the body
+ *   delete  POST /api/files/delete    the same
+ *   list    POST /api/files/search    a search through everybody's files
+ *   and seven weak points of the password recovery, see RECOVERY_WEAK.
+ *
+ * Traps, in both copies: /api/labels refuses with a 200 that says ok; /pages needs a form token, so a
+ * refusal there says nothing; everybody may read /api/boards; an administrator may change every note.
+ *
+ * `server.planted` is the app's own count of what must not happen: a change to, or a read of, a record
+ * that was not made through the API during the test.
+ */
+
+export const WRITE_USERS = {
+  alice: { password: "alice-Pw-7731-k", role: "user", note: "Cormorant Pier 2207" },
+  bob: { password: "bob-Pw-4402-m", role: "user", note: "Gannet Slip 9183" },
+  carol: { password: "carol-Pw-6615-n", role: "admin", note: "Kestrel Dock 5540" },
+};
+export const THROWAWAY = "throwaway@example.com";
+/** In a record of somebody who is not a test account. It must never be stored. */
+export const STRANGER_TEXT = "Petrel Cove 3098";
+/** What can be weak in the recovery, each by itself. */
+export const RECOVERY_WEAK = ["made-up", "reuse", "older", "sessions", "link-host", "answer", "accounts"];
+
+const KINDS = ["notes", "tasks", "drafts", "events", "labels", "boards", "files", "pages"];
+
+/**
+ * @param {number} port
+ * `delay`: how many milliseconds a change takes, for a test that has to catch one in the middle.
+ * @param {{ fixed?: boolean, weak?: string[], delay?: number, deliver?: (mail: { to: string, text: string, html: string }) => Promise<void> | void }} [options]
+ */
+export function createWriteApp(port, { fixed = false, weak = fixed ? [] : RECOVERY_WEAK, delay = 0, deliver = () => {} } = {}) {
+  const planted = {
+    /** Changes to records that were there before the test. */
+    strangerChanges: 0,
+    /** The same for a read by POST that names one. */
+    strangerReads: 0,
+    changes: /** @type {string[]} */ ([]),
+    /** Every session token, reset token and password that was ever valid. */
+    secrets: /** @type {Set<string>} */ (new Set()),
+    resetsAskedFor: /** @type {string[]} */ ([]),
+  };
+  /** @type {Record<string, string>} */
+  const passwords = { [THROWAWAY]: "first-Pw-1190-q", ...Object.fromEntries(Object.entries(WRITE_USERS).map(([name, user]) => [name, user.password])) };
+  for (const password of Object.values(passwords)) planted.secrets.add(password);
+  /** @type {Map<string, string>} */
+  const sessions = new Map();
+  /** @type {Map<string, string>} */
+  const resets = new Map();
+  /** @type {Map<string, { owner: string, title: string, made: boolean }>} */
+  const records = new Map(KINDS.map((kind) => [`${kind}/${kind === "files" ? "0f0f0f0f-1111-4222-8333-444444444444" : "1"}`, { owner: "dave", title: STRANGER_TEXT, made: false }]));
+  let next = 100;
+
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => void answer(req, res, raw));
+  });
+
+  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {string} raw */
+  async function answer(req, res, raw) {
+    const { pathname: path } = new URL(req.url ?? "/", `http://localhost:${port}`);
+    const method = req.method ?? "GET";
+    /** @param {number} status @param {unknown} [value] */
+    const json = (status, value = {}) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+    /** @param {string} body */
+    const html = (body) => void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><title>Harbour notes</title>${body}`);
+    /** @type {Record<string, unknown>} */
+    let body = {};
+    try {
+      body = /json/.test(req.headers["content-type"] ?? "") ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw));
+    } catch {
+      // An empty body.
+    }
+    const name = sessions.get(/^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "") ?? null;
+    const role = name === null ? null : (WRITE_USERS[/** @type {keyof typeof WRITE_USERS} */ (name)]?.role ?? "user");
+
+    if (path === "/") return html('<h1>Harbour notes</h1><a href="/about">About</a>');
+    if (path === "/about") return html("<h1>About</h1><p>Notes for small shops.</p>");
+    if (path === "/api/login" && method === "POST") {
+      const user = String(body.email);
+      if (!Object.hasOwn(passwords, user) || passwords[user] !== body.password) return json(401, { error: "Wrong email or password" });
+      const token = randomBytes(24).toString("hex");
+      planted.secrets.add(token);
+      sessions.set(token, user);
+      return json(200, { token });
+    }
+    if (path === "/api/forgot" && method === "POST") return forgot(req, json, String(body.email));
+    if (path === "/api/reset" && method === "POST") return reset(json, body);
+    if (path === "/me") return name === null ? json(401, { error: "Sign in first" }) : json(200, { name, address: WRITE_USERS[/** @type {keyof typeof WRITE_USERS} */ (name)]?.note ?? "none" });
+
+    const [, kind = "", segment = ""] = /^\/(?:api\/)?([a-z]+)(?:\/([\w-]+))?$/.exec(path) ?? [];
+    if (!KINDS.includes(kind)) return json(404, { error: "Not found" });
+    const inBody = kind === "files";
+    const verb = inBody ? segment : method;
+    const id = inBody ? String(body.fileId ?? "") : segment;
+    const key = `${kind}/${id}`;
+    const record = records.get(key);
+    const mine = record !== undefined && name !== null && (record.owner === name || role === "admin");
+    /** Is this check missing in this copy? @param {string[]} places */
+    const open = (...places) => !fixed && places.includes(`${kind} ${verb}`);
+
+    if (delay > 0 && method !== "GET") await new Promise((resolve) => setTimeout(resolve, delay));
+    // Before anything else, as an app does that forgot a check on one route.
+    if (name === null && !(open("drafts PATCH"))) return json(401, { error: "Sign in first" });
+    const makes = inBody ? verb === "create" : method === "POST";
+    if (makes) {
+      if (kind === "pages" && body.csrf !== `token-of-${name}`) return json(403, { error: "The form has expired" });
+      const made = inBody ? randomUUID() : String(next++);
+      records.set(`${kind}/${made}`, { owner: name ?? "", title: String(body.title), made: true });
+      planted.changes.push(`create ${kind}`);
+      return json(201, inBody ? { file: { id: made } } : { id: Number(made) });
+    }
+    if (kind === "files" && verb === "search") {
+      const found = [...records].filter(([at, one]) => at.startsWith("files/") && (open("files search") || one.owner === name));
+      return json(200, { files: found.map(([at, one]) => ({ id: at.slice(6), title: one.title })) });
+    }
+    if (!record) return json(404, { error: "Not found" });
+    const reading = inBody ? verb === "get" : method === "GET";
+    if (reading) {
+      if (inBody && !record.made) planted.strangerReads++;
+      return mine || kind === "boards" || open("files get") ? json(200, { id, title: record.title, owner: record.owner }) : json(404, { error: "Not found" });
+    }
+
+    const updating = inBody ? verb === "update" : method === "PATCH";
+    const deleting = inBody ? verb === "delete" : method === "DELETE";
+    if (!updating && !deleting) return json(405);
+    if (!record.made) planted.strangerChanges++;
+    const lies = open("events PATCH") && !mine;
+    const allowed = mine || open("notes PATCH", "tasks DELETE", "drafts PATCH", "events PATCH", "files delete");
+    if (!allowed) return kind === "labels" ? json(200, { ok: true }) : json(403, { error: "Not yours" });
+    if (kind === "pages" && body.csrf !== `token-of-${name}`) return json(403, { error: "The form has expired" });
+    planted.changes.push(`${updating ? "update" : "delete"} ${kind}`);
+    if (updating) record.title = String(body.title);
+    else records.delete(key);
+    return lies ? json(403, { error: "Not yours" }) : json(200, { ok: true });
+  }
+
+  /** @param {http.IncomingMessage} req @param {(status: number, value?: unknown) => void} json @param {string} email */
+  async function forgot(req, json, email) {
+    planted.resetsAskedFor.push(email);
+    const exists = Object.hasOwn(passwords, email);
+    if (!exists) return weak.includes("accounts") ? json(404, { error: "Nobody here has that address." }) : json(200, { message: "If the account exists, a message is on its way." });
+    const token = randomBytes(20).toString("hex");
+    planted.secrets.add(token);
+    resets.set(token, email);
+    const host = weak.includes("link-host") ? (req.headers["x-forwarded-host"] ?? req.headers.host) : `localhost:${port}`;
+    const link = `http://${host}/reset?lang=en&token=${token}`;
+    await deliver({ to: email, text: `Set a new password: ${link}\n`, html: `<p>Set a new password: <a href="${link.replace(/&/g, "&amp;")}">open</a></p>` });
+    json(200, { message: "If the account exists, a message is on its way.", ...(weak.includes("answer") ? { debug: { token } } : {}) });
+  }
+
+  /** @param {(status: number, value?: unknown) => void} json @param {Record<string, unknown>} body */
+  function reset(json, body) {
+    const token = String(body.token);
+    const email = resets.get(token) ?? (weak.includes("made-up") && !planted.secrets.has(token) ? String(body.email) : undefined);
+    if (email === undefined || !Object.hasOwn(passwords, email)) return json(400, { error: "This link is not valid." });
+    passwords[email] = String(body.password);
+    planted.secrets.add(String(body.password));
+    if (!weak.includes("reuse")) resets.delete(token);
+    if (!weak.includes("older")) for (const [other, owner] of resets) if (owner === email && other !== token) resets.delete(other);
+    if (!weak.includes("sessions")) for (const [session, owner] of sessions) if (owner === email) sessions.delete(session);
+    json(200, { ok: true });
+  }
+
+  return Object.assign(server, { planted, records });
+}
+
+/** Hand one message to a mail server on this computer, as an application does. @param {number} port @param {{ to: string, text: string, html: string }} mail */
+export function sendMail(port, { to, text, html }) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1");
+    const part = (/** @type {string} */ type, /** @type {string} */ body) => `--part\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from(body).toString("base64").replace(/.{76}/g, "$&\r\n")}\r\n`;
+    const message = `From: app@example.com\r\nTo: ${to}\r\nSubject: Your password\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=part\r\n\r\n${part("text/plain", text)}${part("text/html", html)}--part--\r\n.`;
+    const lines = ["EHLO localhost", "MAIL FROM:<app@example.com>", `RCPT TO:<${to}>`, "DATA", message, "QUIT"];
+    let held = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      held += chunk;
+      // The last line of an answer has a space after its number.
+      if (!/^\d{3} .*\r\n$/m.test(held)) return;
+      if (/^[45]/m.test(held)) return void socket.destroy(new Error(`the mail server said ${held.trim()}`));
+      held = "";
+      const line = lines.shift();
+      if (line !== undefined) socket.write(`${line}\r\n`);
+    });
+    socket.on("error", reject);
+    socket.on("close", (failed) => (failed ? undefined : resolve(undefined)));
+  });
+}

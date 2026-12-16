@@ -45,13 +45,13 @@ export async function createCanary(
   store: CanaryStore,
   proxy: Pick<EgressProxy, "write">,
   input: { recipe: WriteRecipe; origin: string; identity: { id: string; label: string } },
-): Promise<{ marker: string; state: CanaryState; id: string | null }> {
+): Promise<{ marker: string; state: CanaryState; id: string | null; note: string | null }> {
   const { recipe, origin, identity } = input;
   const marker = `qaphela-${randomBytes(12).toString("hex")}`;
   await store.plan({ marker, recipe, identityId: identity.id, identityLabel: identity.label });
   const end = async (state: CanaryState, note: string | null, id: string | null = null) => {
     await store.settle(marker, { state, note, ...(id === null ? {} : { recordId: id }) });
-    return { marker, state, id };
+    return { marker, state, id, note };
   };
   let result: WriteResult;
   try {

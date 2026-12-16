@@ -3,10 +3,12 @@ import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { type TargetInput, validateTarget } from "@/lib/targets/validate";
 import { type CanaryStore, createCanary } from "@/lib/writes/canaries";
 import { inputOf, NONE, recipeOf } from "@/lib/writes/input";
-import { recipeProblemOn, writePermission, type WriteTarget } from "@/lib/writes/permission";
+import { recipeProblemOn, recoveryProblemOn, recoveryRefusal, writePermission, type WriteTarget } from "@/lib/writes/permission";
 import { fromOpenApi, fromTraffic, type SeenRequest, SpecError } from "@/lib/writes/proposals";
+import { EMPTY_RECOVERY, recoveryInputOf, recoveryOf } from "@/lib/writes/recovery-input";
 import { WriteRefused, type WriteAsk, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import { NEVER, recipeProblem, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { files } from "../fixtures/write-recipes";
 
 const recipe: WriteRecipe = {
   id: "r1",
@@ -103,6 +105,31 @@ describe("recipes from recorded traffic", () => {
     const [found] = fromTraffic([seen("POST", "/pages", null, { ...form, requestBody: "title=Hi&kind=a", status: 302 }), seen("POST", "/pages/7/delete", null, { ...form, requestBody: "" })]);
     expect(found).toMatchObject({ create: { type: "form", fields: { title: "Hi", kind: "a" } }, idFrom: { place: "location" }, remove: { method: "POST", path: "/pages/{id}/delete" } });
   });
+  it("puts together what names its record in the body, and offers a search as a read", () => {
+    const found = fromTraffic([
+      seen("POST", "/api/files/create", { title: "Plan" }, { status: 201 }),
+      seen("POST", "/api/files/get", { fileId: "a1" }),
+      seen("POST", "/api/files/update", { fileId: "a1", title: "Plan 2" }),
+      seen("POST", "/api/files/delete", { fileId: "a1" }),
+      seen("POST", "/api/files/search", { text: "Plan" }),
+      // Of another kind, so none of the file's.
+      seen("POST", "/api/tasks/delete", { taskId: 4 }),
+      seen("POST", "/api/users/search", { text: "x" }),
+    ]);
+    expect(found).toHaveLength(1);
+    const file = found[0] as NonNullable<(typeof found)[0]>;
+    expect(file).toMatchObject({
+      create: { path: "/api/files/create" },
+      read: { path: "/api/files/get", post: { fields: { fileId: "a1" }, idField: "fileId" } },
+      update: { method: "POST", path: "/api/files/update", idField: "fileId" },
+      remove: { method: "POST", path: "/api/files/delete", body: { idField: "fileId" } },
+      lookups: [{ path: "/api/files/search", idField: null }],
+    });
+    // Who may read it is for a person to say.
+    expect(file.ownerOnly).toBeUndefined();
+    expect(recipeProblem({ ...file, id: "x" })).toContain("only tested when nobody but the owner");
+    expect(recipeProblem({ ...file, id: "x", ownerOnly: true })).toBeNull();
+  });
   it("sorts out what is never done, and does not take a change of one record for a create", () => {
     const found = fromTraffic([seen("POST", "/users", { name: "x" }), seen("POST", "/notes", { title: "x", role: "admin" }), seen("DELETE", "/notes/1"), seen("DELETE", "/users/1"), seen("POST", "/notes/1", { title: "y" })]);
     expect(found.map((one) => one.create.path)).toEqual(["/users", "/notes"]);
@@ -132,6 +159,16 @@ describe("recipes from an OpenAPI file", () => {
     expect(JSON.stringify(notes)).not.toContain("elsewhere");
     expect(users && recipeProblem({ ...users, id: "x" })).not.toBeNull();
   });
+  it("finds the id of a body, also where it is not marked as required", () => {
+    const post = (properties: object, required: string[] = []) => ({ post: { requestBody: { content: { "application/json": { schema: { required, properties } } } } } });
+    const text = { type: "string" };
+    const [file, ...rest] = fromOpenApi(
+      JSON.stringify({ openapi: "3.0.0", servers: [{ url: "/api" }], paths: { "/files/create": post({ title: text }), "/files/get": post({ file_id: { type: "integer" }, full: { type: "boolean" } }), "/files/delete": post({ file_id: { type: "integer" } }, ["file_id"]), "/files/list": post({}) } }),
+    );
+    expect(rest).toEqual([]);
+    expect(file).toMatchObject({ read: { path: "/api/files/get", post: { fields: { file_id: 1 }, idField: "file_id" } }, update: null, remove: { path: "/api/files/delete", body: { idField: "file_id" } }, lookups: [{ path: "/api/files/list", fields: {}, idField: null }] });
+    expect(file && recipeProblem({ ...file, id: "x", ownerOnly: true })).toBeNull();
+  });
   it("reads Swagger 2, survives a reference to itself, and says what it cannot read", () => {
     const swagger = { swagger: "2.0", basePath: "/v1", paths: { "/tasks": { post: { parameters: [{ in: "body", schema: { required: ["name"], properties: { name: { type: "string" } } } }] } } } };
     expect(fromOpenApi(JSON.stringify(swagger))[0]).toMatchObject({ create: { path: "/v1/tasks", fields: { name: "Qaphela test" } }, update: null, remove: null });
@@ -142,9 +179,52 @@ describe("recipes from an OpenAPI file", () => {
   });
 });
 
+describe("the recovery check of a target", () => {
+  const signIn = { kind: "json" as const, loginPath: "/login", usernameField: "email", passwordField: "password", checkPath: "/me" };
+  const read = recoveryOf({ ...EMPTY_RECOVERY, email: " throwaway@example.com ", mailbox: "http://localhost:8025/", requestPath: "/forgot", resetPath: "/reset" }, signIn);
+  if (!read.ok) throw new Error("not read");
+  const { config } = read;
+  const scope = { origins: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"] };
+  const at = new Date("2026-01-02T03:04:05Z");
+  const target: WriteTarget = { baseUrl: "http://localhost:3000", scope, disposableConfirmedAt: at };
+  const snapshot = { baseUrl: target.baseUrl, scope, disposable: { confirmedAt: at.toISOString() } } as unknown as TargetSnapshot;
+  const now = { target, confirmed: config, signInNames: ["alice@example.com"] };
+
+  it("reads its dialog and gives it back", () => {
+    expect(config).toMatchObject({ email: "throwaway@example.com", mailbox: "http://localhost:8025", token: { place: "query", name: "token" } });
+    expect(recoveryOf(recoveryInputOf(config, null), signIn)).toEqual({ ok: true, config });
+    expect(recoveryOf({ ...EMPTY_RECOVERY, resetFields: "x" }, signIn)).toMatchObject({ ok: false, fieldErrors: { resetFields: expect.any(String) as string } });
+  });
+  it("never takes an account the scan signs in with, the target as its own mailbox, or an address out of scope", () => {
+    expect(recoveryProblemOn(target, config, ["alice@example.com"])).toBeNull();
+    expect(recoveryProblemOn(target, config, [" Throwaway@Example.com"])).toContain("needs an account of its own");
+    expect(recoveryProblemOn(target, { ...config, mailbox: "http://localhost:3000" }, [])).toContain("the target itself");
+    expect(recoveryProblemOn({ ...target, scope: { ...scope, pathPrefixes: ["/app"] } }, config, [])).toContain("outside this target's path scope");
+  });
+  it("is refused when anything changed after the scan was queued", () => {
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, now)).toBeNull();
+    expect(recoveryRefusal({ snapshot, config: {} }, now)).toContain("No recovery check");
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, { ...now, confirmed: null })).toContain("changed or removed");
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, { ...now, confirmed: { ...config, email: "other@example.com" } })).toContain("changed or removed");
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, { ...now, target: { ...target, disposableConfirmedAt: null } })).toContain("not marked as disposable");
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, { ...now, target: null })).toContain("removed");
+    expect(recoveryRefusal({ snapshot: { ...snapshot, disposable: undefined }, config: { recovery: config } }, now)).not.toBeNull();
+    expect(recoveryRefusal({ snapshot, config: { recovery: config } }, { ...now, signInNames: ["throwaway@example.com"] })).toContain("account of its own");
+  });
+});
+
 describe("the confirm dialog", () => {
   it("gives back the recipe it was given", () => {
     for (const one of [recipe, { ...recipe, update: null }, { ...recipe, idFrom: { place: "location" as const }, remove: null }]) expect(recipeOf("r1", inputOf(one))).toEqual({ ok: true, recipe: one });
+  });
+  it("gives back a recipe whose bodies name the record, and drops the extra reads when others may read it too", () => {
+    expect(recipeOf("files", inputOf(files))).toEqual({ ok: true, recipe: files });
+    const rest = { ...files, ownerOnly: undefined, lookups: undefined };
+    expect(recipeOf("files", { ...inputOf(files), ownerOnly: "no" })).toEqual({ ok: true, recipe: rest });
+    expect(recipeOf("files", { ...inputOf(files), lookups: [{ path: "/api/files/search", fields: "x", idField: "" }] })).toMatchObject({ ok: false, fieldErrors: { "lookups.0": expect.any(String) as string } });
+    // Left out, it is refused and not guessed.
+    const left = recipeOf("files", { ...inputOf(files), removeIdField: "" });
+    expect(left.ok && recipeProblem(left.recipe)).toContain("has to be one of the fields");
   });
   it("names the field that is not JSON", () => {
     expect(recipeOf("r1", { ...inputOf(recipe), createFields: "title=x" })).toMatchObject({ ok: false, fieldErrors: { createFields: expect.any(String) as string } });

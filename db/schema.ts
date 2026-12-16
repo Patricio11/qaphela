@@ -31,8 +31,10 @@ import type {
   StepStatus,
   Verification,
 } from "@/lib/engine/types";
+import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 
 /**
  * Conventions:
@@ -150,12 +152,16 @@ export type ScanSummary = {
   urls?: number;
   /** Tool steps that failed while the scan as a whole carried on. */
   stepsFailed?: number;
+  /** What the write tests tried and what came of it. Only on a scan that ran them. */
+  writeTests?: WriteRow[];
+  /** The same for the recovery of the throwaway account. */
+  recovery?: RecoveryFacts;
 };
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
-/** `writeRecipes`: the recipes a person had confirmed. Only on a scan of a disposable target. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[] };
+/** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string } };
 
@@ -336,6 +342,19 @@ export const writeRecipes = pgTable(
   },
   (t) => [uniqueIndex("write_recipes_target_create_idx").on(t.targetId, sql`(${t.recipe}->'create'->>'path')`)],
 );
+
+/** How the recovery of one throwaway account is tested (Phase 3D). One per target, and nothing is sent until a person confirmed it. Holds no password: the check makes up its own. */
+export const recoveryChecks = pgTable("recovery_checks", {
+  targetId: uuid("target_id").primaryKey().references(() => targets.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  settings: jsonb("settings").$type<RecoveryConfig>().notNull(),
+  /** The identity whose way of signing in was copied. */
+  identityId: uuid("identity_id").references(() => scanIdentities.id, { onDelete: "set null" }),
+  confirmedAt: at("confirmed_at"),
+  confirmedBy: uuid("confirmed_by").references(() => users.id),
+  createdAt: at("created_at").notNull(),
+  updatedAt: at("updated_at").notNull(),
+});
 
 /**
  * planned: written down, and the create may or may not have been sent. created: read back, so it is

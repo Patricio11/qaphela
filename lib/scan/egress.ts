@@ -7,6 +7,7 @@ import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
 import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
 export const EGRESS_ALIAS = "egress";
@@ -29,6 +30,10 @@ export function proxyConfigFor(scope: Scope, intrusive = false): ProxyConfig {
     if (LOOPBACK.has(origin.host)) hostMap[origin.host] = DOCKER_HOST;
   }
   return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS, ...(scope.overrideNames?.length ? { overrideNames: scope.overrideNames } : {}) };
+}
+
+function recoveryFor(recovery: RecoveryConfig, origin: string): NonNullable<ProxyConfig["recovery"]> {
+  return { ...recovery, origin, ...(LOOPBACK.has(new URL(recovery.mailbox).hostname.replace(/^\[|\]$/g, "")) ? { mailboxVia: DOCKER_HOST } : {}) };
 }
 
 /** What a scan may send unless its profile is intrusive: requests that only read (Rule 2). */
@@ -66,6 +71,8 @@ export interface EgressProxy {
   probe(as: string | null, url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
   /** Sign a signed-in identity in once more and test that session, its end included. No secret comes back. */
   checkSession(identityId: string): Promise<SessionFacts>;
+  /** Test the recovery of the throwaway account. Rejects where that may not run. No token, message or password comes back. */
+  checkRecovery(): Promise<RecoveryFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
   /** Open or close the write step. Rejects on a target that is not marked disposable. */
@@ -94,13 +101,15 @@ function parseLine(line: string): ProxyLine | null {
 const REPLY_TIMEOUT_MS = 120_000;
 /** Some forty requests, and up to half a minute of waiting for the next two-factor code. */
 const SESSION_TIMEOUT_MS = 300_000;
+/** Some sixty requests, and every message may take twenty seconds to arrive. */
+const RECOVERY_TIMEOUT_MS = 600_000;
 
 /**
  * Start the egress proxy for a scan: on the scan network under the name `egress`, and on Docker's
  * default bridge so it (and only it) can reach out. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const entries: ProxyLogEntry[] = [];
@@ -117,7 +126,7 @@ export async function startEgressProxy(
       egressNetwork: "bridge",
       extraHosts: [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false), ...(options.writes ? { writes: options.writes } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -133,6 +142,7 @@ export async function startEgressProxy(
             return;
           case "answer":
           case "session-facts":
+          case "recovery-facts":
           case "relay":
           case "written":
           case "identity":
@@ -235,6 +245,11 @@ export async function startEgressProxy(
     async checkSession(identityId) {
       const reply = await ask(`session-facts:${identityId}`, { cmd: "session-check", id: identityId }, SESSION_TIMEOUT_MS);
       if (reply.event !== "session-facts" || !reply.ok) throw new Error(reply.event === "session-facts" && !reply.ok ? reply.reason : "No answer.");
+      return reply.facts;
+    },
+    async checkRecovery() {
+      const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS);
+      if (reply.event !== "recovery-facts" || !reply.ok) throw new Error(reply.event === "recovery-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },
     async relay(on) {

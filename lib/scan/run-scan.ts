@@ -1,7 +1,7 @@
 import { and, count, countDistinct, eq, inArray } from "drizzle-orm";
 import type Docker from "dockerode";
 import type { Db } from "@/db/client";
-import { findings, type IdentityRef, observations, scanIdentities, type ScanSummary, scans, scanSteps, scanUrls, targets } from "@/db/schema";
+import { findings, type IdentityRef, observations, type ScanConfig, scanIdentities, type ScanSummary, scans, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
@@ -10,7 +10,8 @@ import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import { cleanUpCanaries } from "@/lib/writes/canaries";
-import { disposableProblem, writePermission } from "@/lib/writes/permission";
+import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
+import { confirmedRecovery, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
@@ -58,6 +59,10 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   const writeProblem = target.disposableConfirmedAt ? disposableProblem(target) : null;
   if (writeProblem) throw new ScanRequestError(`Blocked: ${writeProblem} Edit the target.`);
   const recipes = target.disposableConfirmedAt ? await confirmedRecipes(db, target.id) : [];
+  const recovery = target.disposableConfirmedAt ? await confirmedRecovery(db, target.id) : null;
+  const recoveryProblem = recovery ? recoveryProblemOn(target, recovery, await signInNames(db, target.id)) : null;
+  if (recoveryProblem) throw new ScanRequestError(`Blocked: ${recoveryProblem} Edit or remove the recovery check of the target.`);
+  const config: ScanConfig = { identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}) };
 
   const [scan] = await db
     .insert(scans)
@@ -68,20 +73,20 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       status: "queued",
       profile: target.profile,
       targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}) },
-      config: { identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}) },
+      config,
       startedBy: input.userId,
       queuedAt: clock.now(),
     })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the scan.");
-  await planSteps({ db, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, identities));
+  await planSteps({ db, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, config));
   await logAction(db, clock, {
     action: "scan.started",
     subjectType: "scan",
     subjectId: scan.id,
     userId: input.userId,
     projectId: target.projectId,
-    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length } : {}) },
+    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null } : {}) },
   });
   return scan.id;
 }
@@ -179,7 +184,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
 
   const ctx: ScanContext = { db, clock, scanId, projectId };
   const stored = () => db.select().from(scanSteps).where(eq(scanSteps.scanId, scanId)).orderBy(scanSteps.position);
-  const ownSteps = stepsFor(profile, scan.config.identities);
+  const ownSteps = stepsFor(profile, scan.config);
   const compared = comparePlans(await stored(), ownSteps, { queued: scan.queuedAt, workerStarted: deps.workerStartedAt });
   if (compared === "outdated") return "outdated";
   const claimed = await db.transaction(async (tx) => {
@@ -195,7 +200,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   if (!claimed) return "finished";
   const steps = await stored();
   const loggers = new Map<string, StepLogger>(steps.map((step) => [step.id, createStepLogger(ctx, step.id)]));
-  const plan = planFor(profile, scan.config.identities);
+  const plan = planFor(profile, scan.config);
   // By position, because a tool can run more than once.
   const stepAt = (position: number, tool: string) => {
     const step = steps[position];
@@ -230,7 +235,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let egress: ProxyLogEntry[] = [];
   let running: EgressProxy | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set() };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
   const keepExchanges = async () => {
     const recorded = recordings.flatMap((list) => list.splice(0));
     for (const e of recorded) {
@@ -252,13 +257,20 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [now] = scan.targetSnapshot?.disposable ? await db.select().from(targets).where(eq(targets.id, targetId)).limit(1) : [];
       const permission = scan.targetSnapshot?.disposable ? writePermission({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecipes(db, targetId) }) : null;
       if (permission) {
+        state.writes = permission.ok ? { recipes: permission.writes.recipes, refused: null } : { recipes: [], refused: permission.reason };
         proxyStep.logger.system(
           permission.ok
-            ? `Write tests: allowed for ${permission.writes.recipes.length} confirmed recipe(s), at most ${permission.writes.maxWrites} changes. No step of this version sends any, so this scan changes nothing.`
+            ? `Write tests: allowed for ${permission.writes.recipes.length} confirmed recipe(s), at most ${permission.writes.maxWrites} changes.`
             : `Write tests: not allowed. ${permission.reason} The proxy will refuse every change.`,
         );
       }
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), onLog: proxyStep.logger.sink }, docker);
+      const { recovery = null } = scan.config;
+      if (recovery && scan.targetSnapshot) {
+        const refused = recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
+        state.recoveryCheck = { recovery: refused ? null : recovery, refused };
+        proxyStep.logger.system(refused ? `Account recovery: not allowed. ${refused}` : `Account recovery: allowed for ${recovery.email}, with the mailbox at ${recovery.mailbox}.`);
+      }
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), onLog: proxyStep.logger.sink }, docker);
       running = started;
       egress = started.entries;
       recordings.push(started.exchanges);
@@ -322,7 +334,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
-    let summary: ScanSummary = { egress: summariseEgress(egress), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed };
+    let summary: ScanSummary = { egress: summariseEgress(egress), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);
@@ -346,7 +358,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       subjectType: "scan",
       subjectId: scanId,
       projectId,
-      detail: cancelled || error === null ? { ...summary, egress: undefined } : { error },
+      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined } : { error },
     });
   }
   return "finished";

@@ -1,9 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { accessRoutes, accessRules, projects, scanIdentities } from "@/db/schema";
-import { type AccessInput, compareAccess, type Subject } from "@/lib/engine/access";
+import { compareAccess, type Subject } from "@/lib/engine/access";
 import { inScope } from "@/lib/scope";
 import { cleanUrl } from "@/lib/traffic/clean";
-import { DENIED_HEADER } from "@/scanner-images/egress-proxy/proxy";
+import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
 import { readSourceRoutes } from "../source-routes";
 import { StepError, StepSkip } from "../steps";
@@ -28,17 +28,6 @@ export const accessStep: ToolStep = async (env) => {
     { id: null, label: "Signed out", role: "", markers: [] },
     ...identities.map((i) => ({ id: i.id, label: i.label, role: i.role, markers: i.settings.markers ?? [], username: i.settings.username, checkUrl: origin + i.settings.checkPath })),
   ];
-  const ask: AccessInput["ask"] = async (as, url, headers) => {
-    if (env.signal.aborted) throw new StepError("Cancelled.");
-    try {
-      const got = await env.proxy.ask(as, url, headers);
-      const own = got.headers[DENIED_HEADER];
-      const blocked = own === undefined ? undefined : own === "denied" ? (/\((.*)\)/.exec(got.body)?.[1] ?? "refused by the proxy") : "the target did not answer";
-      return { status: got.status, body: got.body, contentType: String(got.headers["content-type"] ?? ""), ...(blocked ? { blocked } : {}) };
-    } catch (error) {
-      return { status: 0, body: "", contentType: "", blocked: error instanceof Error ? error.message : "no answer" };
-    }
-  };
 
   const mark = egressMark(env);
   const result = await compareAccess({
@@ -48,7 +37,7 @@ export const accessStep: ToolStep = async (env) => {
     source,
     rules: rules.map((rule) => ({ route: rule.route, subject: rule.identityId, expected: rule.expected })),
     inScope: (url) => inScope(env.scope, url).allowed,
-    ask,
+    ask: (as, url, headers) => askAs(env, as, url, headers),
     endedSessions: async () => {
       const ended: string[] = [];
       for (const { id } of identities) if (!(await env.proxy.verify(id))) ended.push(id);

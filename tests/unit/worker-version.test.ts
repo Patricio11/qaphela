@@ -6,7 +6,7 @@ const EARLY = new Date("2026-12-16T08:00:00Z");
 const LATE = new Date("2026-12-16T09:00:00Z");
 
 describe("a scan and the worker that takes it", () => {
-  const own = stepsFor("standard", [{ id: "a", label: "carol", role: "user" }]);
+  const own = stepsFor("standard", { identities: [{ id: "a", label: "carol", role: "user" }] });
 
   it("runs a scan with the worker's own plan, whenever it was queued", () => {
     expect(comparePlans(own, own, { queued: EARLY, workerStarted: LATE })).toBe("same");

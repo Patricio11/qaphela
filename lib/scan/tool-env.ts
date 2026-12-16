@@ -3,8 +3,11 @@ import type { IdentityRef } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
+import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
 import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
+import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { EgressProxy } from "./egress";
 import type { PersistResult } from "./persist";
 import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSkip } from "./steps";
@@ -21,6 +24,12 @@ export interface ScanState {
   imported: Set<string>;
   /** What the browser crawl, which starts from the front page alone, came to by itself: "identity address". An address can be in both. */
   linked: Set<string>;
+  /** The confirmed recipes the proxy was started with, or why it was started without any. */
+  writes: { recipes: WriteRecipe[]; refused: string | null };
+  recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };
+  /** What the write tests and the recovery check found, for the scan's summary. */
+  writeTests?: WriteRow[];
+  recovery?: RecoveryFacts;
 }
 
 /** Everything a tool step is given. A step reaches the target only through `proxy`, on `network`. */

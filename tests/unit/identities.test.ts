@@ -120,18 +120,18 @@ describe("the plan with identities", () => {
   const a = { id: "1", label: "user A", role: "user" };
   it("signs in after the visitor's crawl and before the tools that load the target, and lists the same steps it runs", () => {
     for (const profile of ["recon", "standard", "deep"] as const) {
-      const plan = planFor(profile, [a]);
+      const plan = planFor(profile, { identities: [a] });
       const first = plan.findIndex((step) => step.identity);
       expect(plan.slice(0, first).map((step) => step.tool)).toEqual(["httpx", "katana", "testssl"]);
       expect(plan.slice(first).filter((step) => step.identity !== a).map((step) => step.tool)).toEqual({ recon: ["headers"], standard: ["access", "headers", "zap", "nuclei", "schemathesis"], deep: ["access", "headers", "zap", "nuclei", "schemathesis", "oob"] }[profile]);
       expect(plan[first]?.tool).toBe("sign-in");
-      expect(stepsFor(profile, [a]).slice(1).map((step) => step.title)).toEqual(plan.map((step) => step.title));
+      expect(stepsFor(profile, { identities: [a] }).slice(1).map((step) => step.title)).toEqual(plan.map((step) => step.title));
     }
   });
   it("only crawls and reads while signed in, on Deep too", () => {
-    expect(planFor("deep", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap", "session"]);
-    expect(planFor("recon", [a]).some((step) => step.tool === "access")).toBe(false);
+    expect(planFor("deep", { identities: [a] }).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap", "session"]);
+    expect(planFor("recon", { identities: [a] }).some((step) => step.tool === "access")).toBe(false);
     expect(planFor("standard").some((step) => step.tool === "access")).toBe(false);
-    expect(planFor("recon", [a]).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana"]);
+    expect(planFor("recon", { identities: [a] }).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana"]);
   });
 });

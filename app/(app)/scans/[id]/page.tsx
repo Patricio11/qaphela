@@ -4,6 +4,7 @@ import { z } from "zod";
 import { FindingList } from "@/components/findings/finding-list";
 import { CanaryList } from "@/components/scans/canary-list";
 import { ScanLive } from "@/components/scans/scan-live";
+import { RecoveryResults, WriteResults } from "@/components/scans/write-results";
 import { SiteMap } from "@/components/scans/site-map";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
@@ -38,6 +39,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
   const snapshot = scan.targetSnapshot;
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
+  const made = canaries.filter((one) => one.state !== "not_made");
+  const removed = canaries.filter((one) => one.state === "removed").length;
 
   return (
     <>
@@ -69,6 +72,10 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           </Panel>
         ) : null}
 
+        {scan.summary?.writeTests?.length ? <WriteResults rows={scan.summary.writeTests} /> : null}
+        {canaries.length > 0 ? <CanaryList canaries={canaries} /> : null}
+        {scan.summary?.recovery ? <RecoveryResults facts={scan.summary.recovery} /> : null}
+
         {ended && siteMap.length > 0 ? (
           <Panel aria-label="Site map">
             <PanelHeader
@@ -78,8 +85,6 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             <SiteMap roots={tree} />
           </Panel>
         ) : null}
-
-        {canaries.length > 0 ? <CanaryList canaries={canaries} /> : null}
 
         <Panel>
           <PanelHeader title="What was scanned" note="The target exactly as it was when the scan was queued, and the images that ran." />
@@ -96,7 +101,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             {snapshot?.disposable ? (
               <>
                 <dt className="text-ink-3">Write tests</dt>
-                <dd>{canaries.length > 0 ? "Write tests ran. The records are listed above." : "Disposable target. This scan made no records."}</dd>
+                <dd>{canaries.length > 0 ? `${made.length} test record${made.length === 1 ? "" : "s"} made, ${removed} removed, ${made.length - removed} left. They are listed above.` : "Disposable target. This scan made no records."}</dd>
               </>
             ) : null}
             <dt className="text-ink-3">Identities</dt>

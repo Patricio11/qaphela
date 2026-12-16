@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { targets, writeRecipes } from "@/db/schema";
+import { recoveryChecks, targets, writeRecipes } from "@/db/schema";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
@@ -43,6 +43,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
         await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now }).where(eq(targets.id, before.id));
         // A recipe was confirmed for one address, on a target that was disposable then.
         if (disposable && !rescoped) return [];
+        await tx.update(recoveryChecks).set({ confirmedAt: null, confirmedBy: null, updatedAt: now }).where(eq(recoveryChecks.targetId, before.id));
         return tx.update(writeRecipes).set({ confirmedAt: null, confirmedBy: null, updatedAt: now }).where(and(eq(writeRecipes.targetId, before.id), isNotNull(writeRecipes.confirmedAt))).returning({ id: writeRecipes.id });
       });
       await logAction(db, systemClock, {

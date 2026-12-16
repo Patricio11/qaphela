@@ -1,6 +1,7 @@
 import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { inScope, type Scope } from "@/lib/scope";
 import type { WriteConfig } from "@/scanner-images/egress-proxy/ledger";
+import { type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
 import { isLocalHost, MOST_WRITES, recipeProblem, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 
 /**
@@ -32,8 +33,21 @@ export function recipeProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, 
   const shape = recipeProblem(recipe);
   if (shape) return shape;
   const origin = new URL(target.baseUrl).origin;
-  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path]) {
+  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path, ...(recipe.lookups ?? []).map((one) => one.path)]) {
     if (path !== undefined && !inScope(target.scope, origin + recordPath(path, "1")).allowed) return `${path} is outside this target's path scope.`;
+  }
+  return null;
+}
+
+/** What is wrong with the recovery settings on this target. `signInNames`: whom the scan signs in as. None of them may lose its password. */
+export function recoveryProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, config: RecoveryConfig, signInNames: string[]): string | null {
+  const shape = recoveryProblem(config);
+  if (shape) return shape;
+  if (signInNames.some((name) => name.trim().toLowerCase() === config.email.toLowerCase())) return "The scan signs in with this account. The recovery check changes its password, so it needs an account of its own.";
+  const { origin } = new URL(target.baseUrl);
+  if (new URL(config.mailbox).origin === origin) return "The mailbox is the target itself. Enter the address of the mailbox.";
+  for (const path of [config.request.path, config.reset.path.replace("{token}", "1"), config.signIn.loginPath, config.signIn.checkPath]) {
+    if (!inScope(target.scope, origin + path).allowed) return `${path} is outside this target's path scope.`;
   }
   return null;
 }
@@ -44,17 +58,33 @@ const canonical = (value: unknown): string =>
 
 export type WritePermission = { ok: true; writes: WriteConfig & { origin: string } } | { ok: false; reason: string };
 
+/** What has changed about the target since the scan was queued, or null. */
+function targetProblem(snapshot: TargetSnapshot, target: WriteTarget | null): string | null {
+  if (!snapshot.disposable) return "The target was not marked as disposable when the scan was queued.";
+  if (!target) return "The target has been removed.";
+  const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt) });
+  if (problem) return problem;
+  if (target.disposableConfirmedAt?.toISOString() !== snapshot.disposable.confirmedAt) return "The disposable setting was changed after the scan was queued.";
+  return target.baseUrl !== snapshot.baseUrl || canonical(target.scope) !== canonical(snapshot.scope) ? "The address or the scope of the target was changed after the scan was queued." : null;
+}
+
+/** The same for the recovery check. Returns why it may not run, or null. */
+export function recoveryRefusal(queued: { snapshot: TargetSnapshot; config: ScanConfig }, now: { target: WriteTarget | null; confirmed: RecoveryConfig | null; signInNames: string[] }): string | null {
+  const { recovery } = queued.config;
+  const changed = targetProblem(queued.snapshot, now.target);
+  if (changed || !now.target) return changed;
+  if (!recovery) return "No recovery check was confirmed when the scan was queued.";
+  if (!now.confirmed || canonical(now.confirmed) !== canonical(recovery)) return "The recovery settings were changed or removed after the scan was queued.";
+  return recoveryProblemOn(now.target, recovery, now.signInNames);
+}
+
 /** Compare what the scan was queued with and what is true now. Whatever changed in between takes the permission away. */
 export function writePermission(queued: { snapshot: TargetSnapshot; config: ScanConfig }, now: { target: WriteTarget | null; confirmed: WriteRecipe[] }): WritePermission {
   const no = (reason: string): WritePermission => ({ ok: false, reason });
   const { snapshot, config } = queued;
   const { target } = now;
-  if (!snapshot.disposable) return no("The target was not marked as disposable when the scan was queued.");
-  if (!target) return no("The target has been removed.");
-  const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt) });
-  if (problem) return no(problem);
-  if (target.disposableConfirmedAt?.toISOString() !== snapshot.disposable.confirmedAt) return no("The disposable setting was changed after the scan was queued.");
-  if (target.baseUrl !== snapshot.baseUrl || canonical(target.scope) !== canonical(snapshot.scope)) return no("The address or the scope of the target was changed after the scan was queued.");
+  const changed = targetProblem(snapshot, target);
+  if (changed || !target) return no(changed ?? "The target has been removed.");
   const recipes = config.writeRecipes ?? [];
   if (recipes.length === 0) return no("No write recipe was confirmed when the scan was queued.");
   for (const recipe of recipes) {

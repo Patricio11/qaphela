@@ -20,9 +20,9 @@ import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { createProject, leftovers, query, removeProject, useProject } from "./helpers";
 
 /**
- * Phase 3D, slice 1. The setting and the recipes through the real interface, and then the parts that
+ * Phase 3D. The setting and the recipes through the real interface, and then the parts that
  * need a real proxy container, a real database and a real worker: what the server and the worker
- * refuse, and that test records are removed after a crash. No scan step writes yet.
+ * refuse, and that test records are removed after a crash. What the write tests find is in phase3d-writes.spec.ts.
  */
 
 const PORT = 4408;
@@ -152,7 +152,7 @@ test.describe("in the interface", () => {
     await expect(page.getByRole("row", { name: /notes\.har/ })).toBeVisible();
 
     await page.getByRole("link", { name: "Write recipes" }).click();
-    await expect(page.getByText(/step that runs these recipes is not built yet/)).toBeVisible();
+    await expect(page.getByText(/only to records that the scan made/)).toBeVisible();
     await page.getByRole("button", { name: "Find in recorded traffic" }).click();
     const recipes = page.getByRole("region", { name: "Recipes", exact: true });
     const manual = page.getByRole("region", { name: "Needs manual testing" });
@@ -282,15 +282,22 @@ test.describe("with a real proxy, database and worker", () => {
     expect(changes).toEqual([]);
   });
 
-  test("a whole scan of a disposable target takes the confirmed recipes along and changes nothing", async () => {
+  test("a whole scan of a disposable target takes the confirmed recipes along, and leaves the target as it was", async () => {
     test.setTimeout(10 * 60_000);
     const made = await setup("Disposable scan");
     expect(made.snapshot.disposable?.confirmedAt).toBe(made.target.disposableConfirmedAt?.toISOString());
     expect(made.scan.config.writeRecipes).toEqual([made.recipe]);
     await runScan({ ...deps(), workerStartedAt: systemClock.now() }, made.scanId);
     expect(await proxyLog(made.scanId)).toContain("Write tests: allowed for 1 confirmed recipe(s), at most 60 changes.");
-    expect(changes).toEqual([]);
-    expect(await canaries(made.scanId)).toEqual([]);
+    const records = await canaries(made.scanId);
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.every((one) => one.state === "removed")).toBe(true);
+    // Each one made was deleted, and the note that was there before was never asked about.
+    expect(changes.filter((one) => one === "POST /notes")).toHaveLength(records.length);
+    expect(changes.filter((one) => one !== "POST /notes" && !records.some((record) => one === `DELETE /notes/${record.recordId}`))).toEqual([]);
+    expect([...notes.entries()]).toEqual([["1", "a person's own note"]]);
+    const [ended] = await db.select({ summary: schema.scans.summary }).from(schema.scans).where(eq(schema.scans.id, made.scanId));
+    expect(ended?.summary?.writeTests?.map((row) => row.outcome)).toEqual(["held"]);
     expect(leftovers()).toBe("");
   });
 

@@ -1,5 +1,5 @@
 import { routeTemplate } from "@/lib/engine/fingerprint";
-import type { FieldValue, RecipeSend, WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { type FieldValue, homeOf, type IdBody, type Lookup, MOST_LOOKUPS, neverPath, type RecipeSend, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 
 /**
  * Reads write recipes out of recorded requests or an OpenAPI specification. Pure: nothing is sent, and
@@ -46,37 +46,79 @@ function sendOf(request: SeenRequest, path: string): RecipeSend | null {
 
 const DELETES = /^(delete|remove|destroy)$/i;
 const UPDATES = /^(edit|update|save)$/i;
+const READS = /^(get|read|view|show|fetch|find|detail|details)$/i;
+const LISTS = /^(list|search|query|filter)$/i;
+/** A POST whose last word is one of these works with records that are there already. */
+const onRecords = (path: string) => [DELETES, UPDATES, READS, LISTS].some((words) => words.test(path.split("/").at(-1) ?? ""));
+
+/** The field of a body that names a record of this kind: `id`, or `fileId` for `/files`. */
+function idFieldOf(fields: Record<string, FieldValue>, home: string): string | null {
+  const kind = (home.split("/").at(-1) ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/ies$/, "y").replace(/s$/, "");
+  const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return Object.entries(fields).find(([name, value]) => ["id", "uuid", `${kind}id`, `${kind}uuid`].includes(plain(name)) && ["string", "number"].includes(typeof value))?.[0] ?? null;
+}
+
+/**
+ * The requests directly under where a kind of record is made that name the record in their body. A
+ * search is offered as a read, which a person can confirm only together with who may read the record.
+ */
+function byBody(home: string, posts: RecipeSend[], marker: string): Pick<Proposal, "update" | "remove" | "lookups"> & { post: (IdBody & { path: string }) | null } {
+  const under = home === "" || neverPath(home) ? [] : posts.filter((one) => one.path.startsWith(`${home}/`) && !one.path.slice(home.length + 1).includes("/"));
+  const named = (words: RegExp) => under.flatMap((one) => {
+    const idField = words.test(one.path.split("/").at(-1) ?? "") ? idFieldOf(one.fields, home) : null;
+    return idField === null ? [] : [{ path: one.path, type: one.type, fields: one.fields, idField }];
+  });
+  const [post = null, ...more] = named(READS);
+  const [changed] = named(UPDATES);
+  const [removed] = named(DELETES);
+  const lists = under.filter((one) => LISTS.test(one.path.split("/").at(-1) ?? ""));
+  const lookups: Lookup[] = [...more, ...lists.map((one) => ({ path: one.path, type: one.type, fields: one.fields, idField: null }))];
+  const seen = new Set<string>();
+  return {
+    post,
+    update: changed ? withMarker({ method: "POST", ...changed }, marker) : null,
+    remove: removed ? { method: "POST", path: removed.path, body: { type: removed.type, fields: removed.fields, idField: removed.idField } } : null,
+    lookups: lookups.filter((one) => !seen.has(one.path) && seen.add(one.path)).slice(0, MOST_LOOKUPS),
+  };
+}
+const readOf = (post: (IdBody & { path: string }) | null, item: string, field: string): WriteRecipe["read"] => (post ? { path: post.path, field, post: { type: post.type, fields: post.fields, idField: post.idField } } : { path: item, field });
+const withLookups = (lookups: Lookup[] | undefined) => (lookups && lookups.length > 0 ? { lookups } : {});
 
 /** From requests a person recorded: a POST to an address, and what was seen at that address with a record's id after it. */
 export function fromTraffic(requests: SeenRequest[]): Proposal[] {
   const at = requests.flatMap((request) => (URL.canParse(request.url) ? [{ request, path: new URL(request.url).pathname.replace(/(.)\/$/, "$1") }] : []));
+  const posts = at.flatMap(({ request, path }) => (request.method === "POST" && onRecords(path) ? (sendOf(request, path) ?? []) : []));
   const found = new Map<string, Proposal>();
   for (const { request, path } of at) {
     if (request.method !== "POST" || path === "/" || found.has(path) || found.size >= MAX_PROPOSALS) continue;
     // A POST to one record is a change of it, not a new one.
     const last = path.split("/").at(-1) ?? "";
-    if (routeTemplate(path).endsWith("{id}") || DELETES.test(last) || UPDATES.test(last)) continue;
+    if (routeTemplate(path).endsWith("{id}") || onRecords(path)) continue;
     const create = sendOf(request, path);
     if (!create) continue;
 
-    const item = `${path}/{id}`;
+    const home = homeOf(path);
+    const item = `${home}/{id}`;
     const ofRecord = at.flatMap((one) => {
-      const [id = "", action, ...more] = one.path.startsWith(`${path}/`) ? one.path.slice(path.length + 1).split("/") : [];
+      const [id = "", action, ...more] = one.path.startsWith(`${home}/`) ? one.path.slice(home.length + 1).split("/") : [];
       return routeTemplate(`/${id}`) === "/{id}" && more.length === 0 ? [{ ...one, action }] : [];
     });
     const changed = ofRecord.find((one) => (one.action === undefined && ["PUT", "PATCH"].includes(one.request.method)) || (one.request.method === "POST" && UPDATES.test(one.action ?? "")));
     const removed = ofRecord.find((one) => (one.action === undefined && one.request.method === "DELETE") || (one.request.method === "POST" && DELETES.test(one.action ?? "")));
     const where = (one: { action?: string }) => (one.action === undefined ? item : `${item}/${one.action}`);
     const markerField = markerFieldOf(create.fields);
+    const body = byBody(home, posts, markerField);
     const redirects = request.status !== null && request.status >= 300 && request.status < 400;
     found.set(path, {
       name: `${last || "Record"} at ${path}`.slice(0, 120),
       create,
       idFrom: redirects ? { place: "location" } : { place: "json", field: "id" },
       markerField,
-      read: { path: item, field: markerField },
-      update: changed ? withMarker(sendOf(changed.request, where(changed)), markerField) : null,
-      remove: removed ? { method: removed.request.method, path: where(removed) } : null,
+      // An address that holds the id says more than a body that does.
+      read: readOf(ofRecord.some((one) => one.action === undefined && one.request.method === "GET") ? null : body.post, item, markerField),
+      update: changed ? withMarker(sendOf(changed.request, where(changed)), markerField) : body.update,
+      remove: removed ? { method: removed.request.method, path: where(removed) } : body.remove,
+      ...withLookups(body.lookups),
     });
   }
   return [...found.values()];
@@ -132,21 +174,26 @@ export function fromOpenApi(text: string): Proposal[] {
     if (!body) return null;
     const { properties, required } = shapeOf(obj(body).schema);
     const best = markerFieldOf(Object.fromEntries(Object.entries(properties).map(([name, schema]) => [name, exampleOf(schema)])));
-    const wanted = [...new Set([...required, marker ?? best])].filter((name) => name !== "" && Object.hasOwn(properties, name));
+    // Not always marked as required, and without it the request names no record.
+    const named = onRecords(path) ? (idFieldOf(Object.fromEntries(Object.entries(properties).map(([name, schema]) => [name, exampleOf(schema)])), homeOf(path).split("/").slice(0, -1).join("/")) ?? "") : "";
+    const wanted = [...new Set([...required, named, marker ?? (onRecords(path) ? "" : best)])].filter((name) => name !== "" && Object.hasOwn(properties, name));
     return { method, path, type: inBody || json ? "json" : "form", fields: Object.fromEntries(wanted.map((name) => [name, exampleOf(properties[name])])) };
   };
 
   const server = obj(Array.isArray(root.servers) ? root.servers[0] : undefined).url;
   const base = (typeof root.basePath === "string" ? root.basePath : typeof server === "string" && URL.canParse(server, "http://spec.invalid") ? new URL(server, "http://spec.invalid").pathname : "").replace(/\/+$/, "");
   const paths = Object.entries(obj(root.paths)).map(([path, item]): [string, Json] => [path.replace(/(.)\/$/, "$1"), resolve(item)]);
+  const posts = paths.flatMap(([path, operations]) => (operations.post && !path.includes("{") && onRecords(path) ? (sendFor("POST", base + path, operations.post) ?? []) : []));
   const proposals: Proposal[] = [];
   for (const [path, operations] of paths) {
-    if (!operations.post || path.endsWith("}") || proposals.length >= MAX_PROPOSALS) continue;
+    if (!operations.post || path.endsWith("}") || onRecords(path) || proposals.length >= MAX_PROPOSALS) continue;
     const create = sendFor("POST", base + path, operations.post);
     if (!create) continue;
-    const ofRecord = paths.find(([one]) => one.startsWith(`${path}/`) && /^\{[^/}]+\}$/.test(one.slice(path.length + 1)))?.[1] ?? {};
-    const recordAt = `${base}${path}/{id}`;
+    const home = homeOf(path);
+    const ofRecord = paths.find(([one]) => one.startsWith(`${home}/`) && /^\{[^/}]+\}$/.test(one.slice(home.length + 1)))?.[1] ?? {};
+    const recordAt = `${base}${home}/{id}`;
     const markerField = markerFieldOf(create.fields);
+    const body = byBody(base + home, posts, markerField);
     const method = ofRecord.patch ? "PATCH" : ofRecord.put ? "PUT" : null;
     const located = Object.entries(obj(resolve(operations.post).responses)).some(([status, raw]) => {
       const answer = resolve(raw);
@@ -157,9 +204,10 @@ export function fromOpenApi(text: string): Proposal[] {
       create,
       idFrom: located ? { place: "location" } : { place: "json", field: "id" },
       markerField,
-      read: { path: recordAt, field: markerField },
-      update: method ? withMarker(sendFor(method, recordAt, ofRecord[method.toLowerCase()], markerField), markerField) : null,
-      remove: ofRecord.delete ? { method: "DELETE", path: recordAt } : null,
+      read: readOf(ofRecord.get ? null : body.post, recordAt, markerField),
+      update: method ? withMarker(sendFor(method, recordAt, ofRecord[method.toLowerCase()], markerField), markerField) : body.update,
+      remove: ofRecord.delete ? { method: "DELETE", path: recordAt } : body.remove,
+      ...withLookups(body.lookups),
     });
   }
   return proposals;

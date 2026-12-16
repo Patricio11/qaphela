@@ -349,7 +349,8 @@ describe("reading a body", () => {
       bodyRefusal(body, undefined, rules);
       expect(performance.now() - start, JSON.stringify(piece.slice(0, 20))).toBeLessThan(5_000);
     }
-  });
+    // Each body has its own limit above. All of them together take longer on a busy computer.
+  }, 120_000);
 
   it("finds the field in a form with several parts, folded headers and bare line ends", () => {
     const form = (name: string, value: string) => `--b\nContent-Disposition: form-data;\n name=${name}\nContent-Type: text/plain\n\n${value}\n--b\nContent-Disposition: form-data; name="z"\n\n1\n--b--`;

@@ -10,7 +10,7 @@
  *
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
-import { isLocalHost, MARKER, markerIn, MOST_WRITES, RECORD_ID, recipeBody, recipeProblem, recipeType, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
+import { idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_WRITES, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
 
 export interface WriteConfig {
   recipes: WriteRecipe[];
@@ -20,7 +20,8 @@ export interface WriteConfig {
   cleanupOnly?: boolean;
 }
 
-export type WriteOp = "create" | "update" | "delete";
+/** `read`: a POST that only reads, as a person confirmed it. It changes nothing, but nobody can see that from the request, so it is held to the ledger too. */
+export type WriteOp = "create" | "update" | "delete" | "read";
 
 /** One request of the write step, as the worker asks for it. Everything in it is checked, and nothing is taken on trust. */
 export interface WriteAsk {
@@ -33,6 +34,16 @@ export interface WriteAsk {
   url: string;
   headers: Record<string, string>;
   body?: string;
+  /** For a read: which of the recipe's `lookups`. Absent: the address where the owner reads the record. */
+  lookup?: number;
+  /** For a read: ask for a record that does not exist, as a control. */
+  missing?: boolean;
+}
+
+/** What a change is about, for the proxy's log: the record's id, when there is one yet. */
+export interface WriteNote {
+  op: WriteOp;
+  record?: string;
 }
 
 export interface Canary {
@@ -68,11 +79,12 @@ export class WriteLedger {
   private readonly blocked = new Set<string>();
   private readonly canaries = new Map<string, Canary>();
   private readonly used = new Set<string>();
-  private readonly origin: string;
+  readonly origin: string;
   private readonly max: number;
   private readonly cleanupOnly: boolean;
   private open = false;
   private sent = 0;
+  private reads = 0;
 
   /** Throws when write tests may not run here at all. `origin`: the one site a write goes to. */
   constructor(config: WriteConfig, allow: { host: string; port: number }[], origin: string) {
@@ -131,11 +143,21 @@ export class WriteLedger {
       this.exact(ask, update.method, recordPath(update.path, canary.id));
       const marked = this.marked(ask, recipe);
       if (markerIn(marked) !== ask.marker) no(`the field ${recipe.markerField} must keep the record's marker`);
-      this.body(ask, recipeBody(update, recipe.markerField, marked), recipeType(update));
+      this.body(ask, recipeBody(update, recipe.markerField, marked, canary.id), recipeType(update));
+    } else if (ask.op === "read") {
+      if (this.cleanupOnly) no("only cleaning up is allowed now");
+      const wanted = ask.lookup === undefined ? (recipe.read.post ? { ...recipe.read.post, path: recipe.read.path } : undefined) : recipe.lookups?.[ask.lookup];
+      const read = wanted ?? no("this recipe has no such read");
+      if (ask.missing && read.idField === null) no("this read names no record");
+      this.exact(ask, "POST", read.path);
+      this.body(ask, idBody(read, ask.missing ? noSuchId(read) : canary.id), recipeType(read));
+      if (this.reads >= MOST_READS) no(`the limit of ${MOST_READS} reads by POST in one scan is reached`);
+      return canary;
     } else if (ask.op === "delete") {
       const remove = recipe.remove ?? no("this recipe has no delete");
       this.exact(ask, remove.method, recordPath(remove.path, canary.id));
-      if (ask.body) no("a delete carries no body");
+      if (remove.body) this.body(ask, idBody(remove.body, canary.id), recipeType(remove.body));
+      else if (ask.body) no("a delete carries no body");
     } else no("no such kind of write");
     if (this.cleanupOnly && ask.as !== canary.owner) no("only the identity that made a record cleans it up");
     // The delete that is kept back belongs to the owner, who cleans up. Nobody else may use it.
@@ -146,7 +168,8 @@ export class WriteLedger {
 
   /** Called just before a judged request is sent. From here on it counts, whatever comes back. */
   count(ask: WriteAsk): void {
-    this.sent++;
+    if (ask.op === "read") this.reads++;
+    else this.sent++;
     if (ask.op === "create") this.used.add(ask.marker);
   }
 
@@ -225,7 +248,7 @@ export class WriteLedger {
 /** The way out as one identity, or as nobody: a listener of the proxy, with every rule it holds a request to. */
 export interface Door {
   ask(url: string, headers?: Record<string, string>): Promise<LedgerAnswer>;
-  change(method: string, url: string, headers: Record<string, string>, body?: string): Promise<LedgerAnswer>;
+  change(method: string, url: string, headers: Record<string, string>, body: string | undefined, about: WriteNote): Promise<LedgerAnswer>;
 }
 
 export interface WriteResult extends LedgerAnswer {
@@ -284,8 +307,9 @@ export class CanaryWriter {
         ledger.forget(marker);
         return { ...before, gone: true };
       }
-      const url = new URL(ledger.addressOf(canary)).origin + recordPath(remove.path, canary.id);
-      const answer = await this.send({ recipe: canary.recipe.id, op: "delete", marker, as: canary.owner, method: remove.method, url, headers: {} });
+      const url = ledger.origin + recordPath(remove.path, canary.id);
+      const named: Pick<WriteAsk, "headers" | "body"> = remove.body ? { headers: { "content-type": recipeType(remove.body) }, body: idBody(remove.body, canary.id) } : { headers: {} };
+      const answer = await this.send({ recipe: canary.recipe.id, op: "delete", marker, as: canary.owner, method: remove.method, url, ...named });
       const after = await this.readBack(canary);
       const gone = this.isGone(after);
       if (gone) ledger.forget(marker);
@@ -329,7 +353,10 @@ export class CanaryWriter {
   private async readBack(canary: Canary): Promise<LedgerAnswer> {
     const door = this.door(canary.owner);
     if (!door) throw new WriteRefused("the identity that made the record is not signed in");
-    const answer = await door.ask(this.need().addressOf(canary), { accept: "application/json" });
+    const { path, post } = canary.recipe.read;
+    const answer = post
+      ? await door.change("POST", this.need().origin + path, { accept: "application/json", "content-type": recipeType(post) }, idBody(post, canary.id), { op: "read", record: canary.id })
+      : await door.ask(this.need().addressOf(canary), { accept: "application/json" });
     const own = answer.headers[this.ownAnswer];
     if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
     if (own !== undefined) throw new Error("the target did not answer when the record was read back");
@@ -342,17 +369,19 @@ export class CanaryWriter {
       const canary = ledger.judge(ask);
       const door = this.door(ask.as);
       if (!door) throw new WriteRefused("that identity is not signed in");
-      const now = canary
+      // The owner's own look at the record is the read-back, so it needs none before it.
+      const looking = ask.op === "read" && ask.lookup === undefined && !ask.missing && ask.as === canary?.owner;
+      const now = canary && !looking
         ? await this.readBack(canary).catch((error: unknown) => {
             throw error instanceof WriteRefused ? error : new WriteRefused(error instanceof Error ? error.message : "no answer");
           })
         : null;
       if (canary && now && !ledger.holds(canary.recipe, canary.marker, now)) throw new WriteRefused("the record no longer holds its marker, so it may be somebody else's");
       ledger.count(ask);
-      const answer = await door.change(ask.method, ask.url, ask.headers, ask.body);
+      const answer = await door.change(ask.method, ask.url, ask.headers, ask.body, { op: ask.op, ...(canary ? { record: ask.missing ? "none" : canary.id } : {}) });
       const own = answer.headers[this.ownAnswer];
       if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
-      if (own !== undefined) return { ...answer, problem: "The target did not answer, so it is not known whether the change was made." };
+      if (own !== undefined) return { ...answer, problem: `The target did not answer${ask.op === "read" ? "." : ", so it is not known whether the change was made."}` };
       if (ask.op !== "create") return answer;
 
       const recipe = ledger.recipe(ask.recipe);

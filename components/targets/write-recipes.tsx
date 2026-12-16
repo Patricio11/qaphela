@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
+import { type LookupInput, namedInBody, NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
 import { MAX_SPEC_BYTES } from "@/lib/writes/limits";
+import { MOST_LOOKUPS } from "@/scanner-images/egress-proxy/recipes";
 
 export function FindRecipes({ targetId }: { targetId: string }) {
   const router = useRouter();
@@ -73,6 +74,12 @@ const ID_PLACES = [
   { value: "json", label: "A field of the answer" },
   { value: "location", label: "The Location header" },
 ];
+const READS = ["GET", "POST"].map((value) => ({ value, label: value }));
+const READERS = [
+  { value: "no", label: "Others may read it, or not sure" },
+  { value: "yes", label: "Only its owner" },
+];
+const ID_HINT = "The field of the body that names the record.";
 const UPDATES = [NONE, "PATCH", "PUT", "POST"].map((value) => ({ value, label: value === NONE ? "No update" : value }));
 const REMOVES = [NONE, "DELETE", "POST"].map((value) => ({ value, label: value === NONE ? "No delete" : value }));
 
@@ -86,12 +93,24 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string>();
-  const set = (name: keyof RecipeInput) => (value: string) => {
+  type TextName = Exclude<keyof RecipeInput, "lookups">;
+  const setLookups = (lookups: LookupInput[]) => {
+    setInput((before) => ({ ...before, lookups }));
+    setConfirmed(false);
+    setProblem(undefined);
+  };
+  const lookup = (n: number, name: keyof LookupInput) => ({
+    name: `lookups.${n}.${name}`,
+    value: input.lookups[n]?.[name] ?? "",
+    onChange: (event: { target: { value: string } }) => setLookups(input.lookups.map((one, at) => (at === n ? { ...one, [name]: event.target.value } : one))),
+    autoComplete: "off",
+  });
+  const set = (name: TextName) => (value: string) => {
     setInput((before) => ({ ...before, [name]: value }));
     setConfirmed(false);
     setProblem(undefined);
   };
-  const field = (name: keyof RecipeInput) => ({ name, value: input[name], onChange: (event: { target: { value: string } }) => set(name)(event.target.value), error: errors[name], autoComplete: "off" });
+  const field = (name: TextName) => ({ name, value: input[name], onChange: (event: { target: { value: string } }) => set(name)(event.target.value), error: errors[name], autoComplete: "off" });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     startTransition(async () => {
@@ -120,17 +139,59 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
           <Input label="Field for the marker" mono {...field("markerField")} hint="A text field of the record. Qaphela writes a random marker in it, and recognises the record by it." />
           <Select label="Where the new record's id is" options={ID_PLACES} value={input.idPlace} onValueChange={set("idPlace")} />
           {input.idPlace === "json" ? <Input label="Id field" mono {...field("idField")} hint="With dots for a field inside another, such as data.id." /> : null}
-          <Input label="Read back: GET" mono {...field("readPath")} hint="It has to answer with JSON." />
+          <Select label="Read back with" options={READS} value={input.readMethod} onValueChange={set("readMethod")} />
+          <Input label="Read back: address" mono {...field("readPath")} hint="It has to answer with JSON." />
+          {input.readMethod === "POST" ? (
+            <>
+              <Textarea label="Read back: fields" mono rows={3} {...field("readFields")} hint="With an example of an id, written as the application writes it: 1 or &quot;1&quot;." />
+              <Input label="Read back: id field" mono {...field("readIdField")} hint={ID_HINT} />
+            </>
+          ) : null}
           <Input label="Marker in the answer" mono {...field("readField")} hint="The field of that answer that holds the marker." />
           <Select label="Update" options={UPDATES} value={input.updateMethod} onValueChange={set("updateMethod")} />
           {input.updateMethod !== NONE ? (
             <>
               <Input label="Update: address" mono {...field("updatePath")} />
               <Textarea label="Update: fields" mono rows={4} {...field("updateFields")} hint="The marker field has to be one of them." />
+              {namedInBody(input.updatePath) ? <Input label="Update: id field" mono {...field("updateIdField")} hint={ID_HINT} /> : null}
             </>
           ) : null}
           <Select label="Delete" options={REMOVES} value={input.removeMethod} onValueChange={set("removeMethod")} hint={input.removeMethod === NONE ? "Without a delete, the records stay on the target and are listed as left behind." : undefined} />
           {input.removeMethod !== NONE ? <Input label="Delete: address" mono {...field("removePath")} /> : null}
+          {input.removeMethod !== NONE && namedInBody(input.removePath) ? (
+            <>
+              <Textarea label="Delete: fields" mono rows={3} {...field("removeFields")} />
+              <Input label="Delete: id field" mono {...field("removeIdField")} hint={ID_HINT} />
+            </>
+          ) : null}
+          <Select
+            label="Who may read such a record"
+            options={READERS}
+            value={input.ownerOnly}
+            onValueChange={set("ownerOnly")}
+            hint={input.ownerOnly === "yes" ? "Qaphela checks that nobody else can." : "Reading one is then not reported. Changing and deleting still are."}
+          />
+          {input.ownerOnly === "yes" ? (
+            <fieldset className="flex flex-col gap-4">
+              <legend className="mb-1.5 text-[12px] font-medium tracking-[0.04em] text-ink-3 uppercase">More reads by POST</legend>
+              <p className="text-ink-2">Addresses that only read, such as a search. They may not change anything.</p>
+              {input.lookups.map((_one, n) => (
+                <div key={n} className="flex flex-col gap-4 rounded-panel border border-rule px-4 py-3">
+                  <Input label={`Read ${n + 1}: address`} mono {...lookup(n, "path")} />
+                  <Textarea label={`Read ${n + 1}: fields`} mono rows={3} {...lookup(n, "fields")} error={errors[`lookups.${n}`]} />
+                  <Input label={`Read ${n + 1}: id field`} mono {...lookup(n, "idField")} hint="Leave empty for a list or a search." />
+                  <Button size="sm" variant="ghost" className="self-start" onClick={() => setLookups(input.lookups.filter((_other, at) => at !== n))}>
+                    Take out read {n + 1}
+                  </Button>
+                </div>
+              ))}
+              {input.lookups.length < MOST_LOOKUPS ? (
+                <Button size="sm" className="self-start" onClick={() => setLookups([...input.lookups, { path: "", fields: "{}", idField: "" }])}>
+                  Add a read
+                </Button>
+              ) : null}
+            </fieldset>
+          ) : null}
           <div className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
             <p className="text-ink">Qaphela cannot know what the application does with a request. An address that replaces an existing record instead of making a new one must not be confirmed.</p>
             <Checkbox label={RECIPE_CONFIRMATION} checked={confirmed} onCheckedChange={setConfirmed} error={errors.confirmed} />

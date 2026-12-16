@@ -3,14 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Page, TopBar } from "@/components/shell/top-bar";
+import { RecoveryDialog, RemoveRecoveryButton } from "@/components/targets/recovery-check";
 import { FindRecipes, RecipeDialog, RemoveRecipeButton } from "@/components/targets/write-recipes";
 import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { targets } from "@/db/schema";
+import { scanIdentities, targets } from "@/db/schema";
 import { inputOf } from "@/lib/writes/input";
-import { disposableProblem } from "@/lib/writes/permission";
+import { disposableProblem, recoveryProblemOn } from "@/lib/writes/permission";
+import { recoveryRow } from "@/lib/writes/recovery";
+import { EMPTY_RECOVERY, recoveryInputOf } from "@/lib/writes/recovery-input";
 import { recipesOf } from "@/lib/writes/store";
 import { MOST_WRITES, NEVER } from "@/scanner-images/egress-proxy/recipes";
 
@@ -19,8 +22,15 @@ export const metadata = { title: "Write recipes" };
 type Recipe = Awaited<ReturnType<typeof recipesOf>>[number];
 
 function Requests({ recipe }: { recipe: Recipe["recipe"] }) {
-  const { create, read, update, remove } = recipe;
-  const lines = [["Create", `POST ${create.path}`], ["Read back", `GET ${read.path}`], ["Update", update ? `${update.method} ${update.path}` : null], ["Delete", remove ? `${remove.method} ${remove.path}` : null]] as const;
+  const { create, read, update, remove, lookups = [], ownerOnly } = recipe;
+  const by = (idField: string | null | undefined) => (idField ? `, id in ${idField}` : "");
+  const lines: [string, string | null][] = [
+    ["Create", `POST ${create.path}`],
+    ["Read back", `${read.post ? "POST" : "GET"} ${read.path}${by(read.post?.idField)}`],
+    ["Update", update ? `${update.method} ${update.path}${by(update.idField)}` : null],
+    ["Delete", remove ? `${remove.method} ${remove.path}${by(remove.body?.idField)}` : null],
+    ...lookups.map((one, n): [string, string] => [`Read ${n + 1}`, `POST ${one.path}${by(one.idField)}`]),
+  ];
   return (
     <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
       {lines.map(([word, request]) => (
@@ -29,6 +39,8 @@ function Requests({ recipe }: { recipe: Recipe["recipe"] }) {
           <dd className={request ? "font-mono text-[13px] break-all" : "text-ink-2"}>{request ?? (word === "Delete" ? "None. A record it makes stays on the target." : "None")}</dd>
         </div>
       ))}
+      <dt className="text-ink-3">Readers</dt>
+      <dd>{ownerOnly ? "Only its owner may read it" : <span className="text-ink-2">Others may read it, or not sure</span>}</dd>
     </dl>
   );
 }
@@ -43,6 +55,12 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
   const recipes = all.filter((row) => !row.manual);
   const manual = all.filter((row) => row.manual);
   const closed = disposableProblem(target);
+  const [recovery, identities] = await Promise.all([
+    recoveryRow(db, target.id),
+    db.select({ id: scanIdentities.id, label: scanIdentities.label, kind: scanIdentities.kind, settings: scanIdentities.settings }).from(scanIdentities).where(eq(scanIdentities.targetId, target.id)).orderBy(scanIdentities.createdAt),
+  ]);
+  const signsIn = identities.filter((one) => (one.kind === "json" || one.kind === "form") && !one.settings.otpField);
+  const recoveryProblem = recovery ? recoveryProblemOn(target, recovery.settings, identities.flatMap((one) => one.settings.username ?? [])) : null;
 
   return (
     <>
@@ -55,10 +73,12 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
         <Panel aria-label="About write tests">
           <div className="flex flex-col gap-2 px-5 py-4">
             <p className="text-ink">
-              A write test makes a record of its own, then checks whether another account can change or delete it. A recipe says which requests do that here. At most {MOST_WRITES} changes are sent in one scan, and only to
-              records that the scan made.
+              A write test makes a record of its own, then checks whether another account can read, change or delete it. A recipe says which requests do that here. At most {MOST_WRITES} changes are sent in one scan, and only to
+              records that the scan made. They are removed at the end, and the scan lists each of them.
             </p>
-            <p className="font-medium text-ink">The step that runs these recipes is not built yet. Until it is, a scan changes nothing, whatever you confirm here.</p>
+            <p className="text-ink-2">
+              It needs an identity that is signed in, and a second one to compare with. One recipe takes about 10 changes. What does not fit is listed as not tested, and goes first in the next scan.
+            </p>
             {closed ? (
               <p className="text-sev-high">
                 {closed} Recipes can be collected here, but not confirmed. <Link href="/targets">Edit the target</Link> to change that.
@@ -119,6 +139,66 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
               ))}
             </ul>
           )}
+        </Panel>
+
+        <Panel aria-label="Account recovery">
+          <PanelHeader title="Account recovery" note="Resets the password of one throwaway account, and looks at what still works afterwards. Its messages go to a mailbox on this computer, never to a person." />
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 py-4">
+            <div className="min-w-0 flex-1 basis-72">
+              {recovery ? (
+                <>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
+                    <dt className="text-ink-3">Account</dt>
+                    <dd className="font-mono text-[13px] break-all">{recovery.settings.email}</dd>
+                    <dt className="text-ink-3">Mailbox</dt>
+                    <dd className="font-mono text-[13px] break-all">{recovery.settings.mailbox}</dd>
+                    <dt className="text-ink-3">Requests</dt>
+                    <dd className="font-mono text-[13px] break-all">
+                      POST {recovery.settings.request.path}, POST {recovery.settings.reset.path}
+                    </dd>
+                  </dl>
+                  <p className="mt-2 text-ink-2">
+                    {recoveryProblem ? (
+                      <>
+                        <span className="font-medium text-ink">Needs changes.</span> {recoveryProblem}
+                      </>
+                    ) : recovery.confirmedAt ? (
+                      <>
+                        <span className="font-medium text-ink">Confirmed</span> <LocalTime iso={recovery.confirmedAt.toISOString()} />
+                      </>
+                    ) : (
+                      <span className="font-medium text-ink">Not confirmed</span>
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p className="text-ink-2">
+                  Not set up.{" "}
+                  {closed
+                    ? "It is tested only on a disposable target."
+                    : signsIn.length === 0
+                      ? "Add an identity that signs in with a form or with JSON first, so Qaphela knows how an account signs in here."
+                      : "It needs an account that can be thrown away, and an application that sends its mail to a local Mailpit."}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {recovery ? <RemoveRecoveryButton targetId={target.id} /> : null}
+              {closed || signsIn.length === 0 ? null : (
+                <RecoveryDialog
+                  key={recovery?.updatedAt.toISOString() ?? "new"}
+                  targetId={target.id}
+                  identities={signsIn.map((one) => ({ value: one.id, label: one.label }))}
+                  initial={recovery ? recoveryInputOf(recovery.settings, recovery.identityId) : { ...EMPTY_RECOVERY, identityId: signsIn[0]?.id ?? "" }}
+                  trigger={
+                    <Button size="sm" aria-label={recovery ? "Edit account recovery" : "Set up account recovery"}>
+                      {recovery?.confirmedAt ? "Edit" : recovery ? "Check and confirm" : "Set up"}
+                    </Button>
+                  }
+                />
+              )}
+            </div>
+          </div>
         </Panel>
 
         {manual.length > 0 ? (

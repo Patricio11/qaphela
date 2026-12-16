@@ -1,0 +1,136 @@
+import { type Lookup, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import type { Subject } from "./access";
+import { maskedBody } from "./access-parts";
+import { fingerprint } from "./fingerprint";
+import type { ObservationDraft } from "./types";
+
+/** How what the write tests prove is written down. Pure. The other values of a recipe are never shown: a person may have typed anything there. */
+
+const TOOL = "writes";
+const BOLA = "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/";
+const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : `${subject.label} (${subject.role})`);
+const weakness = (viewer: Subject, signedIn: string) => (viewer.id === null ? "CWE-306" : signedIn);
+
+/** The request as it was sent, with the id and the marker, and every other value masked. */
+function requestText(method: string, url: URL, viewer: Subject, send: { type: "json" | "form"; fields: Record<string, unknown> } | null, shown: Record<string, string>): string {
+  const lines = [`${method} ${url.pathname} HTTP/1.1`, `host: ${url.host}`];
+  if (send) lines.push(`content-type: ${send.type === "json" ? "application/json" : "application/x-www-form-urlencoded"}`);
+  lines.push(viewer.id === null ? "(no session)" : `(the session of ${viewer.label})`);
+  if (send) {
+    const fields = Object.keys(send.fields).map((name): [string, string] => [name, shown[name] ?? "****"]);
+    lines.push("", send.type === "json" ? JSON.stringify(Object.fromEntries(fields)) : fields.map((pair) => pair.join("=")).join("&"));
+  }
+  return lines.join("\n");
+}
+
+export interface Change {
+  origin: string;
+  action: "update" | "delete";
+  recipe: WriteRecipe;
+  owner: Subject;
+  viewer: Subject;
+  id: string;
+  /** What the attempt was answered with. Said, but never used as proof. */
+  status: number;
+  /** For an update: the text that was written. */
+  sent?: string;
+  seen: { state: "there"; text: string; status: number } | { state: "gone"; status: number };
+}
+
+export function changeDraft({ origin, action, recipe, owner, viewer, id, status, sent, seen }: Change): ObservationDraft {
+  const updating = action === "update";
+  const { method = "", path = "" } = (updating ? recipe.update : recipe.remove) ?? {};
+  const body = (updating ? recipe.update : recipe.remove?.body) ?? null;
+  const idField = body?.idField;
+  const done = updating ? "changed" : "deleted";
+  const who = reader(viewer);
+  return {
+    tool: TOOL,
+    ruleId: `writes:${action}`,
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: `write-${action}`, url: path, method, param: idField }),
+    title: `A record can be ${done} by someone it does not belong to`,
+    category: "access_control",
+    cwe: weakness(viewer, "CWE-639"),
+    location: { kind: "url", value: origin + recordPath(path, id), method, ...(idField ? { param: idField } : {}) },
+    severity: "high",
+    severityReasons: [
+      viewer.id === null ? `${owner.label}'s record was ${done} without signing in.` : `${viewer.label} ${done} a record that ${owner.label} had made.`,
+      `Whoever can send the request can ${updating ? "overwrite" : "destroy"} what belongs to someone else.`,
+    ],
+    confidence: "high",
+    verification: "verified",
+    description: [
+      `${owner.label} made a test record. ${who.charAt(0).toUpperCase()}${who.slice(1)} sent ${method} ${path} for it, and when ${owner.label} looked again the record was ${updating ? "changed" : "gone"}. It happened twice.`,
+      ` The server does not check whose the record is before it is ${done}.`,
+      status >= 400 ? ` It answered ${status}, as if it had refused, and did it all the same.` : "",
+      idField ? ` The record is named by ${idField} in the body.` : "",
+      ` If everybody is meant to ${updating ? "edit" : "delete"} this kind of record, mark the finding as accepted.`,
+    ].join(""),
+    remediation: `On the server, look the record up together with its owner before it is ${done}, and answer 404 when it belongs to someone else. Do it in one place that reading, changing and deleting all use.`,
+    references: [BOLA],
+    evidence: {
+      kind: "http",
+      request: requestText(method, new URL(origin + recordPath(path, id)), viewer, body, { ...(idField ? { [idField]: id } : {}), ...(sent === undefined ? {} : { [recipe.markerField]: sent }) }),
+      response: [
+        `HTTP ${status}`,
+        "",
+        `Then, as ${owner.label}, ${recipe.read.post ? "POST" : "GET"} ${recordPath(recipe.read.path, id)}:`,
+        `HTTP ${seen.status}`,
+        seen.state === "there" ? `${recipe.read.field}: ${seen.text}` : "(the record is gone)",
+      ].join("\n"),
+      ...(sent === undefined ? {} : { highlight: sent }),
+    },
+  };
+}
+
+export interface Read {
+  origin: string;
+  recipe: WriteRecipe;
+  /** Null: read with GET. */
+  post: Lookup | null;
+  owner: Subject;
+  viewer: Subject;
+  marker: string;
+  id: string;
+  answer: { status: number; body: string; contentType: string };
+}
+
+/** The missing check that the access engine also reports (access-findings.ts), shown with a record that Qaphela made. By GET it has the same fingerprint there, so it is one finding. */
+export function readDraft({ origin, recipe, post, owner, viewer, marker, id, answer }: Read): ObservationDraft {
+  const method = post ? "POST" : "GET";
+  const path = post?.path ?? recipe.read.path;
+  const list = post !== null && post.idField === null;
+  const param = post?.idField ?? undefined;
+  const masked = maskedBody(answer.body, [marker]);
+  return {
+    tool: TOOL,
+    ruleId: list ? "writes:list" : "writes:read",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: list ? "access-function" : "access-object", url: path, method, param }),
+    title: list ? "A list or search gives records to someone they do not belong to" : "A record can be read by someone it does not belong to",
+    category: "access_control",
+    cwe: weakness(viewer, list ? "CWE-285" : "CWE-639"),
+    location: { kind: "url", value: origin + recordPath(path, id), method, ...(param ? { param } : {}) },
+    severity: "high",
+    severityReasons: [viewer.id === null ? `${owner.label}'s record was returned without signing in.` : `${owner.label}'s record was returned to ${viewer.label}.`, "Whoever can send the request reads what belongs to someone else."],
+    confidence: "high",
+    verification: "verified",
+    description: [
+      `${owner.label} made a test record with a random text in it. That text came back to ${reader(viewer)} at ${method} ${path}, twice.`,
+      list ? " The list or search is not limited to what the reader may see." : ` The server finds the record by ${param ? `${param} in the body` : "the identifier in the address"} and does not check whose it is. A request for a record that does not exist did not show the text.`,
+      masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
+      " A person said in the recipe that only the owner may read such a record.",
+    ].join(""),
+    remediation: list
+      ? "On the server, limit the list to the records that belong to the signed-in account, whatever the request asks for."
+      : "On the server, look the record up together with its owner, and answer 404 when it belongs to someone else. Do it in one place that every route for this record uses, whatever the method.",
+    references: [list ? "https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/" : BOLA],
+    evidence: {
+      kind: "http",
+      request: requestText(method, new URL(origin + recordPath(path, id)), viewer, post, param ? { [param]: id } : {}),
+      response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", masked.text, "", "(Every value but the test record's own text is masked and was not stored.)"].join("\n"),
+      highlight: marker,
+    },
+  };
+}
