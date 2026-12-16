@@ -351,8 +351,8 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
 - [x] **Minimal evidence:** which fields leaked and the marker that proves it. Another person's data
       is not stored: values that are not the marker are masked.
 
-- [ ] **Identifiers in a request body, and reads made with POST.** A signed-in scan sends no POST, so
-      this belongs with the write step and its rules in 3D.
+- [x] **Identifiers in a request body, and reads made with POST.** A signed-in scan sends no POST, so
+      this is part of the write step and its rules in 3D. *(Built 2026-12-16.)*
 - [x] **Added while building: harder sign-ins.** Two-factor codes from a setup key, and a sign-in by
       hand in a browser window for a CAPTCHA or single sign-on. No CAPTCHA is ever solved.
 - [x] **Added while building: signed-in steps before the heavy tools**, and the guard reads what a link
@@ -382,20 +382,22 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
 *Agreed on 2026-12-15. In one study of disclosed reports, 84 confirmed as broken object level
 authorisation, about 42% were unauthorised changes (arXiv 2605.25865). Read-only tests cannot prove
 those.*
-- [ ] **The disposable setting on a target:** off by default, with its own confirmation, checked on
+*Built, reviewed and committed 2026-12-16, in three slices. What was and was not proven:
+`docs/completed/PHASE_3_PROGRESS.md`. The limits that are left are in 3F.*
+- [x] **The disposable setting on a target:** off by default, with its own confirmation, checked on
       the server and audited. It says the target holds only test data and can be reset. It is
       separate from Deep: Deep does not turn it on.
-- [ ] **Write tests touch only canaries:** records Qaphela created in that scan, as one identity,
+- [x] **Write tests touch only canaries:** records Qaphela created in that scan, as one identity,
       each with a marker. Another identity then tries to change or delete that record, and the owner
       reads it back to see whether it changed. The read-back is the proof, not the status code.
-- [ ] **The proxy enforces it:** POST, PUT, PATCH and DELETE pass only for the scan's write step, only
+- [x] **The proxy enforces it:** POST, PUT, PATCH and DELETE pass only for the scan's write step, only
       to the addresses of that scan's canaries, and only up to a fixed number. Everything else is
       refused as before.
-- [ ] **Never:** a change to a role, a permission or a password of an existing account, a payment, a
+- [x] **Never:** a change to a role, a permission or a password of an existing account, a payment, a
       message to a person, or a record Qaphela did not create. Those are reported as "needs manual
       testing".
-- [ ] **Clean-up:** canaries are removed at the end, and whatever could not be removed is listed.
-- [ ] **Password reset and account recovery**, against a throwaway account and a local mailbox only.
+- [x] **Clean-up:** canaries are removed at the end, and whatever could not be removed is listed.
+- [x] **Password reset and account recovery**, against a throwaway account and a local mailbox only.
 
 **Known-answer targets:** crAPI (Docker), Juice Shop behind its login, and **two copies of the planted
 app, one vulnerable and one fixed**. The fixed copy is what measures false positives.
@@ -407,6 +409,10 @@ on a target that is not marked disposable; no request in the proxy log touched a
 not create; and no credential is in any log, exchange or finding.
 `docs/completed/PHASE_3_COMPLETE.md`.
 
+*Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
+listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
+the Laravel route inventory, 3E and 3F are open.*
+
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.*
 - [ ] **Can it be skipped?** For an identity with two-factor codes: after the password and before the
@@ -417,6 +423,17 @@ not create; and no credential is in any log, exchange or finding.
       to judge. It is not a finding by itself.
 - [ ] Both copies of the planted app get the cases. The fixed copy stays silent.
 
+### 3F. Closing the limits of 3D (added 2026-12-16)
+*Not built yet. What 3D left open, so that it is not lost.*
+- [ ] **The guard goes by English names.** A GET that changes something under a harmless name is still
+      opened. Read the source where there is one, read what links say for visitors too, and add words
+      from other languages. Without the source this can be narrowed, not closed: say so in the report.
+- [ ] **Scanner probes that the guard holds back**, about 50 of nuclei's on one Deep scan. Find the ones
+      that are false alarms. The guard is not loosened to win coverage.
+- [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
+      keeping the scan worker waiting.
+- [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
+
 ---
 
 ## Phase 4: The SAST, dependency, secret and config layer
@@ -425,12 +442,12 @@ not create; and no credential is in any log, exchange or finding.
 *Goal: read the source and the dependencies for the same bugs at their origin.*
 
 ### 4A. Known vulnerabilities, secrets and exposed files (before Phase 5)
-- [ ] **Local names:** a target such as `https://shop.test` that this computer's hosts file sends to a
+- [x] **Local names:** a target such as `https://shop.test` that this computer's hosts file sends to a
       loopback address. Today only `localhost` is sent on to the Docker host, so such a target cannot be
       scanned. The worker reads the hosts file when the scan starts, and never asks DNS, accepts only a
       loopback address, and pins it for that scan. If the file says anything else, the scan is refused.
       Whether such a target may be marked disposable is decided separately, with its own test for a name
-      that changes. *(Built 2026-12-16, reviewed. Such a target cannot be disposable yet.)*
+      that changes. *(Built and reviewed 2026-12-16. Such a target cannot be disposable yet.)*
 - [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
       package is an observation of category `deps` with the package, the version, the fixed
       version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.
