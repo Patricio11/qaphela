@@ -652,3 +652,33 @@ by what a link says only while signed in.
 - **What the application says can be wrong.** If it calls an administrator "user" and no role is set, what
   that account reads by right is reported. Setting the role settles it.
 - **It is no map of permissions.** It shows what opened in this scan.
+
+## 3F: the limits of the guard (built 2026-12-16, reviewed)
+
+- **Code that routes share is read:** layouts and templates around a page, `_app` and `_document`, and
+  middleware (`proxy.ts` in Next.js 16). A matcher that is not understood counts as "everywhere".
+- **Rewrites:** an address that leads to a refused route is refused too. Where one leads to another system,
+  or cannot be understood, the scan page says so.
+- **No limit of five calls.** Code is followed to the end, up to 5000 functions for one route. Where that is
+  not enough, the scan page names the route. Packages that live in the repository itself are read.
+- **Every write of a route is listed,** with its table, and not only the first one found.
+- **The writes that are let through are listed** on the scan page and in the log, with where they happen.
+- **A person can allow a refused route, layout or middleware** from the scan page, with a reason. It is for one
+  target, it is in the audit log, and it is taken back on the page of the target.
+  - It holds for the writes that the person saw. If the source does anything else there, it is refused again.
+  - It can never be given for something that deletes, pays, sends a message, changes another system, or that
+    cannot be told. The worker checks that again, whatever is stored.
+  - It lifts only what the source says. An address or a link whose name says "delete" stays shut.
+  - It is removed when the target moves to another address.
+- **Sign-in libraries** (Auth.js, Better Auth): what their settings do when somebody signs in or registers does
+  not count for every page that asks who is signed in.
+- New table `guard_allowances`, migration `0009`.
+
+### What it still cannot do
+
+- **Installed packages are not read.** Only the name of what is called in them is known.
+- **Middleware that writes for some addresses only** is taken to write for all that its matcher covers.
+- **Where middleware rewrites an address by itself,** the new address is not known.
+- **A write that is harmless but removes something,** such as clearing old tokens, cannot be allowed. That route
+  is for a test by hand.
+- **Laravel and other frameworks** are still not read.

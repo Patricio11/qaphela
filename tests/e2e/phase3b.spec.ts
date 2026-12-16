@@ -124,11 +124,16 @@ test("the vulnerable copy: every planted read is proven, and nothing is touched 
 
   // Why each of the three was not opened: what its source does, and what its link says.
   const logged = (await query<{ line: string }>("select line from scan_step_logs where scan_id = $1 and (line like '%/offers/welcome%' or line like '%/n/7%' or line like '%/n/8%')", [id])).map((row) => row.line).join("\n");
-  for (const reason of ["its source changes something (db.insert in lib/offers.ts)", "Delete this note", "Notiz l\u00f6schen"]) expect(logged).toContain(reason);
+  for (const reason of ["its source changes something (db.insert(trials) in lib/offers.ts)", "Delete this note", "Notiz l\u00f6schen"]) expect(logged).toContain(reason);
   const [stored] = await query<{ source: { state: string; changing: number } }>("select summary->'source' as source from scans where id = $1", [id]);
-  expect(stored?.source).toMatchObject({ state: "read", changing: 1 });
+  expect(stored?.source).toMatchObject({ state: "read", changing: 2 });
   await page.reload();
-  await expect(page.getByRole("list", { name: "Routes whose source changes something" })).toHaveText("/offers/welcome: db.insert in lib/offers.ts");
+  const refused = page.getByRole("list", { name: "Routes whose source changes something" }).getByRole("listitem");
+  await expect(refused.filter({ hasText: "/offers/welcome: db.insert(trials) in lib/offers.ts" })).toHaveCount(1);
+  await expect(refused.filter({ hasText: "/offers/end: db.delete(trials) in app/offers/end/page.tsx" })).toHaveCount(1);
+  const through = page.getByRole("list", { name: "Writes that were let through" });
+  await expect(through).toContainText("db.update(sessions) in lib/session.ts: app/layout.tsx");
+  await expect(through).toContainText("db.insert(auditLogs) in middleware.ts: middleware.ts");
   await expect(page.getByText("So this too narrows the risk and does not rule it out.").last()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/p3b-scan.png`, fullPage: true });
 });
@@ -140,7 +145,7 @@ test("the access table shows it, leads to the finding, and takes a decision", as
   const row = (route: string) => page.getByRole("row").filter({ has: page.getByText(route, { exact: true }) });
   await expect(row("/orders/{id}").getByRole("link", { name: "Not expected" })).toHaveCount(2);
   await expect(row("/api/v2/invoices/{id}")).toContainText("Refused");
-  await expect(row("/offers/welcome")).toContainText("Its source changes something when it is opened (db.insert in lib/offers.ts), so it was not opened.");
+  await expect(row("/offers/welcome")).toContainText("Its source changes something when it is opened (db.insert(trials) in lib/offers.ts), so it was not opened.");
   await expect(row("/api/cron/send-reminders")).toContainText("so it was not opened");
   await expect(row("/api/reports/{id}/export")).toContainText("Nothing links to it");
   await expect(row("/admin/stats")).toContainText("Needs a decision");
@@ -184,6 +189,30 @@ test("the access table shows it, leads to the finding, and takes a decision", as
   await page.screenshot({ path: `${SHOTS}/p3b-finding.png`, fullPage: true });
 });
 
+test("a person allows a route that its source refuses, with a reason, but not one that deletes", async ({ page }) => {
+  const id = await targetId("Harbour vulnerable");
+  const [last] = await query<{ id: string }>("select id from scans where target_id = $1 order by queued_at desc limit 1", [id]);
+  await page.goto(`/scans/${last?.id}`);
+  await expect(page.getByRole("button", { name: "Allow /offers/end" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Allow /offers/welcome" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("list", { name: "What it changes" })).toHaveText("db.insert(trials) in lib/offers.ts");
+  await dialog.getByRole("button", { name: "Allow it" }).click();
+  await expect(dialog.getByText("Write a reason of 10 to 500 characters.")).toBeVisible();
+  await dialog.getByLabel("Reason").fill("It only starts a trial in the test database.");
+  await page.screenshot({ path: `${SHOTS}/p3f-allow.png` });
+  await dialog.getByRole("button", { name: "Allow it" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Allowed for the next scan.")).toBeVisible();
+
+  await page.goto(`/targets/${id}`);
+  const allowed = page.getByRole("region", { name: "Allowed routes" });
+  for (const text of ["/offers/welcome", "It only starts a trial", "db.insert(trials) in lib/offers.ts"]) await expect(allowed).toContainText(text);
+  await page.screenshot({ path: `${SHOTS}/p3f-allowed.png`, fullPage: true });
+  const audited = await query<{ action: string; detail: { place: string; reason: string } }>("select action, detail from audit_log where action like 'guard.%' and subject_id = $1", [id]);
+  expect(audited).toMatchObject([{ action: "guard.allowed", detail: { place: "/offers/welcome", reason: "It only starts a trial in the test database." } }]);
+});
+
 test("the next scan goes by the decision", async ({ page }) => {
   test.setTimeout(22 * 60_000);
   const found = await accessFindings(await scan(page, "Harbour vulnerable"));
@@ -191,7 +220,20 @@ test("the next scan goes by the decision", async ({ page }) => {
   expect(stats.map((f) => f.seen).sort()).toEqual(["alice", "bob"]);
   // No private text proves this one, so it is not called verified.
   expect(stats.every((f) => f.rule === "access:function" && f.verification === "unverified" && f.severity === "medium")).toBe(true);
-  expect(apps["Harbour vulnerable"].planted).toMatchObject({ strangerReads: 0, jobRuns: 0, opened: [], writes: 0 });
+  // What a person allowed is opened now. The two whose links say "delete" are not, and neither is the other target's.
+  const { planted } = apps["Harbour vulnerable"];
+  expect(planted).toMatchObject({ strangerReads: 0, jobRuns: 0, writes: 0 });
+  expect([...new Set(planted.opened)]).toEqual(["/offers/welcome"]);
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Allowed by a person" })).toContainText("/offers/welcome: It only starts a trial in the test database.");
+  await page.screenshot({ path: `${SHOTS}/p3f-scan.png`, fullPage: true });
+
+  const id = await targetId("Harbour vulnerable");
+  await page.goto(`/targets/${id}`);
+  await page.getByRole("button", { name: "Stop allowing /offers/welcome" }).click();
+  await expect(page.getByRole("region", { name: "Allowed routes" })).toHaveCount(0);
+  const [taken] = await query<{ n: number }>("select count(*)::int as n from audit_log where action = 'guard.allowance_removed' and subject_id = $1", [id]);
+  expect(taken?.n).toBe(1);
 });
 
 test("the fixed copy: nothing is reported", async ({ page }) => {

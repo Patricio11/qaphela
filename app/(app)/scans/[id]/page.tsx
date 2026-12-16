@@ -6,6 +6,7 @@ import { CanaryList } from "@/components/scans/canary-list";
 import { ScanLive } from "@/components/scans/scan-live";
 import { RecoveryResults, WriteResults } from "@/components/scans/write-results";
 import { SiteMap } from "@/components/scans/site-map";
+import { AllowPlaceDialog } from "@/components/scans/allow-place";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
@@ -14,7 +15,8 @@ import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
-import { sourceSentences } from "@/lib/scan/source-sentences";
+import { allowancesOf } from "@/lib/scan/allowances";
+import { sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
 
@@ -42,6 +44,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
   const made = canaries.filter((one) => one.state !== "not_made");
   const removed = canaries.filter((one) => one.state === "removed").length;
+  const source = scan.summary?.source;
+  const allowedNow = new Set(source && scan.targetId ? (await allowancesOf(db, scan.targetId)).map((one) => one.place) : []);
 
   return (
     <>
@@ -154,11 +158,40 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                       {scan.summary.source.changingRoutes.length > 0 ? (
                         <ul aria-label="Routes whose source changes something" className="mt-1 font-mono text-[13px] break-all text-ink-2">
                           {scan.summary.source.changingRoutes.map((one) => (
-                            <li key={`${one.route} ${one.file}`}>
-                              {one.route}: {one.why}
+                            <li key={`${one.route} ${one.file}`} className="py-0.5">
+                              {sayPlace(one)}: {one.why}{" "}
+                              {allowedNow.has(one.route) ? (
+                                <span className="font-sans text-ink">Allowed for the next scan.</span>
+                              ) : one.allowable && one.writes && scan.targetId ? (
+                                <AllowPlaceDialog scanId={id} place={one.route} covers={one.covers ?? 1} writes={one.writes} />
+                              ) : null}
                             </li>
                           ))}
                         </ul>
+                      ) : null}
+                      {scan.summary.source.letThrough?.length ? (
+                        <>
+                          <p className="mt-2">Let through, because many applications do this on every visit:</p>
+                          <ul aria-label="Writes that were let through" className="font-mono text-[13px] break-all text-ink-2">
+                            {scan.summary.source.letThrough.map((one) => (
+                              <li key={one.write}>
+                                {one.write}: {sayPlaces(one)}
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
+                      {scan.summary.source.allowed?.length ? (
+                        <>
+                          <p className="mt-2">Opened because a person allowed it:</p>
+                          <ul aria-label="Allowed by a person">
+                            {scan.summary.source.allowed.map((one) => (
+                              <li key={one.place} className="break-words">
+                                <span className="font-mono text-[13px] break-all text-ink-2">{one.place}</span>: {one.reason}
+                              </li>
+                            ))}
+                          </ul>
+                        </>
                       ) : null}
                     </dd>
                   </>

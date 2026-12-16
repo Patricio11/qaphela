@@ -1,31 +1,55 @@
 import { describe, expect, it } from "vitest";
 import { summariseEgress, summariseSource, upstreamAnswered } from "@/lib/scan/run-scan";
-import { sourceSentences } from "@/lib/scan/source-sentences";
+import { sayPlace, sourceSentences } from "@/lib/scan/source-sentences";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 
 const entry = (over: Partial<ProxyLogEntry>): ProxyLogEntry => ({ event: "request", at: "2026-12-15T00:00:00.000Z", kind: "http", method: "GET", host: "localhost", port: 3000, decision: "allow", ...over });
 
 describe("what a scan says about the source", () => {
   const route = (template: string, changes?: string) => ({ template, methods: ["GET"], file: `app${template}/page.tsx`, kind: "page" as const, ...(changes ? { changes } : {}) });
-  const said = (reading?: Parameters<typeof summariseSource>[0]) => sourceSentences(summariseSource(reading)).join(" ");
+  type Reading = NonNullable<Parameters<typeof summariseSource>[0]>;
+  const reading = (over: Partial<Reading>): Reading => {
+    const routes = over.routes ?? [];
+    return { routes, changes: [], places: routes.map((one) => ({ place: one.template, file: one.file, routes: [one], writes: one.changes ? [one.changes] : [], passed: [], cut: false })), allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], cut: false, ...over };
+  };
+  const said = (over?: Partial<Reading>) => sourceSentences(summariseSource(over && reading(over))).join(" ");
 
   it("says without source that a harmless looking address can only be narrowed, not ruled out", () => {
     expect(summariseSource(undefined).state).toBe("none");
     expect(said()).toContain("No source code was available");
     expect(said()).toContain("It does not rule it out.");
-    const empty = said({ routes: [], changes: [], unread: [], cut: false });
+    const empty = said({});
     expect(empty).toContain("Other frameworks are not read yet.");
     expect(empty).toContain("It does not rule it out.");
   });
   it("says with source what was read, what was not, and still promises nothing", () => {
-    const text = said({ routes: [route("/a", "db.update in lib/a.ts"), route("/b")], changes: [], unread: ["lib/big.ts"], cut: true });
+    const text = said({ routes: [route("/a", "db.update in lib/a.ts"), route("/b")], unread: ["lib/big.ts"], cut: true });
     for (const part of ["2 routes read", "therefore refused: 1.", "1 (lib/big.ts)", "routes can be missing", "does not rule it out"]) expect(text).toContain(part);
-    expect(said({ routes: [route("/b")], changes: [], unread: [], cut: false })).toContain("None was seen to change something");
+    expect(said({ routes: [route("/b")] })).toContain("None was seen to change something");
   });
   it("cuts the list and not the number", () => {
-    const summary = summariseSource({ routes: Array.from({ length: 70 }, (_, i) => route(`/r${i}`, "x")), changes: [], unread: [], cut: false });
+    const summary = summariseSource(reading({ routes: Array.from({ length: 70 }, (_, i) => route(`/r${i}`, "x")) }));
     expect([summary.changing, summary.changingRoutes.length]).toEqual([70, 50]);
     expect(sourceSentences(summary).join(" ")).toContain("The first 50 are listed.");
+  });
+  it("puts what routes share first, with how many it covers, and what was let through or allowed", () => {
+    const routes = [route("/a", "x"), route("/b", "x")];
+    const place = (over: object) => ({ place: "/a", file: "app/a/page.tsx", routes: [routes[0]!], writes: [] as string[], passed: [] as string[], cut: false, ...over });
+    const summary = summariseSource(
+      reading({
+        routes,
+        places: [place({ writes: ["db.update(a) in a.ts"], passed: ["db.insert(logs) in hidden.ts"] }), place({ place: "app/layout.tsx", file: "app/layout.tsx", routes, writes: ["db.delete(b) in b.ts"] }), place({ place: "/b", passed: ["db.insert(logs) in log.ts"], cut: true }), place({ place: "/c", writes: ["db.update(c) in c.ts"], passed: ["db.insert(logs) in log.ts"] })],
+        allowed: [{ place: "/c", writes: ["db.update(c) in c.ts"], reason: "Only counts." }],
+        lapsed: [{ place: "/old", writes: ["x"], reason: "Was fine." }],
+        rewrites: { elsewhere: 1, unclear: 2, middleware: true },
+      }),
+    );
+    expect(summary.changingRoutes.map((one) => [sayPlace(one), one.allowable])).toEqual([["app/layout.tsx, on 2 routes", false], ["/a", true]]);
+    // What a refused route would do is not let through: it was not opened.
+    expect(summary.letThrough).toEqual([{ write: "db.insert(logs) in log.ts", covers: 2, places: ["/b", "/c"] }]);
+    expect(summary.allowed).toEqual([{ place: "/c", reason: "Only counts." }]);
+    const text = sourceSentences(summary).join(" ");
+    for (const part of ["That is every route", "/old", "not followed to the end: /b.", "Rewrites to another system, whose source is not here: 1.", "could not be understood: 2.", "The middleware sends some addresses on"]) expect(text).toContain(part);
   });
 });
 

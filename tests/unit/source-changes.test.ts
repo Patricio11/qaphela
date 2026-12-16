@@ -2,8 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { maskSource } from "@/lib/engine/source-changes";
+import { mayAllow, Reader } from "@/lib/engine/source-changes";
+import { patternOf } from "@/lib/engine/source-paths";
+import { maskSource } from "@/lib/engine/source-text";
 import { readSource } from "@/lib/scan/source-routes";
+import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 
 /** Which GET routes change something, read from the source of a Next.js app. Every case is a small repository on disk. */
 
@@ -28,16 +31,17 @@ const get = (body: string) => `export async function GET(request: Request) {\n  
 describe("a handler that changes something on a GET", () => {
   it("is found by what it does to a database", async () => {
     for (const [body, why] of [
-      ["await db.update(orders).set({ paid: now() }).where(eq(orders.id, id));", "db.update"],
+      ["await db.update(orders).set({ paid: now() }).where(eq(orders.id, id));", "db.update(orders)"],
       ["await prisma.order.delete({ where: { id } });", "prisma.order.delete"],
-      ["await this.db\n    .insert(orders)\n    .values(x);", "db.insert"],
-      ["await db.transaction(async (tx) => { await tx.delete(orders); });", "tx.delete"],
+      ["await this.db\n    .insert(orders)\n    .values(x);", "db.insert(orders)"],
+      ["await db.transaction(async (tx) => { await tx.delete(orders); });", "tx.delete(orders)"],
       ["await Order.findByIdAndUpdate(id, { seen: true });", "Order.findByIdAndUpdate"],
       ["order.seen = true; await order.save();", "order.save"],
-      ["await prisma.$executeRaw`UPDATE orders SET seen = true`;", "prisma.$executeRaw"],
-      ["await pool.query('DELETE FROM orders WHERE id = $1', [id]);", "SQL DELETE"],
-      ["await sql`update orders set seen = true where id = ${id}`;", "SQL UPDATE"],
-      ["await sql`insert into ${orders} (id) values (${id})`;", "SQL INSERT"],
+      ["await prisma.$executeRaw`UPDATE orders SET seen = true`;", "SQL UPDATE orders"],
+      ["await prisma.$executeRaw`CALL tidy()`;", "prisma.$executeRaw"],
+      ["await pool.query('DELETE FROM orders WHERE id = $1', [id]);", "SQL DELETE orders"],
+      ["await sql`update orders set seen = true where id = ${id}`;", "SQL UPDATE orders"],
+      ["await sql`insert into ${orders} (id) values (${id})`;", "SQL INSERT orders"],
       ["await stripe.refunds.create({ charge });", "stripe.refunds.create"],
     ] as const) expect(await handler(get(body)), body).toBe(`${why} in app/x/route.ts`);
   });
@@ -48,7 +52,7 @@ describe("a handler that changes something on a GET", () => {
   });
   it("is found through the functions it calls, also in other files", async () => {
     const lib = { "lib/orders.ts": 'import { db } from "./db";\nexport const markSeen = async (id: string) => {\n  await touch(id);\n};\nasync function touch(id: string) {\n  await db.update(orders).set({ seen: true });\n}\nexport const list = () => db.select().from(orders);' };
-    const why = "db.update in lib/orders.ts";
+    const why = "db.update(orders) in lib/orders.ts";
     expect(await handler(`import { markSeen } from "@/lib/orders";\n${get("await markSeen(id);")}`, lib)).toBe(why);
     expect(await handler(`import * as orders from "../../lib/orders.js";\n${get("await orders.markSeen(id);")}`, lib)).toBe(why);
     expect(await handler(`import { markSeen as seen } from "@/lib";\n${get("await seen(id);")}`, { ...lib, "lib/index.ts": 'export * from "./orders";' })).toBe(why);
@@ -64,7 +68,7 @@ describe("a handler that changes something on a GET", () => {
     expect(await using("orders.list()")).toBeUndefined();
     expect(await using("api.list()")).toBeUndefined();
     expect(await handler('import { db } from "@/lib/db";\nasync function show() { await db.delete(orders); }\nexport const GET = withUser(show);')).toContain("db.delete");
-    expect(await handler('export { show as GET } from "./show";', { "app/x/show.ts": "export async function show() { await db.delete(orders); }" })).toBe("db.delete in app/x/show.ts");
+    expect(await handler('export { show as GET } from "./show";', { "app/x/show.ts": "export async function show() { await db.delete(orders); }" })).toBe("db.delete(orders) in app/x/show.ts");
   });
   it("is found by a name that says it, where its code cannot be read", async () => {
     expect(await handler(`import { deleteOrder } from "@shop/core";\n${get("await deleteOrder(id);")}`)).toBe("deleteOrder in app/x/route.ts");
@@ -131,7 +135,7 @@ describe("a handler of every method, in pages/api", () => {
       'export default async function handler(req, res) {\n  if (req.method !== "GET") return res.status(405).end();\n  await db.delete(orders);\n}',
       'export default async function handler(req, res) {\n  if (req.method === "POST") { res.end(); }\n  await db.delete(orders);\n}',
       "async function handler(req, res) { await db.delete(orders); }\nexport default withAuth(handler);",
-    ]) expect(await api(text), text).toBe("db.delete in pages/api/x.ts");
+    ]) expect(await api(text), text).toBe("db.delete(orders) in pages/api/x.ts");
   });
 });
 
@@ -142,9 +146,9 @@ describe("reading the folder", () => {
       repo({ "app/o/[id]/route.ts": changing, "app/o/list/route.ts": "export async function GET() {}", "app/o/list/more/route.ts": "export async function GET() {}", "app/w/[...slug]/route.ts": changing, "app/w/about/page.tsx": "", "app/w/about/[id]/page.tsx": "", "app/d/[[...slug]]/route.ts": changing, "app/d/page.tsx": "" }),
     );
     expect(changes).toEqual([
-      { route: "/d/{slug}", rest: "any", why: "db.delete in app/d/[[...slug]]/route.ts", except: [{ route: "/d" }] },
-      { route: "/o/{id}", why: "db.delete in app/o/[id]/route.ts", except: [{ route: "/o/list" }] },
-      { route: "/w/{slug}", rest: "some", why: "db.delete in app/w/[...slug]/route.ts", except: [{ route: "/w/about" }, { route: "/w/about/{id}" }] },
+      { route: "/d/{slug}", rest: "any", why: "db.delete(orders) in app/d/[[...slug]]/route.ts", except: [{ route: "/d" }] },
+      { route: "/o/{id}", why: "db.delete(orders) in app/o/[id]/route.ts", except: [{ route: "/o/list" }] },
+      { route: "/w/{slug}", rest: "some", why: "db.delete(orders) in app/w/[...slug]/route.ts", except: [{ route: "/w/about" }, { route: "/w/about/{id}" }] },
     ]);
     expect(routes.filter((route) => route.changes).map((route) => route.template)).toEqual(["/d/{slug}", "/o/{id}", "/w/{slug}"]);
   });
@@ -173,5 +177,148 @@ describe("reading the folder", () => {
     expect(code).not.toMatch(/it|\/\/|x /);
     expect(code.split("{").length).toBe(code.split("}").length);
     expect(text).toContain("'it{'");
+  });
+});
+
+const pathOf = ({ route, rest, except }: SourceChange) => ({ route, ...(rest ? { rest } : {}), ...(except ? { except } : {}) });
+const DRAWN = "export default function Page() { return null; }";
+const WRITE = "await db.update(stats).set({ n: 1 });";
+
+describe("code that routes share", () => {
+  it("a layout counts for every page under it, and for no handler", async () => {
+    const files = {
+      "app/(shop)/layout.tsx": `import { count } from "@/lib/count";\nexport default async function Layout({ children }) { await count(); return children; }`,
+      "lib/count.ts": `export async function count() { ${WRITE} }`,
+      "app/(shop)/orders/page.tsx": DRAWN,
+      "app/(shop)/orders/[id]/page.tsx": DRAWN,
+      "app/(shop)/feed/route.ts": "export async function GET() {}",
+      "app/about/page.tsx": DRAWN,
+    };
+    const { changes, places } = await readSource(repo(files));
+    expect(changes.map((one) => one.route)).toEqual(["/orders", "/orders/{id}"]);
+    expect(changes[0]?.why).toBe("db.update(stats) in lib/count.ts");
+    expect(places.find((one) => one.place === "app/(shop)/layout.tsx")).toMatchObject({ writes: ["db.update(stats) in lib/count.ts"], routes: [{ template: "/orders" }, { template: "/orders/{id}" }] });
+    expect(await changesOf({ ...files, "app/(shop)/layout.tsx": `"use client";\n${files["app/(shop)/layout.tsx"]}` })).toEqual({});
+  });
+  it("so do a template, what a layout says about itself, and _app in pages/", async () => {
+    expect(Object.keys(await changesOf({ "src/app/a/page.tsx": DRAWN, "src/app/template.tsx": `export default async function T() { ${WRITE} }` }))).toEqual(["/a"]);
+    expect(Object.keys(await changesOf({ "app/a/page.tsx": DRAWN, "app/layout.tsx": `export async function generateMetadata() { ${WRITE} }\nexport default function L({ children }) { return children; }` }))).toEqual(["/a"]);
+    expect(Object.keys(await changesOf({ "pages/a.tsx": DRAWN, "pages/api/b.ts": "export default function handler(req, res) {}", "pages/_app.tsx": `function App() { return null; }\nApp.getInitialProps = async () => { ${WRITE} return {}; };\nexport default App;` }))).toEqual(["/a"]);
+    expect(Object.keys(await changesOf({ "pages/a.tsx": `export default class A extends Component {\n  static async getInitialProps() { ${WRITE} }\n}` }))).toEqual(["/a"]);
+    // Drawn in the browser as well, so a click handler in it is no proof.
+    expect(await changesOf({ "pages/a.tsx": 'export default function A() { return <a onClick={() => fetch("/x", { method: "DELETE" })} />; }' })).toEqual({});
+  });
+  it("middleware counts where its matcher says, and everywhere without one that can be read", async () => {
+    const routes = { "app/page.tsx": DRAWN, "app/shop/[id]/page.tsx": DRAWN, "app/api/x/route.ts": "export async function GET() {}" };
+    const run = async (config: string, file = "middleware.ts", name = "middleware") => {
+      const { changes, routes: read } = await readSource(repo({ ...routes, [file]: `export async function ${name}(request) { ${WRITE} }\n${config}` }));
+      return { changes: changes.filter((one) => one.route.includes("{path}") || one.rest).map(pathOf), routes: read.filter((one) => one.changes).map((one) => one.template) };
+    };
+    expect(await run("")).toEqual({ changes: [{ route: "/{path}", rest: "any" }], routes: ["/", "/api/x", "/shop/{id}"] });
+    expect((await run("", "src/middleware.ts")).routes).toHaveLength(3);
+    expect((await run("", "proxy.ts", "proxy")).routes).toHaveLength(3);
+    expect(await run('export const config = { matcher: ["/shop/:path*"] };')).toEqual({ changes: [{ route: "/shop/{path}", rest: "any" }], routes: ["/shop/{id}"] });
+    expect(await run('export const config = { matcher: "/((?!api|_next/static|.*\\\\.png$).*)" };')).toEqual({ changes: [{ route: "/{path}", rest: "any", except: [{ route: "/api/{path}", rest: "any" }, { route: "/_next/static/{path}", rest: "any" }] }], routes: ["/", "/shop/{id}"] });
+    expect((await run('export const config = { matcher: [{ source: "/shop/:path*", missing: [{ type: "header", key: "x" }] }] };')).routes).toEqual(["/shop/{id}"]);
+    for (const odd of ["{ matcher: PATHS }", "{ matcher: [...PATHS, '/shop/:path*'] }", "{ matcher: ['/sh(op|ow)'] }", "{ matcher: [`/${x}`] }"]) expect((await run(`export const config = ${odd};`)).routes, odd).toHaveLength(3);
+  });
+  it("middleware that only writes for a POST changes nothing on a visit", async () => {
+    expect(await changesOf({ "app/page.tsx": DRAWN, "middleware.ts": `export function middleware(request) { if (request.method === "POST") { ${WRITE} } }` })).toEqual({});
+  });
+  it("a file that is only called middleware or proxy, deeper in the app, is none", async () => {
+    expect(await changesOf({ "app/page.tsx": DRAWN, "lib/proxy.ts": `export async function proxy() { ${WRITE} }`, "proxy/index.ts": `export async function proxy() { ${WRITE} }` })).toEqual({});
+  });
+  it("what runs only when somebody signs in does not count for the rest", async () => {
+    const auth = 'import NextAuth from "next-auth";\nexport const { handlers, auth } = NextAuth({\n  callbacks: { async signIn({ user }) { await db.insert(users).values(user); return true; }, session: ({ session }) => session },\n  events: { async createUser() { await db.insert(welcomes).values({}); } },\n});';
+    const files = { "auth.ts": auth, "app/a/page.tsx": `import { auth } from "@/auth";\nexport default async function Page() { await auth(); return null; }`, "middleware.ts": 'export { auth as middleware } from "@/auth";' };
+    expect(await changesOf(files)).toEqual({});
+    expect(Object.keys(await changesOf({ ...files, "auth.ts": auth.replace("({ session }) => session", "async () => { await db.update(users).set({}); }") }))).toContain("/a");
+    expect(Object.keys(await changesOf({ ...files, "app/api/auth/[...nextauth]/route.ts": 'import { handlers } from "@/auth";\nexport const { GET, POST } = handlers;' }))).toEqual(["/api/auth/{nextauth}"]);
+  });
+});
+
+describe("an address that a rewrite leads to a route", () => {
+  const changing = `export async function GET() { ${WRITE} }`;
+  const led = async (rewrites: string, more: Record<string, string> = {}) =>
+    (await readSource(repo({ "app/api/orders/[id]/seen/route.ts": changing, "app/about/page.tsx": DRAWN, "next.config.js": `module.exports = {\n  async redirects() { return [{ source: "/r", destination: "/api/orders/1/seen", permanent: true }]; },\n  async rewrites() { return ${rewrites}; },\n};`, ...more })));
+  it("is refused as well", async () => {
+    const routes = async (rewrites: string, more?: Record<string, string>) => (await led(rewrites, more)).changes.slice(1).map(pathOf);
+    expect(await routes('[{ source: "/seen/:id", destination: "/api/orders/:id/seen" }]')).toEqual([{ route: "/seen/{id}" }]);
+    expect(await routes("[{ destination: '/api/:path*?a=1', source: '/v1/:path*' }]")).toEqual([{ route: "/v1/orders/{id}/seen" }]);
+    expect(await routes('[{ source: "/all/:id(\\\\d+)", destination: "/:id" }, { source: "/x", destination: "/about" }]')).toEqual([]);
+    expect(await routes('[{ source: "/:any*", destination: "/api/orders/7/seen" }]')).toEqual([{ route: "/{any}", rest: "any", except: [{ route: "/about" }] }]);
+    // It leads to what is below /api/orders/{id}/seen, and not to that itself.
+    expect(await routes('[{ source: "/v2/:path*", destination: "/api/orders/1/seen/more/:path*" }]')).toEqual([]);
+    expect(await routes('{ beforeFiles: [{ source: "/:any*", destination: "/api/orders/7/seen" }] }')).toEqual([{ route: "/{any}", rest: "any" }]);
+  });
+  it("and where it leads elsewhere, or cannot be read, that is said", async () => {
+    expect((await led('[{ source: "/a", destination: "https://other.test/a" }, { source: "/b", destination: `${API}/b` }, { source: "/c(a|b)", destination: "/about" }]')).rewrites).toEqual({ elsewhere: 2, unclear: 1, middleware: false });
+    expect((await led("makeRewrites()")).rewrites.unclear).toBe(1);
+    expect((await led("[]")).rewrites).toEqual({ elsewhere: 0, unclear: 0, middleware: false });
+    expect((await led("[]", { "middleware.ts": "export function middleware(r) { return NextResponse.rewrite(new URL('/x', r.url)); }" })).rewrites.middleware).toBe(true);
+  });
+  it("patterns that are not understood are not guessed", () => {
+    expect(["/a/:b", "/a/:b+", "/a/:b(\\d{1,3})", "/", "/a/(.*)"].map(patternOf)).toEqual([{ route: "/a/{b}" }, { route: "/a/{b}", rest: "some" }, { route: "/a/{b}" }, { route: "/" }, { route: "/a/{path}", rest: "any" }]);
+    expect(["a", "/(a|b)", "/:a*/b", "/a-:b"].map(patternOf)).toEqual([null, null, null, null]);
+  });
+});
+
+describe("how far the code is followed", () => {
+  it("through many calls, and says where it stopped", async () => {
+    const chain = Array.from({ length: 40 }, (_, i) => `function f${i}() { ${i === 39 ? WRITE : `f${i + 1}();`} }`).join("\n");
+    expect(await handler(`${chain}\n${get("f0();")}`)).toBe("db.update(stats) in app/x/route.ts");
+    const reader = new Reader(async () => null, 5);
+    const mod = reader.mod({ path: "x.ts", text: `${chain}\nexport ${"function GET() { f0(); }"}` });
+    expect(await reader.visit(mod, "GET")).toEqual({ writes: [], passed: [], cut: true });
+  });
+  it("keeps two functions under one name apart, and reads one under two names", async () => {
+    const lib = { "lib/o.ts": `export function look() {}\nexport async function wipe() { ${WRITE} }` };
+    const found = await changesOf({ ...lib, "app/a/route.ts": `import { look as run } from "@/lib/o";\n${get("run();")}`, "app/b/route.ts": `import { wipe as run } from "@/lib/o";\n${get("run();")}`, "app/c/route.ts": `import { wipe } from "@/lib/o";\n${get("wipe();")}` });
+    expect(Object.keys(found)).toEqual(["/b", "/c"]);
+  });
+  it("into the repository's own packages, and not into installed ones", async () => {
+    const files = { "app/a/route.ts": `import { touch } from "@shop/core";\nimport { touchOther } from "@shop/core/other";\n${get("touch(); touchOther();")}`, "packages/core/package.json": '{ "name": "@shop/core", "main": "dist/index.js" }', "packages/core/src/index.ts": `export async function touch() { ${WRITE} }`, "packages/core/src/other.ts": "export async function touchOther() { await db.insert(others).values({}); }" };
+    const both = "db.update(stats) in packages/core/src/index.ts, db.insert(others) in packages/core/src/other.ts";
+    expect((await changesOf({ ...files, "package.json": '{ "workspaces": ["packages/*"] }' }))["/a"]).toBe(both);
+    expect((await changesOf({ ...files, "pnpm-workspace.yaml": 'packages:\n  # ours\n  - "packages/*"\n' }))["/a"]).toBe(both);
+    expect(await changesOf(files)).toEqual({});
+    expect(await changesOf({ ...files, "package.json": '{ "workspaces": ["../*", "/etc/*", "*/x/*"] }' })).toEqual({});
+  });
+});
+
+describe("writes that are let through", () => {
+  it("are listed with the places that do them", async () => {
+    const { changes, places } = await readSource(repo({ "lib/log.ts": "export async function log() { await db.insert(auditLogs).values({}); }", "app/a/route.ts": `import { log } from "@/lib/log";\n${get("await log(); await prisma.$executeRaw`UPDATE sessions SET seen = 1`;")}` }));
+    expect(changes).toEqual([]);
+    expect(places[0]?.passed).toEqual(["SQL UPDATE sessions in app/a/route.ts", "db.insert(auditLogs) in lib/log.ts"]);
+  });
+});
+
+describe("what a person allows", () => {
+  const files = { "app/a/page.tsx": `export default async function Page() { ${WRITE} return null; }`, "app/b/page.tsx": DRAWN };
+  const allow = (place: string, ...writes: string[]) => ({ place, writes, reason: "Only counts the views." });
+  const seen = "db.update(stats) in app/a/page.tsx";
+  it("is opened, and only that", async () => {
+    const { changes, routes, allowed, lapsed } = await readSource(repo(files), [allow("/a", seen)]);
+    expect([changes, routes.filter((one) => one.changes), allowed.length, lapsed]).toEqual([[], [], 1, []]);
+    expect((await readSource(repo(files), [allow("/b", seen)])).changes).toHaveLength(1);
+  });
+  it("no longer counts when the source does anything else there", async () => {
+    for (const more of ["await db.insert(orders).values({});", "await db.delete(stats);", "await sendInvitation();"]) {
+      const { changes, allowed, lapsed } = await readSource(repo({ ...files, "app/a/page.tsx": `export default async function Page() { ${WRITE} ${more} return null; }` }), [allow("/a", seen)]);
+      expect([changes.length, allowed.length, lapsed.length], more).toEqual([1, 0, 1]);
+    }
+  });
+  it("does not open a route whose layout is refused, until that is allowed too", async () => {
+    const both = { ...files, "app/layout.tsx": "export default async function L() { await db.update(hits).set({}); }" };
+    expect((await readSource(repo(both), [allow("/a", seen)])).changes.map((one) => [one.route, one.why])).toEqual([["/a", "db.update(hits) in app/layout.tsx"], ["/b", "db.update(hits) in app/layout.tsx"]]);
+    expect((await readSource(repo(both), [allow("app/layout.tsx", "db.update(hits) in app/layout.tsx")])).changes.map((one) => one.route)).toEqual(["/a"]);
+    expect((await readSource(repo(both), [allow("/a", seen), allow("app/layout.tsx", "db.update(hits) in app/layout.tsx")])).changes).toEqual([]);
+  });
+  it("is never something that removes, pays, sends or cannot be told, also not when it is in the database", async () => {
+    for (const yes of ["db.update(stats)", "prisma.page.update", "Order.findByIdAndUpdate", "page.save", "SQL UPDATE pages", "SQL INSERT hits"]) expect(mayAllow(`${yes} in lib/a b.ts`), yes).toBe(true);
+    for (const no of ["db.delete(stats)", "prisma.page.deleteMany", "SQL DELETE pages", "SQL TRUNCATE pages", "SQL UPDATE", "stripe.refunds.create", "resend.emails.create", "a PUT to another system", "axios.put", "deleteOrder", "core.sendInvitation", "prisma.$executeRaw", "order.cancel"]) expect(mayAllow(`${no} in lib/update.ts`), no).toBe(false);
+    const gone = "db.delete(stats) in app/a/page.tsx";
+    expect((await readSource(repo({ ...files, "app/a/page.tsx": "export default async function Page() { await db.delete(stats); }" }), [allow("/a", gone)])).changes).toHaveLength(1);
   });
 });

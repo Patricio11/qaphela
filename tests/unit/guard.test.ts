@@ -52,7 +52,7 @@ describe("what a link says", () => {
 
 describe("routes that the source says change something", () => {
   const changes: SourceChange[] = [
-    { route: "/offers/{id}", why: "db.insert in lib/offers.ts", except: [{ route: "/offers/list" }] },
+    { route: "/offers/{id}", why: "db.insert(trials) in lib/offers.ts", except: [{ route: "/offers/list" }] },
     { route: "/hook/{rest}", rest: "some", why: "x" },
     { route: "/wiki/{rest}", rest: "any", why: "x" },
   ];
@@ -105,12 +105,15 @@ describe("the guard in front of a real application, for a visitor", () => {
     const encodings = new Set<unknown>();
     app.on("request", (req: http.IncomingMessage) => encodings.add(req.headers["accept-encoding"]));
     const { changes } = await readSource(root);
-    expect(changes).toEqual([{ route: "/offers/welcome", why: "db.insert in lib/offers.ts" }]);
+    expect(changes).toEqual([
+      { route: "/offers/end", why: "db.delete(trials) in app/offers/end/page.tsx" },
+      { route: "/offers/welcome", why: "db.insert(trials) in lib/offers.ts" },
+    ]);
     const log: ProxyLogEntry[] = [];
     const proxy = await listen(createEgressProxy({ allow: [{ host: "127.0.0.1", port }], sourceChanges: changes }, (entry) => log.push(entry), undefined, { learned: new Map() }));
     for (const [address, status] of [["/", 200], ["/about", 200], ["/offers/welcome", 403], ["/n/7", 403], ["/n/8", 403]] as const) expect(await open(proxy, port, address), address).toBe(status);
     expect(app.planted.opened).toEqual([]);
-    expect(log.filter((entry) => entry.decision === "deny").map((entry) => entry.reason)).toEqual([expect.stringContaining("db.insert in lib/offers.ts"), expect.stringContaining("Delete this note"), expect.stringContaining("Notiz löschen")]);
+    expect(log.filter((entry) => entry.decision === "deny").map((entry) => entry.reason)).toEqual([expect.stringContaining("db.insert(trials) in lib/offers.ts"), expect.stringContaining("Delete this note"), expect.stringContaining("Notiz löschen")]);
 
     expect([...encodings]).toEqual(["identity"]);
 

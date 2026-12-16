@@ -40,6 +40,11 @@ export const STRANGER = { name: "dave", note: "Heron Wharf 6618", order: 103, in
 /** The source of the same app, as a Next.js repository would hold it. */
 export const ACCESS_SOURCE = {
   "app/page.tsx": "export default function Page() { return null; }",
+  // On every page, and let through: it moves the end of the session. The middleware writes a line in a log.
+  "app/layout.tsx": 'import { touch } from "@/lib/session";\nexport default async function Layout({ children }) {\n  await touch();\n  return children;\n}',
+  "lib/session.ts": 'import { db } from "./db";\nexport const touch = () => db.update(sessions).set({ seenAt: 1 });',
+  "middleware.ts": "export async function middleware() {\n  await db.insert(auditLogs).values({});\n}",
+  "app/offers/end/page.tsx": "export default async function Page() {\n  await db.delete(trials);\n  return null;\n}",
   "app/offers/welcome/page.tsx": 'import { begin } from "@/lib/offers";\nexport default async function Page() {\n  await begin();\n  return <h1>Welcome</h1>;\n}',
   "lib/offers.ts": 'import { db } from "./db";\nexport async function begin() {\n  await db.insert(trials).values({ days: 30 });\n}',
   "app/(shop)/orders/[number]/page.tsx": "export default function Page() { return null; }",

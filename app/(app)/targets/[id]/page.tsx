@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
+import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { targetDetail } from "@/db/queries";
 import type { HandSignIn } from "@/db/schema";
 import { formatCount } from "@/lib/format";
 import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/validate";
+import { allowancesOf } from "@/lib/scan/allowances";
 import { isLive } from "@/lib/scan/progress";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { NO_KEY, vaultReady } from "@/lib/vault";
@@ -50,6 +52,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   const detail = await targetDetail(getDb(), id);
   if (!detail) notFound();
   const { target, identities, imports, lastScan } = detail;
+  const allowances = await allowancesOf(getDb(), id);
   const ready = vaultReady();
   const inClear = sendsInClear(target.baseUrl);
 
@@ -152,6 +155,27 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             </ul>
           )}
         </Panel>
+
+        {allowances.length > 0 ? (
+          <Panel aria-label="Allowed routes">
+            <PanelHeader title="Allowed routes" note="Opened by scans although their source changes something. Each holds only for the changes listed with it. If the source does anything else there, it is refused again." />
+            <ul>
+              {allowances.map((one) => (
+                <li key={one.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-rule px-5 py-4 last:border-b-0">
+                  <div className="min-w-0 flex-1 basis-72">
+                    <h3 className="font-mono text-[13px] font-semibold break-all text-ink">{one.place}</h3>
+                    <p className="break-words">{one.reason}</p>
+                    <p className="font-mono text-[12px] break-all text-ink-3">{one.writes.join(", ")}</p>
+                    <p className="text-[13px] text-ink-2">
+                      Allowed <LocalTime iso={one.allowedAt.toISOString()} />
+                    </p>
+                  </div>
+                  <RemoveAllowanceButton id={one.id} place={one.place} />
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
 
         <Panel aria-label="Recorded traffic">
           <PanelHeader title="Recorded traffic" note="Requests you recorded in your own browser or in Burp. The next scan starts its crawl from the pages in them." />

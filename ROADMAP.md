@@ -433,10 +433,15 @@ the Laravel route inventory, 3E and 3F are open.*
       needs their route inventory first.*
 - [ ] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
       rewrite, in a package, or more than five calls deep.
-- [ ] **The two writes it lets through**, a new line in a log and an update of a session: list them on the
+      *Built and reviewed 2026-12-16: middleware, layouts, rewrites, the repository's own packages, and
+      calls of any depth. Still open: installed packages, of which only the names of what is called are known.*
+- [x] **The two writes it lets through**, a new line in a log and an update of a session: list them on the
       scan page, so that nobody has to guess what was let through.
-- [ ] **Where it refuses too much**, such as a page that counts its views: a person can allow a route that
-      the source reader refuses, by name and with a reason, and it is audited.
+      *Built and reviewed 2026-12-16.*
+- [x] **Where it refuses too much**, such as a page that counts its views: a person can allow a route that
+      the source reader refuses, by name and with a reason, and it is audited. Never one that deletes, pays,
+      sends a message or changes another system (Rule 7).
+      *Built and reviewed 2026-12-16.*
 - [ ] **Scanner probes that the guard holds back**, about 50 of nuclei's on one Deep scan. Find the ones
       that are false alarms. The guard is not loosened to win coverage.
 - [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without

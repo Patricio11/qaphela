@@ -282,7 +282,7 @@ describe("the parts", () => {
       baseUrl: "http://t.test/",
       subjects: [{ id: null, label: "Signed out", role: "", markers: [] }, { id: "a", label: "A", role: "user", markers: ["mine 123"], checkUrl: "http://t.test/me" }],
       reached: [],
-      source: [route("/plain"), route("/welcome", "db.insert in lib/offers.ts")],
+      source: [route("/plain"), route("/welcome", "db.insert(trials) in lib/offers.ts")],
       rules: [],
       inScope: () => true,
       ask: async (_as, url) => {
@@ -292,7 +292,7 @@ describe("the parts", () => {
     });
     expect(asked).toContain("/plain");
     expect(asked).not.toContain("/welcome");
-    expect(cell(result, "/welcome", "a")?.detail).toBe("Its source changes something when it is opened (db.insert in lib/offers.ts), so it was not opened.");
+    expect(cell(result, "/welcome", "a")?.detail).toBe("Its source changes something when it is opened (db.insert(trials) in lib/offers.ts), so it was not opened.");
   });
   it("sees that a word names a record when two accounts' addresses differ only there", () => {
     expect(namedApart("http://t.test/files?doc=a-plan&v=1", "http://t.test/files?v=1&doc=b-plan")).toEqual(["a-plan", "b-plan"]);

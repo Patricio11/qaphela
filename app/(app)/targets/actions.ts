@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { recoveryChecks, targets, writeRecipes } from "@/db/schema";
+import { guardAllowances, recoveryChecks, targets, writeRecipes } from "@/db/schema";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
@@ -39,8 +39,11 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       // A new address is a new confirmation. Saving the same one again is not.
       const disposableConfirmedAt = !disposable ? null : moved ? now : (before.disposableConfirmedAt ?? now);
       const rescoped = before.baseUrl !== value.baseUrl || JSON.stringify(before.scope.pathPrefixes) !== JSON.stringify(value.scope.pathPrefixes);
+      let allowancesRemoved = 0;
       const unconfirmed = await db.transaction(async (tx) => {
         await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now }).where(eq(targets.id, before.id));
+        // What is harmless on one server may not be on another.
+        if (moved) allowancesRemoved = (await tx.delete(guardAllowances).where(eq(guardAllowances.targetId, before.id)).returning({ id: guardAllowances.id })).length;
         // A recipe was confirmed for one address, on a target that was disposable then.
         if (disposable && !rescoped) return [];
         await tx.update(recoveryChecks).set({ confirmedAt: null, confirmedBy: null, updatedAt: now }).where(eq(recoveryChecks.targetId, before.id));
@@ -56,6 +59,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
           before: { baseUrl: before.baseUrl, scope: before.scope, profile: before.profile, disposable: before.disposableConfirmedAt !== null },
           after: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, disposable },
           ...(unconfirmed.length > 0 ? { recipesUnconfirmed: unconfirmed.length } : {}),
+          ...(allowancesRemoved > 0 ? { allowancesRemoved } : {}),
         },
       });
       if (disposableConfirmedAt?.getTime() !== before.disposableConfirmedAt?.getTime()) await logDisposable(before.id, before.projectId, value.baseUrl, disposable);

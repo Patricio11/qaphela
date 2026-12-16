@@ -1,13 +1,16 @@
 import { type Dirent, promises as fs } from "node:fs";
 import path from "node:path";
 import { nextBasePath, nextRoutes, type SourceFile, type SourceRoute } from "@/lib/engine/routes";
-import { changingRoutes, guardedRoutes, maskSource } from "@/lib/engine/source-changes";
+import { type Allowance, guardFor, isAllowed, type Place, readPlaces } from "@/lib/engine/source-changes";
+import { rewritesOf } from "@/lib/engine/source-paths";
+import { maskSource } from "@/lib/engine/source-text";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 
 /**
  * Reads the routes of a project's repository, and which of them change something when they are only
  * opened. The folder is one a person chose for the project. The Next.js route trees are walked, and from
- * there the files that they import. Links are not followed out of the folder, packages are not read, and
+ * there the files that they import, also from the repository's own packages. Links are not followed out
+ * of the folder, installed packages are not read, and
  * nothing is run: the files are opened as text, up to a size.
  */
 
@@ -23,6 +26,13 @@ export interface SourceReading {
   routes: SourceRoute[];
   /** For the guard in the proxy. */
   changes: SourceChange[];
+  /** Routes, layouts and middleware, with what each does on a GET. */
+  places: Place[];
+  /** What a person allowed and was applied, and what no longer fits the source and was not. */
+  allowed: Allowance[];
+  lapsed: Allowance[];
+  /** Addresses that lead to somewhere that was not read. `middleware`: it sends requests on by itself. */
+  rewrites: { elsewhere: number; unclear: number; middleware: boolean };
   /** Files that belong to a route and were not read: too large, or not readable. */
   unread: string[];
   /** The folder has more files than are looked at, so routes can be missing. */
@@ -45,10 +55,42 @@ function aliasesOf(config: string | null): Aliases {
   }
 }
 
-export async function readSource(repoPath: string): Promise<SourceReading> {
+type FilesOf = (rest: string) => string[];
+
+/** The packages that live in the repository itself (npm, Yarn and pnpm workspaces), by name, with the files that an import of one may mean. */
+async function ownPackages(readText: (file: string) => Promise<string | null>, foldersIn: (folder: string) => Promise<string[]>): Promise<Map<string, FilesOf>> {
+  const parsed = (text: string | null): Record<string, unknown> => {
+    try {
+      const value: unknown = JSON.parse(text ?? "{}");
+      return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const { workspaces } = parsed(await readText("package.json"));
+  const listed = Array.isArray(workspaces) ? workspaces : ((workspaces as { packages?: unknown } | undefined)?.packages ?? []);
+  const pnpm = /^packages:[ \t]*\n((?:[ \t]*(?:-.*|#.*)?\n?)*)/m.exec(((await readText("pnpm-workspace.yaml")) ?? "").replace(/\r/g, ""))?.[1] ?? "";
+  const globs = [...(Array.isArray(listed) ? listed : []), ...[...pnpm.matchAll(/^\s*-\s*["']?([^"'\s#]+)/gm)].map((match) => match[1])];
+  const found = new Map<string, FilesOf>();
+  for (const glob of globs.slice(0, 50)) {
+    if (typeof glob !== "string" || glob.startsWith("!")) continue;
+    const base = path.posix.normalize(glob.replace(/\/?\*{0,2}$/, "") || ".");
+    if (base.startsWith("..") || path.posix.isAbsolute(base) || base.includes("*")) continue;
+    for (const folder of glob.endsWith("*") ? (await foldersIn(base)).slice(0, 200).map((name) => path.posix.join(base, name)) : [base]) {
+      const about = parsed(await readText(`${folder}/package.json`));
+      if (typeof about.name !== "string") continue;
+      const entry = [about.source, about.exports, (about.exports as Record<string, unknown> | null | undefined)?.["."], about.module, about.main].filter((one): one is string => typeof one === "string");
+      // What is built is often not there, or not readable. The source is tried first.
+      found.set(about.name, (rest) => (rest ? [`src/${rest}`, rest] : ["src/index", "index", ...entry]).map((file) => path.posix.join(folder, file)));
+    }
+  }
+  return found;
+}
+
+export async function readSource(repoPath: string, allowances: Allowance[] = []): Promise<SourceReading> {
   const at = (relative: string) => path.join(/* turbopackIgnore: true */ repoPath, relative);
   const root = await fs.realpath(/* turbopackIgnore: true */ repoPath).catch(() => null);
-  if (root === null) return { routes: [], changes: [], unread: [], cut: false };
+  if (root === null) return { routes: [], changes: [], places: [], allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], cut: false };
   const unread = new Set<string>();
   let total = 0;
 
@@ -95,8 +137,9 @@ export async function readSource(repoPath: string): Promise<SourceReading> {
     }
   };
   for (const folder of ROOTS) await walk(folder, 0);
-  let basePath = "";
-  for (const config of ["next.config.ts", "next.config.mjs", "next.config.js"]) basePath ||= nextBasePath((await readText(config)) ?? "");
+  let config = "";
+  for (const name of ["next.config.ts", "next.config.mjs", "next.config.js"]) config ||= (await readText(name)) ?? "";
+  const basePath = nextBasePath(config);
   const routes = nextRoutes([...files.values()], basePath);
 
   const aliases = aliasesOf((await readText("tsconfig.json")) ?? (await readText("jsconfig.json")));
@@ -113,9 +156,12 @@ export async function readSource(repoPath: string): Promise<SourceReading> {
     }
     return null;
   };
+  const own = await ownPackages(readText, async (folder) => (await fs.readdir(at(folder), { withFileTypes: true }).catch((): Dirent[] => [])).flatMap((entry) => (entry.isDirectory() ? [entry.name] : [])));
   const load = async (specifier: string, from: string): Promise<SourceFile | null> => {
     const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
-    const places = /^\.{1,2}(\/|$)/.test(specifier) ? [path.posix.join(path.posix.dirname(from), specifier)] : (alias?.[1].map((folder) => path.posix.join(folder, specifier.slice(alias[0].length))) ?? []);
+    const name = /^(?:@[^/]+\/)?[^/]+/.exec(specifier)?.[0] ?? "";
+    const inPackage = own.get(name)?.(specifier.slice(name.length + 1)) ?? [];
+    const places = /^\.{1,2}(\/|$)/.test(specifier) ? [path.posix.join(path.posix.dirname(from), specifier)] : [...(alias?.[1].map((folder) => path.posix.join(folder, specifier.slice(alias[0].length))) ?? []), ...inPackage];
     for (const place of places) {
       if (place.startsWith("..") || path.posix.isAbsolute(place) || /(^|\/)node_modules\//.test(place)) continue;
       const known = opened.get(place) ?? open(place);
@@ -125,11 +171,20 @@ export async function readSource(repoPath: string): Promise<SourceReading> {
     }
     return null;
   };
-  const changing = await changingRoutes(routes, files, load);
-  const why = new Map(changing.map((one) => [one.route, one.why]));
+  const places = await readPlaces(routes, files, load, basePath);
+  const rewrites = rewritesOf(config, basePath);
+  const refused = places.filter((place) => place.writes.length > 0 && !isAllowed(place, allowances));
+  const { changes, why } = guardFor(refused, routes, rewrites);
+  const middleware = places.filter((place) => place.patterns);
+  const sendsOn = await Promise.all(middleware.map(async ({ file }) => /\.\s*rewrite\s*\(/.test(maskSource((await load(`./${path.posix.basename(file)}`, file))?.text ?? "").code)));
+  const still = (one: Allowance) => places.some((place) => place.place === one.place && isAllowed(place, [one]));
   return {
     routes: routes.map((route) => ({ ...route, ...(why.has(route) ? { changes: why.get(route) } : {}) })),
-    changes: guardedRoutes(changing, routes),
+    changes,
+    places,
+    allowed: allowances.filter(still),
+    lapsed: allowances.filter((one) => !still(one)),
+    rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
     unread: [...unread].sort(),
     cut,
   };

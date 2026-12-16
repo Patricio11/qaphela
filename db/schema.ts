@@ -163,7 +163,28 @@ export type ScanSummary = {
   roles?: RoleReport[];
 };
 /** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */
-export type SourceSummary = { state: "none" | "no-routes" | "read"; routes: number; changing: number; changingRoutes: { route: string; file: string; why: string }[]; unread: number; unreadFiles: string[]; cut: boolean };
+export type SourceSummary = {
+  state: "none" | "no-routes" | "read";
+  routes: number;
+  /** Routes that were refused. */
+  changing: number;
+  /** Where that comes from: a route, or a file that routes share. `covers`: how many routes it runs for. `writes`: everything it changes. `allowable`: a person may allow it. The last three are absent on scans from before they were read. */
+  changingRoutes: { route: string; file: string; why: string; covers?: number; writes?: string[]; allowable?: boolean }[];
+  /** How many of those places there are. */
+  places?: number;
+  /** Writes that the guard lets through, because applications do them on every visit. */
+  letThrough?: { write: string; covers: number; places: string[] }[];
+  letThroughTotal?: number;
+  /** Allowed by a person, and applied. `lapsed`: the source does something else there now, or the place is gone. */
+  allowed?: { place: string; reason: string }[];
+  lapsed?: { place: string; reason: string }[];
+  /** Places with more code than is followed. */
+  unfinished?: string[];
+  rewrites?: { elsewhere: number; unclear: number; middleware: boolean };
+  unread: number;
+  unreadFiles: string[];
+  cut: boolean;
+};
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
@@ -330,6 +351,26 @@ export const accessRules = pgTable(
     decidedAt: at("decided_at").notNull(),
   },
   (t) => [uniqueIndex("access_rules_target_route_reader_idx").on(t.targetId, t.route, sql`coalesce(${t.identityId}::text, '')`)],
+);
+
+/**
+ * A route, a layout or a middleware that the source reader refuses and a person allows, with the reason.
+ * It holds for the writes that the person saw. Where the source does anything else, it no longer counts.
+ */
+export const guardAllowances = pgTable(
+  "guard_allowances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    /** `/orders/{id}`, or the file of a layout or a middleware. */
+    place: text("place").notNull(),
+    writes: jsonb("writes").$type<string[]>().notNull(),
+    reason: text("reason").notNull(),
+    allowedBy: uuid("allowed_by").references(() => users.id),
+    allowedAt: at("allowed_at").notNull(),
+  },
+  (t) => [uniqueIndex("guard_allowances_target_place_idx").on(t.targetId, t.place)],
 );
 
 /** How one kind of record is made, read, changed and deleted, as proposed and then confirmed by a person (Phase 3D). Nothing is sent from one that is not confirmed. */

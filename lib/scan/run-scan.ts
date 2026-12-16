@@ -20,7 +20,9 @@ import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
-import { sourceSentences } from "./source-sentences";
+import { allowancesOf } from "./allowances";
+import { sayPlace, sayPlaces, sourceSentences } from "./source-sentences";
+import { type Allowance, mayAllow, sayWrites } from "@/lib/engine/source-changes";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
 import { linkedKey } from "./tools/katana";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
@@ -158,9 +160,31 @@ const MOST_LISTED = 50;
 
 /** For the scan page: what the guard knew from the source, and what it did not. */
 export function summariseSource(reading: SourceReading | undefined): SourceSummary {
-  const { routes = [], unread = [], cut = false } = reading ?? {};
-  const changing = routes.flatMap(({ template, file, changes }) => (changes ? [{ route: template, file, why: changes }] : []));
-  return { state: !reading ? "none" : routes.length === 0 ? "no-routes" : "read", routes: routes.length, changing: changing.length, changingRoutes: changing.slice(0, MOST_LISTED), unread: unread.length, unreadFiles: unread.slice(0, MOST_LISTED), cut };
+  if (!reading) return { state: "none", routes: 0, changing: 0, changingRoutes: [], unread: 0, unreadFiles: [], cut: false };
+  const { routes, places, allowed, lapsed, rewrites, unread, cut } = reading;
+  const ok = new Set(allowed.map((one) => one.place));
+  const refused = places.filter((one) => one.writes.length > 0 && !ok.has(one.place));
+  // What every page shares comes first: allowing or changing it there settles the most.
+  const listed = [...refused].sort((a, b) => Number(b.place === b.file) - Number(a.place === a.file) || b.routes.length - a.routes.length || a.place.localeCompare(b.place));
+  const through = new Map<string, string[]>();
+  for (const one of places) if (!refused.includes(one)) for (const write of one.passed) through.set(write, [...(through.get(write) ?? []), one.place]);
+  const short = (list: Allowance[]) => list.slice(0, MOST_LISTED).map(({ place, reason }) => ({ place, reason }));
+  return {
+    state: routes.length === 0 ? "no-routes" : "read",
+    routes: routes.length,
+    changing: routes.filter((one) => one.changes).length,
+    changingRoutes: listed.slice(0, MOST_LISTED).map((one) => ({ route: one.place, file: one.file, why: sayWrites(one.writes), covers: one.routes.length, writes: one.writes, allowable: one.writes.every(mayAllow) })),
+    places: refused.length,
+    letThrough: [...through].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).slice(0, MOST_LISTED).map(([write, at]) => ({ write, covers: at.length, places: at.slice(0, 5) })),
+    letThroughTotal: through.size,
+    allowed: short(allowed),
+    lapsed: short(lapsed),
+    unfinished: places.filter((one) => one.cut).map((one) => one.place).slice(0, MOST_LISTED),
+    rewrites,
+    unread: unread.length,
+    unreadFiles: unread.slice(0, MOST_LISTED),
+    cut,
+  };
 }
 
 /** Store the site map. Called once, when the scan ends, with whatever the scan had mapped by then. */
@@ -294,10 +318,13 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       }
       // Before the first request: the guard must know these routes before anything can open one.
       const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
-      if (project?.repoPath) state.source = await readSource(project.repoPath);
+      // Read now and not when the scan was queued: what a person took back meanwhile no longer counts.
+      if (project?.repoPath) state.source = await readSource(project.repoPath, await allowancesOf(db, targetId));
       source = summariseSource(state.source);
       for (const sentence of sourceSentences(source)) proxyStep.logger.system(sentence);
-      for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${one.route} (${one.why}).`);
+      for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).`);
+      for (const one of source.letThrough ?? []) proxyStep.logger.system(`Let through: ${one.write} (${sayPlaces(one)}).`);
+      for (const one of source.allowed ?? []) proxyStep.logger.system(`Allowed by a person: ${one.place}. Reason: ${one.reason}`);
       const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
