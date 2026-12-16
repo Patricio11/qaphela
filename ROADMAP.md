@@ -427,9 +427,10 @@ not create; and no credential is in any log, exchange or finding.
 ### 4A. Known vulnerabilities, secrets and exposed files (before Phase 5)
 - [ ] **Local names:** a target such as `https://shop.test` that this computer's hosts file sends to a
       loopback address. Today only `localhost` is sent on to the Docker host, so such a target cannot be
-      scanned. The worker looks the name up when the scan starts, accepts only a loopback address, and
-      pins it for that scan. If the answer is anything else, the scan is refused. Whether such a target
-      may be marked disposable is decided separately, with its own test for a name that changes.
+      scanned. The worker reads the hosts file when the scan starts, and never asks DNS, accepts only a
+      loopback address, and pins it for that scan. If the file says anything else, the scan is refused.
+      Whether such a target may be marked disposable is decided separately, with its own test for a name
+      that changes. *(Built 2026-12-16, reviewed. Such a target cannot be disposable yet.)*
 - [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
       package is an observation of category `deps` with the package, the version, the fixed
       version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.

@@ -272,7 +272,7 @@ describe("what still works", () => {
     ["an override to a method the profile sends", "standard", "/", { method: "OPTIONS", headers: { "X-HTTP-Method-Override": "GET" } }],
     ["a rewrite to a path in scope", "narrow", "/app/x", { headers: { "X-Original-URL": "/app/y?z=1" } }],
     ["a forwarded host that is the target", "standard", "/", { headers: { "X-Forwarded-Host": "localhost", Forwarded: "for=192.0.2.4;host=localhost;proto=http" } }],
-    ["words that only look like an override", "standard", "/?payment_method=put&method=delete&q=_method", {}],
+    ["words that only look like an override", "standard", "/?payment_method=put&method=put&q=_method", {}],
     ["a POST with a form on Deep", "deep", "/search", { method: "POST", headers: FORM, body: "q=delete&payment_method=put" }],
     ["a POST with JSON on Deep", "deep", "/search", { method: "POST", headers: JSON_TYPE, body: '{"method":"delete","note":"_method"}' }],
     ["a POST with a file on Deep", "deep", "/search", { method: "POST", headers: MULTIPART, body: part("q", "_method=") }],

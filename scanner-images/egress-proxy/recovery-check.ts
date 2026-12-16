@@ -6,14 +6,14 @@
  * The proof is always a sign-in with a password that was made up a moment before. The status of a reset
  * request is never proof: an application can answer 200 and do nothing, or 400 and do it.
  *
- * Every number is fixed: no guessing of tokens, no flood of messages.
+ * Every number is fixed: at most 10 wrong codes to look for a limit, which is no guessing, and no flood of messages.
  *
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import { randomBytes, randomInt } from "node:crypto";
 import { CookieJar, findLoginForm, type IdentityConfig, IdentitySession, type ReceivedResponse, type Send } from "./identity.ts";
 import type { FieldValue } from "./recipes.ts";
-import type { RecoveryCheck, RecoveryConfig, RecoveryFacts, RecoveryResult, RecoverySend } from "./recovery-rules.ts";
+import { type RecoveryCheck, type RecoveryConfig, type RecoveryFacts, type RecoveryResult, type RecoverySend, WRONG_CODES } from "./recovery-rules.ts";
 
 export interface Mail {
   id: string;
@@ -24,8 +24,8 @@ export interface Mail {
 export interface RecoveryTools {
   /** To the target. */
   send: Send;
-  /** The messages to the throwaway account. Throws when the mailbox does not answer. */
-  mail: () => Promise<Mail[]>;
+  /** The messages to a throwaway account. Throws when the mailbox does not answer. */
+  mail: (account: string) => Promise<Mail[]>;
   /** Called with every secret before it is used, so the log can strike it out. */
   hide: (secret: string) => void;
   now: () => number;
@@ -33,11 +33,13 @@ export interface RecoveryTools {
 }
 
 /** Requests for a reset and resets, in one check. */
-const MOST_REQUESTS = 20;
+const MOST_REQUESTS = 45;
 const MAIL_MS = 20_000;
 
 /** Nothing can be said: the target or the mailbox did not answer, or it asked for patience. */
 class Unclear extends Error {}
+/** What an answer may be without ending the check: no error, a server error, or also "too many requests". */
+type Bears = "nothing" | "errors" | "limits";
 
 const decode = (html: string) => html.replace(/&#x2f;|&#47;/gi, "/").replace(/&#x3d;|&#61;|&equals;/gi, "=").replace(/&quot;/g, '"').replace(/&amp;|&#38;/g, "&");
 
@@ -108,7 +110,7 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
 
   const fill = (fields: Record<string, FieldValue>, values: Record<string, string>) => Object.entries(fields).map(([name, value]): [string, FieldValue] => [name, typeof value === "string" && Object.hasOwn(values, value) ? (values[value] ?? "") : value]);
   /** Send one of the two requests. A form is opened first, for its hidden fields and its cookies. */
-  const submit = async ({ path, type, fields }: RecoverySend, values: Record<string, string>, headers: Record<string, string> = {}, page = path): Promise<ReceivedResponse> => {
+  const submit = async ({ path, type, fields }: RecoverySend, values: Record<string, string>, headers: Record<string, string> = {}, page = path, bears: Bears = "nothing"): Promise<ReceivedResponse> => {
     if (left-- <= 0) throw new Unclear("The limit of requests for this check was reached.");
     const to = path.replace("{token}", encodeURIComponent(values["{token}"] ?? ""));
     const filled = fill(fields, values);
@@ -125,18 +127,18 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
       const cookie = jar.header();
       answer = await send({ method: "POST", path: to, headers: { ...common, "content-type": "application/x-www-form-urlencoded", referer: config.origin + at.split("?")[0], ...(cookie ? { cookie } : {}) }, body: body.toString() });
     }
-    if (answer.status === 429 || answer.status >= 500) throw new Unclear(`${to === path ? path : "The reset address"} answered ${answer.status}.`);
+    if ((answer.status === 429 && bears !== "limits") || (answer.status >= 500 && bears === "nothing")) throw new Unclear(`${to === path ? path : "The reset address"} answered ${answer.status}.`);
     return answer;
   };
 
   const seen = new Set<string>();
-  const inbox = () =>
-    tools.mail().catch(() => {
+  const inbox = (account = config.email) =>
+    tools.mail(account).catch(() => {
       throw new Unclear("The mailbox did not answer.");
     });
-  const nextMail = async (): Promise<Mail> => {
+  const nextMail = async (account = config.email): Promise<Mail> => {
     for (let waited = 0; waited <= MAIL_MS; waited += 500) {
-      const fresh = (await inbox()).find((mail) => !seen.has(mail.id));
+      const fresh = (await inbox(account)).find((mail) => !seen.has(mail.id));
       if (fresh) {
         seen.add(fresh.id);
         return fresh;
@@ -147,20 +149,35 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   };
   const ask = (email: string, headers: Record<string, string> = {}) => submit(config.request, { "{email}": email }, headers);
   /** Ask for a reset of the throwaway account, and take the token out of the message. */
-  const askToken = async (headers: Record<string, string> = {}) => {
-    const answer = await ask(config.email, headers);
-    const found = tokenIn(await nextMail(), config.token);
+  const askToken = async (account = config.email) => {
+    const answer = await ask(account);
+    const found = tokenIn(await nextMail(account), config.token);
     if (!found) throw new Unclear("A message arrived, but no token was found where the settings say it is.");
     tools.hide(found.token);
     tools.hide(encodeURIComponent(found.token));
     return { answer, ...found };
   };
-  const reset = (token: string, password: string, link: URL | null = null) =>
-    submit(config.reset, { "{token}": token, "{password}": password, "{email}": config.email }, {}, link && link.origin === config.origin ? link.pathname + link.search : config.reset.path);
+  const reset = async (token: string, password: string, link: URL | null = null, account = config.email, bears: Bears = "nothing") => {
+    const answer = await submit(config.reset, { "{token}": token, "{password}": password, "{email}": account }, {}, link && link.origin === config.origin ? link.pathname + link.search : config.reset.path, bears);
+    errored = answer.status >= 500 ? answer.status : null;
+    return answer;
+  };
+  /**
+   * Some applications answer a token they refuse with a server error. The proof is the sign-in, so that is
+   * no reason to stop. But an application that is out of order refuses everything, so "held" after an
+   * error waits here until a valid token is seen to work again.
+   */
+  let errored: number | null = null;
+  const waiting: RecoveryResult[] = [];
+  const held = (check: RecoveryCheck, detail: string) => {
+    say(check, "sound", errored === null ? detail : `${detail} The application answered it with an error (${errored}), and a valid one worked afterwards.`);
+    const last = results.at(-1);
+    if (errored !== null && last) waiting.push(last);
+  };
 
   /** A session signed in with this password, or null when it is refused. */
-  const signIn = async (password: string): Promise<IdentitySession | null> => {
-    const identity: IdentityConfig = { id: "recovery", label: "The throwaway account", origin: config.origin, ...config.signIn, username: config.email, secret: password };
+  const signIn = async (password: string, account = config.email): Promise<IdentitySession | null> => {
+    const identity: IdentityConfig = { id: "recovery", label: "The throwaway account", origin: config.origin, ...config.signIn, username: account, secret: password };
     const session = new IdentitySession(identity, send, tools.now);
     failed = false;
     try {
@@ -172,14 +189,23 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     }
   };
   let current = "";
-  /** Reset with a token and look whether the new password signs in. */
-  const takes = async (token: string, link: URL | null = null): Promise<boolean> => {
+  /** Reset with a token and look whether the new password signs in. `refusable`: a refusal is a good answer, also as an error. */
+  const takes = async (token: string, link: URL | null = null, refusable = false): Promise<boolean> => {
     const password = newPassword();
     tools.hide(password);
-    await reset(token, password, link);
+    await reset(token, password, link, config.email, refusable ? "errors" : "nothing");
     if (!(await signIn(password))) return false;
     current = password;
+    waiting.length = 0;
     return true;
+  };
+
+  /** The same for the second account. */
+  const takesFor = async (account: string, token: string, link: URL | null, refusable = false): Promise<boolean> => {
+    const password = newPassword();
+    tools.hide(password);
+    await reset(token, password, link, account, refusable ? "errors" : "nothing");
+    return (await signIn(password, account)) !== null;
   };
 
   let first: Awaited<ReturnType<typeof askToken>>;
@@ -212,13 +238,13 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   else say("answer", "sound", "The answer to the request for a reset did not hold the token.");
 
   await part("reuse", async () => {
-    if (await takes(token, first.link)) say("reuse", "weak", "A token that had already been used set another password, and that password signed in.");
-    else say("reuse", "sound", "A used token did not work again.");
+    if (await takes(token, first.link, true)) say("reuse", "weak", "A token that had already been used set another password, and that password signed in.");
+    else held("reuse", "A used token did not work again.");
   });
   await part("made-up", async () => {
     if (config.token.place === "code" && !Object.values(config.reset.fields).includes("{email}")) throw new Unclear("A made-up code could be somebody else's, because the request does not name the account. It was not tried.");
-    if (await takes(madeUp(token))) say("made-up", "weak", "A made-up token set a new password, and that password signed in.");
-    else say("made-up", "sound", "A made-up token did not work.");
+    if (await takes(madeUp(token), null, true)) say("made-up", "weak", "A made-up token set a new password, and that password signed in.");
+    else held("made-up", "A made-up token did not work.");
   });
 
   await part("older", async () => {
@@ -236,8 +262,8 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     else if ((await opens()) && (await opens())) say("sessions", "weak", "A session from before the reset still opened the signed-in page after it.");
     else say("sessions", "sound", "A session from before the reset had ended after it.");
     if (older.token === newer.token) return say("older", "unknown", "Two requests gave the same token, so there was no older one.");
-    if (await takes(older.token, older.link)) say("older", "weak", "After a reset, an older token that was never used still set a new password, and that password signed in.");
-    else say("older", "sound", "An older token did not work after a reset.");
+    if (await takes(older.token, older.link, true)) say("older", "weak", "After a reset, an older token that was never used still set a new password, and that password signed in.");
+    else held("older", "An older token did not work after a reset.");
   });
   if (!results.some((one) => one.check === "sessions")) say("sessions", "unknown", "The reset that should have ended the session did not take place.");
 
@@ -280,5 +306,63 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     throw error;
   });
   if (!stillOpen) for (const one of results) if (one.outcome === "sound" && ["reuse", "made-up", "older"].includes(one.check)) Object.assign(one, { outcome: "unknown", detail: "At the end the account no longer signed in with its own password, so a refusal says nothing. It may be locked." });
+
+  const namesAccount = Object.values(config.reset.fields).includes("{email}");
+  await part("other-account", async () => {
+    const { second } = config;
+    if (second === undefined) throw new Unclear("No second throwaway account is set, so it was not tried.");
+    if (!namesAccount) throw new Unclear("The request that sets the password names no account, so a token cannot be pointed at another one.");
+    for (const mail of await inbox(second)) seen.add(mail.id);
+    // First the second account's own token. Where that does not work, a refusal of the other one says nothing.
+    const own = await askToken(second);
+    if (!(await takesFor(second, own.token, own.link))) throw new Unclear("The second account could not be reset with a token of its own. Check that it exists.");
+    const other = await askToken();
+    if (await takesFor(second, other.token, other.link, true)) return say("other-account", "weak", "A token that was sent to one account set the password of another, and that password signed in.");
+    held("other-account", "A token that was sent to one account did not set the password of another.");
+  });
+
+  // The two that can take long or lock the account come last, so that they cannot spoil the rest.
+  await part("lifetime", async () => {
+    const { lifetimeMinutes } = config;
+    if (lifetimeMinutes === undefined) throw new Unclear("No lifetime is set, so it was not tried.");
+    const minutes = `${lifetimeMinutes} ${lifetimeMinutes === 1 ? "minute" : "minutes"}`;
+    const old = await askToken();
+    await tools.wait(lifetimeMinutes * 60_000 + 2000);
+    if (await takes(old.token, old.link, true)) return say("lifetime", "weak", `A token that was never used still set a new password after ${minutes}, when it was meant to have ended.`);
+    const fresh = await askToken();
+    if (!(await takes(fresh.token, fresh.link))) throw new Unclear("A fresh token did not work either, so the refusal of the old one says nothing.");
+    say("lifetime", "sound", `A token no longer worked after ${minutes}, and a fresh one did.`);
+  });
+
+  await part("guessing", async () => {
+    if (config.token.place !== "code") throw new Unclear("The message holds a long token and not a short code, so a limit on attempts was not tried.");
+    if (!namesAccount) throw new Unclear("A wrong code could be somebody else's, because the request does not name the account. It was not tried.");
+    const right = await askToken();
+    const password = newPassword();
+    tools.hide(password);
+    let tried = 0;
+    const wrong = new Set([right.token]);
+    while (tried < WRONG_CODES) {
+      const code = madeUp(right.token);
+      if (wrong.has(code)) continue;
+      wrong.add(code);
+      tried++;
+      if ((await reset(code, password, right.link, config.email, "limits")).status === 429) return say("guessing", "sound", `After ${tried} wrong ${tried === 1 ? "code" : "codes"} the application asked to wait.`);
+    }
+    if (await signIn(password)) throw new Unclear("One of the wrong codes was accepted, so a limit on attempts could not be judged.");
+    if (await takes(right.token, right.link, true)) return say("guessing", "weak", `After ${tried} wrong codes in a row the right one still set a new password. Nothing limits how often a code of ${right.token.length} figures can be tried.`);
+    held("guessing", `After ${tried} wrong codes the right one no longer worked.`);
+  });
+
+  if (waiting.length > 0) {
+    let works = false;
+    try {
+      const last = await askToken();
+      works = await takes(last.token, last.link);
+    } catch (error) {
+      if (!(error instanceof Unclear)) throw error;
+    }
+    if (!works) for (const one of waiting) Object.assign(one, { outcome: "unknown", detail: "The application answered with an error, and afterwards a valid token did not work either, so a refusal says nothing." });
+  }
   return done(true);
 }

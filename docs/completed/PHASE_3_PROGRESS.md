@@ -469,6 +469,8 @@ into something other than what was sent was called "held".
 
 ### What is not proven, and what it cannot do
 
+*As it stood when slice 2 was built. Most of it was closed with slice 3, see below.*
+
 - **60 changes are about 5 recipes with three identities.** The rest is marked "Not tested" and goes first
   in the next scan. The eight recipes of the planted app needed two scans.
 - **Not run against crAPI**, which the roadmap names as a known-answer target for Phase 3. Juice Shop was
@@ -483,3 +485,117 @@ into something other than what was sent was called "held".
   two-factor codes.
 - The limits of slice 1 stand: form tokens, GraphQL, lists as fields and records readable only as HTML
   are not supported.
+
+## 3D, slice 3: local names, and the limits of slice 2 (built 2026-12-16, reviewed)
+
+### What was built
+
+- **Local names** (`lib/scan/local-names.ts`, roadmap 4A). A target such as `https://shop.test` can be
+  scanned when this computer's **hosts file** gives the name to 127.0.0.1 or ::1. DNS is never asked:
+  whoever owns a public name decides what DNS answers. The file is read when a scan starts and the answer
+  holds for that scan. A name that the file sends anywhere else is refused with a sentence that says so.
+  Such a target cannot be marked disposable.
+- **Visitors are guarded too.** Addresses that sound like a change are now refused for requests that are
+  not signed in, as they already were for signed-in ones, and more words count (suspend, resend, refund,
+  approve and others). The reason is below.
+- **Every recipe has a share of its own:** 30 changes and 60 reads by POST for each, at most 300 and 600
+  in a scan. One recipe can no longer use up what another needs.
+- **Ids in a body at other addresses.** `/api/createMemo`, `/api/updateMemo` and `/api/memo/{id}` count as
+  one kind of record. All addresses of a recipe have to be of one kind, and an address with a word such as
+  "all", "bulk" or "purge" is never sent a change.
+- **GraphQL** (`scanner-images/egress-proxy/graphql.ts`). One operation with one field at its root and
+  every value in a variable. The ledger reads the document and holds it to the same rules. A mutation from
+  a scanner is refused as before.
+- **Form tokens.** A recipe can name the page that has the token, and where it goes. The proxy fetches a
+  fresh one before each request, as the one who sends it. When there is none, nothing is sent.
+- **Recovery, three more checks:** whether one account's token works for another account, whether it still
+  works after a time that a person enters, and whether 10 wrong codes in a row are met with a limit. Two
+  throwaway accounts, at most 45 requests.
+
+### A mistake of ours, found on a real application
+
+The first scan of a payment application on this computer ran on the Recon profile, not signed in. It sent
+plain GET requests to six addresses that the crawler had found in scripts, such as
+`/rpp-transaction/delete-items` and `/organisation/cancel-suspend`. All six answered with the sign-in page
+and nothing shows that anything changed. **But "only reads" rested on the method alone**, and an
+application that changes something on a GET without a sign-in would have been changed. The guard now holds
+for visitors as well. The second scan refused five of them, listed them, and had the same 14 findings. The
+sixth, `/user/fetch-did`, reads by its name and is still opened.
+
+### How it was proven
+
+- **Two copies of one app, again** (`tests/e2e/phase3d-writes.spec.ts`), with records named by verbs, a
+  GraphQL type and a form with a token. Vulnerable copy: all 12 planted write and read flaws and all 9
+  recovery flaws, and nothing else from these two steps. Fixed copy: no finding from them.
+- **One scan is enough now:** 10 recipes, 90 attempts and 265 requests through the ledger. 28 records made
+  and 28 removed. No request named a record that the scan had not made.
+- **Local names:** the same payment application, under its own name, over https.
+- **crAPI**, see the next section.
+- **Safeguards were broken on purpose**, one at a time. 40 of 42 were caught by a test. The other two are
+  second layers: with them gone, the check behind them still refuses.
+
+- **The whole suite:** 584 unit tests, and 69 end-to-end tests, not in one run. The full run had 58 pass
+  and 3 fail, which held back 8 more. Two failures were real: the probes refused by the wider guard filled
+  the scan page and pushed it wider than a phone. The third was an old number in a test. All three files
+  passed after the fix. The 3 crAPI tests ran apart, before that fix to the scan page. The 2 Juice Shop tests
+  were not run this time.
+
+### crAPI: an application that nobody here wrote
+
+OWASP crAPI, in local containers without a way out (`scanner-images/dev-targets/crapi`), scanned signed in
+as two customers on the Standard profile (`tests/e2e/crapi.spec.ts`, run with `CRAPI=1`). Its authors list
+18 challenges. **5 were proven.**
+
+| Challenge | Result |
+|---|---|
+| 1. Another user's vehicle | **Found.** Where it is, read by another customer |
+| 2. Another user's mechanic report | **Found** |
+| 3. Reset another user's password | **Found:** ten wrong codes in a row, and the right one of 4 figures still worked |
+| 4. An address that leaks other users' data | Missed. The forum shows the writer's e-mail and vehicle id. The access table marks it as holding others' records, and no finding says so |
+| 5, 10. An internal property of a video | Missed. Videos are sent as files, which are not supported |
+| 6. Flooding through "contact mechanic" | Not tested, on purpose (Rule 7) |
+| 7. Delete another user's video | Missed. The address for administrators is linked nowhere and nothing guesses it |
+| 8, 9. A free item, a higher balance | Missed. Setting fields that a form does not offer is not tested, and payments are on the "never" list |
+| 11. Make the server call another site | Missed. It takes a POST, which this profile does not send |
+| 12, 13. NoSQL and SQL injection in coupons | Missed. The same |
+| 14. An address without a sign-in check | **Found:** an order, read by a visitor |
+| 15. Forge a token | **Found:** a token with a wrong signature was accepted |
+| 16 to 18. The chatbot | Not run. It needs a paid AI service |
+
+Also found, and not on the list: a `.env` file with the database password that anybody can read, sessions
+that stay open after a reset, and an answer that tells which accounts exist. The findings that were a
+surprise (`.env` and the token) were checked by hand and are real.
+
+How much help it had:
+
+- **The addresses came from a recording** of what each customer's browser would ask for. The scan did not
+  join the vehicle id in the forum to the vehicle by itself. That is Phase 5.
+- **A person named the old reset address** (`/v2/`). crAPI's own page uses `/v3/`, which does have a limit.
+  There the check says "held", as it should.
+- **No write test ran.** Orders have no text to mark, posts cannot be changed or deleted, videos are files,
+  and a message to a mechanic is on the "never" list. Write tests are proven on our own app only.
+
+**It found a flaw in our own check.** crAPI answers a wrong code with a server error, and the recovery check
+gave up on that: 5 of 10 checks said "not known", among them the one for challenge 3. The proof was always
+whether the new password signs in, so an error no longer ends a check. "Held" after an error is said only
+when a valid token is seen to work afterwards. Five safeguards of this were broken on purpose, and all five
+were caught.
+
+### What it still cannot do
+
+- **What crAPI showed**, see above: addresses nobody links to, fields that a form does not offer, injection
+  in a POST while signed in, and a list that shows too much about others without a private text in it.
+- **The wider guard costs some probes.** On the Deep scan of the planted app it held back about 50 of
+  nuclei's requests, such as one that resets a WordPress site, and a few that try many parameter names at
+  once. The scan page says how many. The target's own addresses are still listed by name.
+- **The guard goes by names, in English, and not by intentions.** A GET that changes something under an
+  innocent name is opened. What a link says ("Delete") is read only while signed in. Use the avoid list.
+- **GraphQL:** no values inside the document, fragments, aliases or directives, no stored queries, and no
+  record that is made by GraphQL and read another way. A person has to shorten such a document first.
+- **Bodies:** no files (multipart), and no objects or lists as fields outside GraphQL. No ids in a query
+  string.
+- **Recovery:** 10 wrong codes show that there is no early limit, not that there is none. A lifetime can be
+  tested up to 60 minutes. Not tried: security questions, text messages, accounts with two-factor codes,
+  and a mailbox other than Mailpit.
+- **One owner per recipe**, and functions for administrators that are sent by POST, stay as they were.
+- **A record that is only readable as HTML** cannot be a recipe.

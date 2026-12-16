@@ -56,14 +56,14 @@ export async function confirmRecovery(db: Db, clock: Clock, who: Who, input: Rec
   const now = clock.now();
   const values = { settings: read.config, identityId: like.id, confirmedAt: now, confirmedBy: who.userId, updatedAt: now };
   await db.insert(recoveryChecks).values({ ...values, projectId: target.projectId, targetId: target.id, createdAt: now }).onConflictDoUpdate({ target: recoveryChecks.targetId, set: values });
-  const { email, mailbox, request, reset } = read.config;
+  const { email, second, lifetimeMinutes, mailbox, request, reset } = read.config;
   await logAction(db, clock, {
     action: "recovery_check.confirmed",
     subjectType: "target",
     subjectId: target.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { account: email, mailbox, request: `POST ${request.path}`, reset: `POST ${reset.path}` },
+    detail: { account: email, second: second ?? null, lifetimeMinutes: lifetimeMinutes ?? null, mailbox, request: `POST ${request.path}`, reset: `POST ${reset.path}` },
   });
   return { ok: true, value: undefined };
 }

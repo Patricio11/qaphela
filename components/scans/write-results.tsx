@@ -54,6 +54,9 @@ const CHECK: Record<RecoveryCheck, string> = {
   "link-host": "Where the link leads",
   answer: "Token in the answer",
   accounts: "Which accounts exist",
+  "other-account": "A token for another account",
+  lifetime: "How long a token lives",
+  guessing: "A limit on wrong codes",
 };
 const FOUND: Record<RecoveryResult["outcome"], string> = { weak: "Weak", unknown: "Not known", sound: "Held" };
 

@@ -24,9 +24,10 @@ import readline from "node:readline";
 import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
-import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "./identity.ts";
+import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
+import type { FormToken } from "./recipes.ts";
 import { type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
 import { isLocalHost } from "./recipes.ts";
 import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
@@ -186,8 +187,8 @@ export function methodAllowed(config: ProxyConfig, method: string): boolean {
 export const HOST_REFUSED = "host header not in scope:";
 /** How a refusal starts in the log when a header, the query or the body names another method, path or site than the request does (routing.ts). */
 export const ROUTE_REFUSED = "overrides the request:";
-/** How a refusal by the signed-in guard starts in the log. */
-export const GUARD_REFUSED = "not opened while signed in:";
+/** How a refusal by the guard starts in the log: an address that looks like it changes something, or ends the session. */
+export const GUARD_REFUSED = "not opened:";
 /** How a refusal by the canary ledger starts in the log. */
 export const WRITE_REFUSED = "change not allowed:";
 /** The reason once an identity's session is gone for good. */
@@ -220,7 +221,7 @@ function forwardedHostAllowed(config: ProxyConfig, value: string, probe = false)
   return config.allow.some((o) => normaliseHost(o.host) === host && (match[2] === undefined || o.port === Number(match[2])));
 }
 
-/** What a second method, path or site in a request is held to: what the request line is held to. `guard`: why a signed-in scan would not open a path. */
+/** What a second method, path or site in a request is held to: what the request line is held to. `guard`: why a scan would not open a path. */
 function routeRules(config: ProxyConfig, target: { secure: boolean; host: string; port: number; probe?: boolean }, guard: (path: string) => string | null = () => null): RouteRules {
   const rules: RouteRules = {
     method: (method) => methodAllowed(config, method),
@@ -294,6 +295,8 @@ interface Target {
   path: string;
   /** One of our own header checks. Only `probe` sets it, and only after it added a cache key. */
   probe?: boolean;
+  /** Read by the proxy itself, for a form token: never recorded. */
+  unseen?: boolean;
   /** A change that the ledger let through. Only `change` sets it: nothing that arrives on a socket can. */
   write?: WriteNote & { method: string };
 }
@@ -316,12 +319,15 @@ const strictAgent = new https.Agent({ keepAlive: true });
 
 /** Where a self-signed certificate is normal, and a session can be sent all the same. */
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1", "host.docker.internal"]);
+/** The computer Docker runs on. The worker maps a name here only when that computer's own hosts file does. */
+const DOCKER_HOST = "host.docker.internal";
+const isHere = (host: string, upstreamHost: string) => LOCAL.has(host) || upstreamHost === DOCKER_HOST;
 
 function openUpstream(target: Target, upstreamHost: string, method: string, headers: http.OutgoingHttpHeaders, signedIn: boolean): http.ClientRequest {
   const options = { host: upstreamHost, port: target.port, method, path: target.path, headers };
   if (!target.secure) return http.request({ ...options, agent: plainAgent });
   // The name asked for in the handshake is the registered host, never one a tool chose.
-  return https.request({ ...options, agent: signedIn && !LOCAL.has(target.host) ? strictAgent : secureAgent, ...(net.isIP(target.host) ? {} : { servername: target.host }) });
+  return https.request({ ...options, agent: signedIn && !isHere(target.host, upstreamHost) ? strictAgent : secureAgent, ...(net.isIP(target.host) ? {} : { servername: target.host }) });
 }
 
 const CONNECT_MS = 5_000;
@@ -375,7 +381,9 @@ export interface EgressServer extends http.Server {
    */
   probe(url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
   /** Send one change that the ledger has judged. Only the write step (ledger.ts) calls it. Scope, headers, query and body are checked here once more. */
-  change(method: string, url: string, headers: Record<string, string>, body: string | undefined, about: WriteNote): Promise<AskAnswer>;
+  change(method: string, url: string, headers: Record<string, string>, body: string | undefined, about: WriteNote, token?: FormToken): Promise<AskAnswer>;
+  /** Is the identity of this listener signed in? False for nobody. */
+  alive(): Promise<boolean>;
 }
 
 export type ProbeAnswer = AskAnswer & { key: string };
@@ -426,8 +434,9 @@ export function createEgressProxy(
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
-      const said = session ? learned.get(originOf(target) + path) : undefined;
-      return session?.guard(path) ?? (said === undefined ? null : `its link says "${said}"`);
+      if (!session) return visitorGuardReason(path);
+      const said = learned.get(originOf(target) + path);
+      return session.guard(path) ?? (said === undefined ? null : `its link says "${said}"`);
     };
     const guarded = guard(target.path);
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
@@ -458,7 +467,7 @@ export function createEgressProxy(
     session?.apply(headers);
     // Judged as they will be sent, the session's own headers included.
     const rules = target.write
-      ? { ...routeRules({ ...config, methods: [target.write.method] }, target, guard), path: () => "a change names one address only" }
+      ? { ...routeRules({ ...config, methods: [target.write.method] }, target, guard), path: () => "a change names one address only", ...(target.write.mutation ? { judgedMutation: true } : {}) }
       : routeRules(config, target, guard);
     const rerouted = queryRefusal(target.path, rules) ?? headerRefusal(headers, rules);
     if (rerouted) return refuseRoute(rerouted);
@@ -466,7 +475,7 @@ export function createEgressProxy(
     if (session) headers["accept-encoding"] = "identity";
 
     // A few recordings per method, path, parameter names and custom headers: the route is replayed, not each visit.
-    const record = target.write ? null : (extras.recorder?.() ?? null);
+    const record = target.write || target.unseen ? null : (extras.recorder?.() ?? null);
     const [pathname = "", search = ""] = target.path.split("?");
     const key = `${method} ${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")} ${Object.keys(toolHeaders).filter((name) => /^x-/i.test(name)).sort().join()}`;
     const before = recorded.get(key);
@@ -610,7 +619,7 @@ export function createEgressProxy(
   });
 
   // What comes out of a tunnel, decrypted or plain, is parsed as HTTP here and checked like any other request.
-  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean; write?: Target["write"] }>();
+  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean; unseen?: boolean; write?: Target["write"] }>();
   const inside = http.createServer((req, res) => {
     const tunnel = tunnels.get(req.socket);
     const path = req.url ?? "/";
@@ -677,13 +686,14 @@ export function createEgressProxy(
     else client.once("data", begin);
   });
 
-  const question = (raw: string, headers: Record<string, string>, probing = false, write?: NonNullable<Target["write"]> & { body?: string }): Promise<AskAnswer> =>
+  /** `unseen`: read by the proxy itself, for a form token. Not recorded, and handed back as it came. */
+  const question = (raw: string, headers: Record<string, string>, probing = false, write?: NonNullable<Target["write"]> & { body?: string }, unseen = false): Promise<AskAnswer> =>
     new Promise((resolve, reject) => {
       const url = new URL(raw);
       const secure = url.protocol === "https:";
       if (!secure && url.protocol !== "http:") throw new Error("Only http and https can be asked.");
       const [client, serverSide] = duplexPair();
-      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: { method: write.method, op: write.op, record: write.record } } : {}) });
+      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: { method: write.method, op: write.op, record: write.record, mutation: write.mutation } } : {}), ...(unseen ? { unseen } : {}) });
       inside.emit("connection", serverSide);
       const request = http.request({
         createConnection: () => client as net.Socket,
@@ -706,7 +716,7 @@ export function createEgressProxy(
           if (!res.complete) reject(new Error("the answer was cut off"));
         });
         res.on("end", () => {
-          const strike = (value: string) => (session?.secrets() ?? []).reduce((out, secret) => out.split(secret).join("****"), value);
+          const strike = (value: string) => (unseen ? [] : (session?.secrets() ?? [])).reduce((out, secret) => out.split(secret).join("****"), value);
           const plain = Object.entries(res.headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, Array.isArray(value) ? value.map(strike) : strike(value)] as const]));
           resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(plain), body: strike(Buffer.concat(chunks).toString("utf8")), truncated: text && size > ASK_BODY });
         });
@@ -714,7 +724,45 @@ export function createEgressProxy(
       request.end(write?.body);
     });
 
-  const change = (method: string, url: string, headers: Record<string, string>, body: string | undefined, about: WriteNote) => question(url, headers, false, { method, body, ...about });
+  /** A fresh form token, and for nobody the cookies that came with it: the two belong together. */
+  const fetchToken = async (origin: string, { page, from }: FormToken): Promise<{ value: string; cookie: string | null }> => {
+    const jar = new CookieJar();
+    let at = origin + page;
+    let answer = await question(at, { accept: "text/html" }, false, undefined, true);
+    const keep = () => !session && jar.absorb([answer.headers["set-cookie"] ?? []].flat(), now().getTime());
+    keep();
+    // A visitor is often sent on to the page to sign in, and that page has a token of its own.
+    for (let hop = 0; hop < 3 && answer.status >= 300 && answer.status < 400; hop++) {
+      const to = URL.canParse(String(answer.headers.location), at) ? new URL(String(answer.headers.location), at) : null;
+      if (to?.origin !== origin) break;
+      at = to.toString();
+      const cookie = jar.header();
+      answer = await question(at, { accept: "text/html", ...(cookie ? { cookie } : {}) }, false, undefined, true);
+      keep();
+    }
+    const value = from.place === "cookie" ? cookieValue((session ? session.credentials().cookies : jar.all())[from.name]) : tokenOnPage(answer.body, from.place, from.name);
+    if (!value || answer.headers[DENIED_HEADER] !== undefined) throw new WriteRefused(`no form token was found on ${page}, so the request was not sent`);
+    return { value, cookie: jar.header() };
+  };
+
+  const change: EgressServer["change"] = async (method, url, headers, body, about, token) => {
+    if (!token) return question(url, headers, false, { method, body, ...about });
+    const { origin } = new URL(url);
+    const { value, cookie } = await fetchToken(origin, token);
+    const sent: Record<string, string> = { ...headers, origin, referer: origin + token.page, ...(cookie ? { cookie } : {}) };
+    let filled = body;
+    if (token.to.place === "header") sent[token.to.name.toLowerCase()] = value;
+    else if (body === undefined) {
+      // A delete without a body of its own: the token is all it carries.
+      sent["content-type"] = "application/x-www-form-urlencoded";
+      filled = new URLSearchParams([[token.to.name, value]]).toString();
+    } else if (sent["content-type"] === "application/json") filled = JSON.stringify({ ...(JSON.parse(body) as object), [token.to.name]: value });
+    else filled = `${body}&${new URLSearchParams([[token.to.name, value]]).toString()}`;
+    const answer = await question(url, sent, false, { method, body: filled, ...about });
+    const strike = (text: string) => [value, encodeURIComponent(value)].reduce((out, secret) => (secret.length < 6 ? out : out.split(secret).join("****")), text);
+    return { ...answer, body: strike(answer.body), headers: Object.fromEntries(Object.entries(answer.headers).map(([name, one]) => [name, Array.isArray(one) ? one.map(strike) : strike(one)])) };
+  };
+  const alive = () => session?.verify() ?? Promise.resolve(false);
   const ask = (raw: string, headers: Record<string, string> = {}) => question(raw, Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name))));
   const keys = new Set<string>();
   const probe = async (raw: string, headers: Record<string, string> = {}, key?: string): Promise<ProbeAnswer> => {
@@ -730,7 +778,7 @@ export function createEgressProxy(
     return { ...(await question(url.toString(), lower, true)), key: used };
   };
 
-  return Object.assign(server, { ask, probe, change });
+  return Object.assign(server, { ask, probe, change, alive });
 }
 
 /**
@@ -818,7 +866,7 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
       if (request.body !== undefined) headers["content-length"] = Buffer.byteLength(request.body);
       // Credentials never go over a connection that could be anyone's. A local address is exempt: there a self-signed certificate is normal.
       const options = { host: decision.upstreamHost, port: target.port, method: request.method, path: target.path, headers, agent: false as const };
-      const local = LOCAL.has(target.host);
+      const local = isHere(target.host, decision.upstreamHost);
       const attempt = (retried: boolean) => {
         const outgoing = secure ? https.request({ ...options, rejectUnauthorized: !local, ...(net.isIP(target.host) ? {} : { servername: target.host }) }) : http.request(options);
         let stalled = false;
@@ -858,8 +906,8 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
 
 const MAIL_BODY = 1024 * 1024;
 
-/** Reads a Mailpit: the messages to one address, and nothing else in it. Only GET, only its two addresses. */
-export function createMailReader(recovery: NonNullable<ProxyConfig["recovery"]>, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date()): () => Promise<Mail[]> {
+/** Reads a Mailpit: the messages to a throwaway account, and nothing else in it. Only GET, only its two addresses. */
+export function createMailReader(recovery: NonNullable<ProxyConfig["recovery"]>, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date()): (account: string) => Promise<Mail[]> {
   const box = new URL(recovery.mailbox);
   const known = new Map<string, Mail>();
   const read = (path: string, query = "") =>
@@ -891,10 +939,11 @@ export function createMailReader(recovery: NonNullable<ProxyConfig["recovery"]>,
       request.on("error", (error) => fail(error.message));
       request.end();
     });
-  return async () => {
-    const list = (await read("/api/v1/search", `?query=${encodeURIComponent(`to:"${recovery.email}"`)}&limit=50`)) as { messages?: { ID?: unknown; To?: { Address?: unknown }[] }[] };
+  return async (account) => {
+    if (account !== recovery.email && account !== recovery.second) throw new Error("that is not a throwaway account");
+    const list = (await read("/api/v1/search", `?query=${encodeURIComponent(`to:"${account}"`)}&limit=50`)) as { messages?: { ID?: unknown; To?: { Address?: unknown }[] }[] };
     // The search finds an address inside another one, so the recipient is compared here.
-    const own = (Array.isArray(list.messages) ? list.messages : []).filter((one) => Array.isArray(one.To) && one.To.some((to) => String(to?.Address).toLowerCase() === recovery.email.toLowerCase()));
+    const own = (Array.isArray(list.messages) ? list.messages : []).filter((one) => Array.isArray(one.To) && one.To.some((to) => String(to?.Address).toLowerCase() === account.toLowerCase()));
     const mails: Mail[] = [];
     for (const { ID } of own) {
       const id = String(ID);

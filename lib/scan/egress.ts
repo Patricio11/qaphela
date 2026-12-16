@@ -7,6 +7,7 @@ import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
 import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import { localNames } from "./local-names";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
@@ -22,12 +23,13 @@ const DOCKER_HOST = "host.docker.internal";
  * Inside a container, `localhost` is the container itself. A target registered at
  * `localhost:3000` lives on the Docker host, so the proxy is told to send loopback names there.
  * The scanner still asks for `localhost`, so URLs in findings are the ones the user registered.
+ * `localNames`: other names this computer's hosts file gives to this computer (local-names.ts).
  */
-export function proxyConfigFor(scope: Scope, intrusive = false): ProxyConfig {
+export function proxyConfigFor(scope: Scope, intrusive = false, localNames: string[] = []): ProxyConfig {
   const allow = egressAllowlist(scope);
   const hostMap: Record<string, string> = {};
   for (const origin of allow) {
-    if (LOOPBACK.has(origin.host)) hostMap[origin.host] = DOCKER_HOST;
+    if (LOOPBACK.has(origin.host) || localNames.includes(origin.host)) hostMap[origin.host] = DOCKER_HOST;
   }
   return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS, ...(scope.overrideNames?.length ? { overrideNames: scope.overrideNames } : {}) };
 }
@@ -57,6 +59,8 @@ export interface EgressProxy {
   entries: ProxyLogEntry[];
   /** Requests and answers recorded since this list was last emptied. Not redacted yet: never log them. */
   exchanges: RecordedExchange[];
+  /** Names of the scope that mean this computer, beside localhost. */
+  localNames: string[];
   /** The certificate (not the key) of this scan's own authority, for a tool that checks certificates. */
   ca: string;
   /** Record what goes through from now on, or stop. */
@@ -112,6 +116,7 @@ export async function startEgressProxy(
   options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
+  const own = await localNames(options.scope.origins.map((origin) => origin.host));
   const entries: ProxyLogEntry[] = [];
   const exchanges: RecordedExchange[] = [];
   const waiting = new Map<string, (reply: ProxyReply) => void>();
@@ -126,7 +131,7 @@ export async function startEgressProxy(
       egressNetwork: "bridge",
       extraHosts: [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false, own), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -217,6 +222,7 @@ export async function startEgressProxy(
     relayPorts,
     entries,
     exchanges,
+    localNames: own,
     ca,
     service,
     record: (on) => command({ cmd: "record", on }),
@@ -248,7 +254,7 @@ export async function startEgressProxy(
       return reply.facts;
     },
     async checkRecovery() {
-      const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS);
+      const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS + (options.recovery?.lifetimeMinutes ?? 0) * 60_000);
       if (reply.event !== "recovery-facts" || !reply.ok) throw new Error(reply.event === "recovery-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },

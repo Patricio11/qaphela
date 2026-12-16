@@ -60,7 +60,8 @@ export function RecoveryDialog({ targetId, initial, identities, trigger }: { tar
       <DialogContent title="Account recovery" description="{email}, {token} and {password} stand for what Qaphela fills in. The passwords are made up and never kept.">
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Input label="Throwaway account" mono {...field("email")} placeholder="throwaway@example.com" hint="Its address has to be at example.com, or end in .test or .example, so it can never be a person's." />
-          <Input label="Mailbox" mono {...field("mailbox")} hint="A Mailpit on this computer or a private network. Qaphela only reads the messages to this account." />
+          <Input label="Second throwaway account (optional)" mono {...field("second")} placeholder="second@example.com" hint="To see whether a token of the first account works for another." />
+          <Input label="Mailbox" mono {...field("mailbox")} hint="A Mailpit on this computer or a private network. Qaphela only reads the messages to these accounts." />
           <Select label="The account signs in like" options={identities} value={input.identityId} onValueChange={set("identityId")} error={errors.identityId} />
           <Input label="Ask for a reset: POST to" mono {...field("requestPath")} />
           <Select label="Ask for a reset: sent as" options={TYPES} value={input.requestType} onValueChange={set("requestType")} />
@@ -70,6 +71,7 @@ export function RecoveryDialog({ targetId, initial, identities, trigger }: { tar
           <Input label="Set the password: POST to" mono {...field("resetPath")} hint="The address the form or the page sends to. It may hold {token}." />
           <Select label="Set the password: sent as" options={TYPES} value={input.resetType} onValueChange={set("resetType")} />
           <Textarea label="Set the password: fields" mono rows={5} {...field("resetFields")} />
+          <Input label="A token ends after (minutes, optional)" inputMode="numeric" {...field("lifetimeMinutes")} hint="From 1 to 60. The scan waits that long and then tries an unused token." />
           <div className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
             <p className="text-ink">Set the application to send its mail to the mailbox above, and to nothing else. Qaphela also asks for resets of made-up addresses at the same domain.</p>
             <Checkbox label={RECOVERY_CONFIRMATION} checked={confirmed} onCheckedChange={setConfirmed} error={errors.confirmed} />

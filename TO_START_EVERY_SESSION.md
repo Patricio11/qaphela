@@ -107,8 +107,16 @@ login screen until Phase 11.
   update: the old one finishes its scan and ends. A worker that meets a scan planned by a newer
   version puts it back in the queue and ends. Workers from before 2026-12-16 do not know this and
   have to be stopped by hand, once.
-- **Next: Phase 3D, changing what is not yours. The build order is 3, 5, 4, then 6 onwards**
-  (roadmap v0.4, agreed 2026-12-15).
+- **Phase 3D (Changing what is not yours) built 2026-12-16, Phase 3 not complete.**
+  On a target marked disposable, write tests with records the scan makes itself, through a ledger in the
+  proxy (`ledger.ts`, `recipes.ts`, `graphql.ts`), and account recovery with throwaway accounts and a
+  local mailbox. Known-answer apps: `tests/fixtures/write-app.mjs`, a vulnerable and a fixed copy, and
+  crAPI (`scanner-images/dev-targets/crapi`). See `docs/completed/PHASE_3_PROGRESS.md`.
+- **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
+- **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
+  not (`identity.ts`). It goes by names only.
+- **Still open in Phase 3:** 3E (the second sign-in step), and the route inventory for Laravel. After it
+  the order is in `ROADMAP.md`.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
@@ -261,8 +269,8 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    theirs, and never in the default profile. If a check's only way to prove a bug is to cause harm,
    it is reported as "needs manual testing", not run.
 
-   **One exception, agreed 2026-12-15: write tests on a disposable target** (roadmap Phase 3D, not
-   built yet). A disposable target holds only test data and can be reset. The person says so in a
+   **One exception, agreed 2026-12-15: write tests on a disposable target** (roadmap Phase 3D,
+   built 2026-12-16). A disposable target holds only test data and can be reset. The person says so in a
    separate, audited confirmation, off by default, which Deep does not switch on. There, a check may
    change or delete **only a record Qaphela itself created in that scan**. It never changes a role, a
    permission or a password of an existing account, never makes a payment, never messages a person,

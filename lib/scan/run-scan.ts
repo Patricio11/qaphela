@@ -119,7 +119,8 @@ export async function requestCancel(db: Db, clock: Clock, input: { scanId: strin
   });
 }
 
-export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"] {
+/** `turns`: where in the list each step began, and whether it asks for addresses of its own making. */
+export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number; probes: boolean }[] = []): ScanSummary["egress"] {
   // "Refused" alone means: it was going somewhere that is not the target. The other refusals are listed for what they are.
   const of = (kind: RefusalKind) => entries.filter((e) => refusalKind(e) === kind);
   const address = of("address");
@@ -128,7 +129,14 @@ export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"]
   const paths = of("path").length;
   const refusedMethods: Record<string, number> = {};
   for (const e of of("method")) refusedMethods[e.method] = (refusedMethods[e.method] ?? 0) + 1;
-  const guardedPaths = [...new Set(of("signed-in").map((e) => cleanUrl(`http://path.invalid${e.path ?? "/"}`).replace("http://path.invalid", "")))].sort().slice(0, 50);
+  const guarded = { target: new Set<string>(), probes: new Set<string>() };
+  for (const [index, e] of entries.entries()) {
+    if (refusalKind(e) !== "signed-in") continue;
+    const made = turns.findLast((turn) => turn.from <= index)?.probes ?? false;
+    guarded[made ? "probes" : "target"].add(cleanUrl(`http://path.invalid${e.path ?? "/"}`).replace("http://path.invalid", ""));
+  }
+  const guardedPaths = [...guarded.target].sort().slice(0, 50);
+  const guardedProbes = [...guarded.probes].filter((path) => !guarded.target.has(path)).length;
   const certError = entries.find((e) => e.certError)?.certError;
   return {
     allowed: entries.filter((e) => e.decision === "allow").length,
@@ -139,6 +147,7 @@ export function summariseEgress(entries: ProxyLogEntry[]): ScanSummary["egress"]
     ...(overrides > 0 ? { refusedOverrides: overrides } : {}),
     ...(paths > 0 ? { refusedPaths: paths } : {}),
     ...(guardedPaths.length > 0 ? { guardedPaths } : {}),
+    ...(guardedProbes > 0 ? { guardedProbes } : {}),
     ...(certError ? { certError } : {}),
   };
 }
@@ -233,6 +242,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let error: string | null = null;
   let stepsFailed = 0;
   let egress: ProxyLogEntry[] = [];
+  const turns: { from: number; probes: boolean }[] = [];
   let running: EgressProxy | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
@@ -272,6 +282,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       }
       const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), onLog: proxyStep.logger.sink }, docker);
       running = started;
+      if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
       recordings.push(started.exchanges);
       const allowed = scope.origins.map((o) => `${o.host}:${o.port}`).join(", ");
@@ -283,7 +294,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const step = stepAt(index + 1, tool.tool);
       if (!step) continue;
       // What the crawl and each identity request is recorded for replay. What the scanners make up is not.
-      proxy.record(tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana");
+      const ofTheTarget = tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana";
+      proxy.record(ofTheTarget);
+      turns.push({ from: egress.length, probes: !ofTheTarget });
       const env: ToolEnv = {
         ctx,
         docker,
@@ -334,7 +347,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
-    let summary: ScanSummary = { egress: summariseEgress(egress), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);

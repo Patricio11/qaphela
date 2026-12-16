@@ -258,7 +258,9 @@ does not nag once Docker is back.
   The scan page lists test records with a word each: Removed, Left behind, Still there, Not made.
   When an address has no `{id}`, the dialog asks which field of the body names the record. "Who may read
   such a record" starts at "Others may read it, or not sure"; only with "Only its owner" is reading
-  tested, and up to five more reads by POST can be added.
+  tested, and up to five more reads by POST can be added. "Fields are sent as" also offers GraphQL, with a
+  document for each request, and a form token has its own three fields: the page, where it is found and
+  where it goes.
 
 - **Write test results (Phase 3D).** On the scan page, right under the findings: "Write tests", one row
   per attempt with a word first, never colour alone: Got through, For you to judge (an administrator
@@ -267,7 +269,8 @@ does not nag once Docker is back.
 
 - **Account recovery (Phase 3D).** A panel on the write recipes page: the throwaway account, the mailbox
   and the two requests, with Confirmed, Not confirmed or Needs changes. The dialog says that the
-  application's mail has to go to the local mailbox and nowhere else. Its box is never pre-ticked.
+  application's mail has to go to the local mailbox and nowhere else. Its box is never pre-ticked. A
+  second throwaway account and the minutes a token lives are optional, each with the check it is for.
 
 - **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
   never colour alone: Allowed, Withheld (it answered, without the private value), Refused, Not tested,

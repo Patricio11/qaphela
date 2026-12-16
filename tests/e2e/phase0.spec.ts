@@ -46,7 +46,7 @@ test.describe("Docker and the self-test", () => {
   test("the health panel lists every pinned image as present", async ({ page }) => {
     await page.goto("/integrations");
     await expect(page.getByText(/Docker engine .* reachable/)).toBeVisible();
-    for (const image of ["hello-world:linux", "projectdiscovery/httpx:v1.7.1", "qaphela/egress-proxy:0.9.0", "projectdiscovery/katana:v1.9.0", "zaproxy/zap-stable:2.17.1", "qaphela/nuclei:3.11.1-t10.5.4-r2", "qaphela/oob:0.1.0"]) {
+    for (const image of ["hello-world:linux", "projectdiscovery/httpx:v1.7.1", "qaphela/egress-proxy:0.10.0", "projectdiscovery/katana:v1.9.0", "zaproxy/zap-stable:2.17.1", "qaphela/nuclei:3.11.1-t10.5.4-r2", "qaphela/oob:0.1.0"]) {
       await expect(page.getByRole("row", { name: new RegExp(image) })).toContainText("Present");
     }
   });

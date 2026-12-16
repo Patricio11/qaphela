@@ -5,7 +5,7 @@ import { exchanges, targets, writeRecipes } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { NEVER, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { NEVER, requestName, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { type RecipeInput, recipeOf } from "./input";
 import { disposableProblem, recipeProblemOn } from "./permission";
 import { fromTraffic, type Proposal } from "./proposals";
@@ -82,20 +82,20 @@ export async function confirmRecipe(db: Db, clock: Clock, who: Who & { recipeId:
   const [twin] = await db
     .select({ id: writeRecipes.id })
     .from(writeRecipes)
-    .where(and(eq(writeRecipes.targetId, target.id), sql`${createPath} = ${read.recipe.create.path}`, ne(writeRecipes.id, row.id)))
+    .where(and(eq(writeRecipes.targetId, target.id), sql`${createPath} = ${read.recipe.create.path}`, sql`coalesce(${writeRecipes.recipe}->'create'->>'query', '') = ${read.recipe.create.query ?? ""}`, ne(writeRecipes.id, row.id)))
     .limit(1);
   if (twin) return { ok: false, error: "Another recipe already creates records at that address." };
   const now = clock.now();
   await db.update(writeRecipes).set({ recipe: read.recipe, confirmedAt: now, confirmedBy: who.userId, updatedAt: now }).where(eq(writeRecipes.id, row.id));
   // The fields by name only: a person may have typed anything as a value.
-  const { create, read: back, update, remove, lookups = [], ownerOnly = false } = read.recipe;
+  const { create, read: back, update, remove, lookups = [], ownerOnly = false, formToken } = read.recipe;
   await logAction(db, clock, {
     action: "write_recipe.confirmed",
     subjectType: "write_recipe",
     subjectId: row.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { targetId: target.id, create: `POST ${create.path}`, fields: Object.keys(create.fields), update: update ? `${update.method} ${update.path}` : null, delete: remove ? `${remove.method} ${remove.path}` : null, read: `${back.post ? "POST" : "GET"} ${back.path}`, reads: lookups.map((one) => `POST ${one.path}`), ownerOnly },
+    detail: { targetId: target.id, create: requestName("POST", create.path, create.query), fields: Object.keys(create.fields), update: update ? requestName(update.method, update.path, update.query) : null, delete: remove ? requestName(remove.method, remove.path, remove.body?.query) : null, read: requestName(back.post ? "POST" : "GET", back.path, back.post?.query), reads: lookups.map((one) => requestName("POST", one.path, one.query)), formToken: formToken ? `${formToken.page} to ${formToken.to.name}` : null, ownerOnly },
   });
   return { ok: true, value: undefined };
 }

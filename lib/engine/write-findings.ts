@@ -1,8 +1,9 @@
-import { type Lookup, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { type Lookup, recipeType, recordPath, requestName, type SendType, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Subject } from "./access";
 import { maskedBody } from "./access-parts";
 import { fingerprint } from "./fingerprint";
 import type { ObservationDraft } from "./types";
+import { graphqlRoot, nested } from "@/scanner-images/egress-proxy/graphql";
 
 /** How what the write tests prove is written down. Pure. The other values of a recipe are never shown: a person may have typed anything there. */
 
@@ -11,14 +12,17 @@ const BOLA = "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object
 const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : `${subject.label} (${subject.role})`);
 const weakness = (viewer: Subject, signedIn: string) => (viewer.id === null ? "CWE-306" : signedIn);
 
+/** Every GraphQL request has the same address, so what it calls there is what tells one finding from another. */
+const paramOf = (idField: string | undefined, query: string | undefined) => (query ? `${graphqlRoot(query) ?? ""}.${idField ?? ""}` : idField);
+
 /** The request as it was sent, with the id and the marker, and every other value masked. */
-function requestText(method: string, url: URL, viewer: Subject, send: { type: "json" | "form"; fields: Record<string, unknown> } | null, shown: Record<string, string>): string {
+function requestText(method: string, url: URL, viewer: Subject, send: { type: SendType; query?: string; fields: Record<string, unknown> } | null, shown: Record<string, string>): string {
   const lines = [`${method} ${url.pathname} HTTP/1.1`, `host: ${url.host}`];
-  if (send) lines.push(`content-type: ${send.type === "json" ? "application/json" : "application/x-www-form-urlencoded"}`);
+  if (send) lines.push(`content-type: ${recipeType(send)}`);
   lines.push(viewer.id === null ? "(no session)" : `(the session of ${viewer.label})`);
   if (send) {
     const fields = Object.keys(send.fields).map((name): [string, string] => [name, shown[name] ?? "****"]);
-    lines.push("", send.type === "json" ? JSON.stringify(Object.fromEntries(fields)) : fields.map((pair) => pair.join("=")).join("&"));
+    lines.push("", send.type === "graphql" ? JSON.stringify({ query: send.query, variables: nested(fields) }) : send.type === "json" ? JSON.stringify(Object.fromEntries(fields)) : fields.map((pair) => pair.join("=")).join("&"));
   }
   return lines.join("\n");
 }
@@ -42,13 +46,14 @@ export function changeDraft({ origin, action, recipe, owner, viewer, id, status,
   const { method = "", path = "" } = (updating ? recipe.update : recipe.remove) ?? {};
   const body = (updating ? recipe.update : recipe.remove?.body) ?? null;
   const idField = body?.idField;
+  const request = requestName(method, path, body?.query);
   const done = updating ? "changed" : "deleted";
   const who = reader(viewer);
   return {
     tool: TOOL,
     ruleId: `writes:${action}`,
     toolSeverity: null,
-    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: `write-${action}`, url: path, method, param: idField }),
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: `write-${action}`, url: path, method, param: paramOf(idField, body?.query) }),
     title: `A record can be ${done} by someone it does not belong to`,
     category: "access_control",
     cwe: weakness(viewer, "CWE-639"),
@@ -61,7 +66,7 @@ export function changeDraft({ origin, action, recipe, owner, viewer, id, status,
     confidence: "high",
     verification: "verified",
     description: [
-      `${owner.label} made a test record. ${who.charAt(0).toUpperCase()}${who.slice(1)} sent ${method} ${path} for it, and when ${owner.label} looked again the record was ${updating ? "changed" : "gone"}. It happened twice.`,
+      `${owner.label} made a test record. ${who.charAt(0).toUpperCase()}${who.slice(1)} sent ${request} for it, and when ${owner.label} looked again the record was ${updating ? "changed" : "gone"}. It happened twice.`,
       ` The server does not check whose the record is before it is ${done}.`,
       status >= 400 ? ` It answered ${status}, as if it had refused, and did it all the same.` : "",
       idField ? ` The record is named by ${idField} in the body.` : "",
@@ -102,12 +107,13 @@ export function readDraft({ origin, recipe, post, owner, viewer, marker, id, ans
   const path = post?.path ?? recipe.read.path;
   const list = post !== null && post.idField === null;
   const param = post?.idField ?? undefined;
+  const request = requestName(method, path, post?.query);
   const masked = maskedBody(answer.body, [marker]);
   return {
     tool: TOOL,
     ruleId: list ? "writes:list" : "writes:read",
     toolSeverity: null,
-    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: list ? "access-function" : "access-object", url: path, method, param }),
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: list ? "access-function" : "access-object", url: path, method, param: paramOf(param, post?.query) }),
     title: list ? "A list or search gives records to someone they do not belong to" : "A record can be read by someone it does not belong to",
     category: "access_control",
     cwe: weakness(viewer, list ? "CWE-285" : "CWE-639"),
@@ -117,7 +123,7 @@ export function readDraft({ origin, recipe, post, owner, viewer, marker, id, ans
     confidence: "high",
     verification: "verified",
     description: [
-      `${owner.label} made a test record with a random text in it. That text came back to ${reader(viewer)} at ${method} ${path}, twice.`,
+      `${owner.label} made a test record with a random text in it. That text came back to ${reader(viewer)} at ${request}, twice.`,
       list ? " The list or search is not limited to what the reader may see." : ` The server finds the record by ${param ? `${param} in the body` : "the identifier in the address"} and does not check whose it is. A request for a record that does not exist did not show the text.`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
       " A person said in the recipe that only the owner may read such a record.",

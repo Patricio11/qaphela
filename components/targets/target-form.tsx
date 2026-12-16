@@ -90,7 +90,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
             placeholder="http://localhost:3000"
             defaultValue={target?.baseUrl}
             error={errors.baseUrl}
-            hint="The scan may reach this host and port and no other. A localhost address means this machine."
+            hint="The scan may reach this host and port and no other. A localhost address means this machine, and so does a name its hosts file gives to 127.0.0.1."
             autoComplete="off"
             inputMode="url"
             required

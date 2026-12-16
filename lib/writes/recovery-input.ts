@@ -5,6 +5,10 @@ import { fieldsOf } from "./input";
 
 export interface RecoveryInput {
   email: string;
+  /** Empty: none. */
+  second: string;
+  /** Empty: not tested. */
+  lifetimeMinutes: string;
   mailbox: string;
   identityId: string;
   requestPath: string;
@@ -18,10 +22,12 @@ export interface RecoveryInput {
 }
 
 export const RECOVERY_CONFIRMATION =
-  "This account exists only for this test. Its password may be changed and thrown away, and the application sends its messages to the mailbox above.";
+  "These accounts exist only for this test. Their passwords may be changed and thrown away, and the application sends its messages to the mailbox above.";
 
 export const EMPTY_RECOVERY: RecoveryInput = {
   email: "",
+  second: "",
+  lifetimeMinutes: "",
   mailbox: "http://localhost:8025",
   identityId: "",
   requestPath: "",
@@ -38,6 +44,8 @@ export function recoveryInputOf(config: RecoveryConfig, identityId: string | nul
   const { request, reset, token } = config;
   return {
     email: config.email,
+    second: config.second ?? "",
+    lifetimeMinutes: String(config.lifetimeMinutes ?? ""),
     mailbox: config.mailbox,
     identityId: identityId ?? "",
     requestPath: request.path,
@@ -63,5 +71,5 @@ export function recoveryOf(input: RecoveryInput, signIn: RecoveryConfig["signIn"
   const reset = send(input.resetPath, input.resetType, input.resetFields, "resetFields");
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   const token: RecoveryConfig["token"] = input.tokenPlace === "path" || input.tokenPlace === "code" ? { place: input.tokenPlace } : { place: "query", name: input.tokenName.trim() };
-  return { ok: true, config: { email: input.email.trim(), mailbox: input.mailbox.trim().replace(/\/$/, ""), request, reset, token, signIn } };
+  return { ok: true, config: { email: input.email.trim(), ...(input.second.trim() ? { second: input.second.trim() } : {}), ...(input.lifetimeMinutes.trim() ? { lifetimeMinutes: Number(input.lifetimeMinutes) } : {}), mailbox: input.mailbox.trim().replace(/\/$/, ""), request, reset, token, signIn } };
 }

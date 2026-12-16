@@ -41,7 +41,8 @@ function httpEvidence(result: HttpxResult, url: string, highlightHeader?: string
 /** "Nginx:1.18.0" as httpx reports it, to "Nginx 1.18.0". */
 const techName = (tech: string) => tech.replace(":", " ");
 
-export function normaliseHttpx(results: HttpxResult[]): ObservationDraft[] {
+/** `localNames`: names that mean this computer, beside localhost. */
+export function normaliseHttpx(results: HttpxResult[], localNames: string[] = []): ObservationDraft[] {
   const drafts: ObservationDraft[] = [];
 
   for (const result of results) {
@@ -126,7 +127,7 @@ export function normaliseHttpx(results: HttpxResult[]): ObservationDraft[] {
     } catch {
       parsed = null;
     }
-    if (parsed && parsed.protocol === "http:" && !LOCAL_HOSTS.has(parsed.hostname.toLowerCase())) {
+    if (parsed && parsed.protocol === "http:" && !LOCAL_HOSTS.has(parsed.hostname.toLowerCase()) && !localNames.includes(parsed.hostname.toLowerCase())) {
       drafts.push({
         tool: TOOL,
         ruleId: "httpx:plain-http",

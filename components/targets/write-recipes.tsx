@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { type LookupInput, namedInBody, NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
+import { type LookupInput, namedInBody, NO_TOKEN, NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
 import { MAX_SPEC_BYTES } from "@/lib/writes/limits";
 import { MOST_LOOKUPS } from "@/scanner-images/egress-proxy/recipes";
 
@@ -69,7 +69,20 @@ export function FindRecipes({ targetId }: { targetId: string }) {
 const TYPES = [
   { value: "json", label: "JSON" },
   { value: "form", label: "Form" },
+  { value: "graphql", label: "GraphQL" },
 ];
+const TOKEN_FROM = [
+  { value: NO_TOKEN, label: "None" },
+  { value: "input", label: "A hidden field of a page" },
+  { value: "meta", label: "A meta tag of a page" },
+  { value: "cookie", label: "A cookie" },
+];
+const TOKEN_TO = [
+  { value: "field", label: "A field" },
+  { value: "header", label: "A header" },
+];
+const QUERY_HINT = "One operation, with every value as a variable.";
+const VARIABLES_HINT = "The variables as one JSON object. Write input.title for a value inside another.";
 const ID_PLACES = [
   { value: "json", label: "A field of the answer" },
   { value: "location", label: "The Location header" },
@@ -111,6 +124,9 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
     setProblem(undefined);
   };
   const field = (name: TextName) => ({ name, value: input[name], onChange: (event: { target: { value: string } }) => set(name)(event.target.value), error: errors[name], autoComplete: "off" });
+  // Every GraphQL request goes to one address and is a POST, so neither is asked for again.
+  const graphql = input.type === "graphql";
+  const query = (name: TextName, what: string) => (graphql ? <Textarea label={`${what}: document`} mono rows={4} {...field(name)} hint={QUERY_HINT} /> : null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     startTransition(async () => {
@@ -135,13 +151,19 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
           <Input label="Name" {...field("name")} />
           <Select label="Fields are sent as" options={TYPES} value={input.type} onValueChange={set("type")} />
           <Input label="Create: POST to" mono {...field("createPath")} />
-          <Textarea label="Create: fields" mono rows={5} {...field("createFields")} hint="One JSON object. Use harmless values. Leave out fields that are not needed." />
+          {query("createQuery", "Create")}
+          <Textarea label="Create: fields" mono rows={5} {...field("createFields")} hint={graphql ? VARIABLES_HINT : "One JSON object. Use harmless values. Leave out fields that are not needed."} />
           <Input label="Field for the marker" mono {...field("markerField")} hint="A text field of the record. Qaphela writes a random marker in it, and recognises the record by it." />
           <Select label="Where the new record's id is" options={ID_PLACES} value={input.idPlace} onValueChange={set("idPlace")} />
           {input.idPlace === "json" ? <Input label="Id field" mono {...field("idField")} hint="With dots for a field inside another, such as data.id." /> : null}
-          <Select label="Read back with" options={READS} value={input.readMethod} onValueChange={set("readMethod")} />
-          <Input label="Read back: address" mono {...field("readPath")} hint="It has to answer with JSON." />
-          {input.readMethod === "POST" ? (
+          {graphql ? null : (
+            <>
+              <Select label="Read back with" options={READS} value={input.readMethod} onValueChange={set("readMethod")} />
+              <Input label="Read back: address" mono {...field("readPath")} hint="It has to answer with JSON." />
+            </>
+          )}
+          {query("readQuery", "Read back")}
+          {graphql || input.readMethod === "POST" ? (
             <>
               <Textarea label="Read back: fields" mono rows={3} {...field("readFields")} hint="With an example of an id, written as the application writes it: 1 or &quot;1&quot;." />
               <Input label="Read back: id field" mono {...field("readIdField")} hint={ID_HINT} />
@@ -151,17 +173,28 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
           <Select label="Update" options={UPDATES} value={input.updateMethod} onValueChange={set("updateMethod")} />
           {input.updateMethod !== NONE ? (
             <>
-              <Input label="Update: address" mono {...field("updatePath")} />
+              {graphql ? null : <Input label="Update: address" mono {...field("updatePath")} />}
+              {query("updateQuery", "Update")}
               <Textarea label="Update: fields" mono rows={4} {...field("updateFields")} hint="The marker field has to be one of them." />
-              {namedInBody(input.updatePath) ? <Input label="Update: id field" mono {...field("updateIdField")} hint={ID_HINT} /> : null}
+              {graphql || namedInBody(input.updatePath) ? <Input label="Update: id field" mono {...field("updateIdField")} hint={ID_HINT} /> : null}
             </>
           ) : null}
           <Select label="Delete" options={REMOVES} value={input.removeMethod} onValueChange={set("removeMethod")} hint={input.removeMethod === NONE ? "Without a delete, the records stay on the target and are listed as left behind." : undefined} />
-          {input.removeMethod !== NONE ? <Input label="Delete: address" mono {...field("removePath")} /> : null}
-          {input.removeMethod !== NONE && namedInBody(input.removePath) ? (
+          {input.removeMethod !== NONE && !graphql ? <Input label="Delete: address" mono {...field("removePath")} /> : null}
+          {input.removeMethod !== NONE && (graphql || namedInBody(input.removePath)) ? (
             <>
+              {query("removeQuery", "Delete")}
               <Textarea label="Delete: fields" mono rows={3} {...field("removeFields")} />
               <Input label="Delete: id field" mono {...field("removeIdField")} hint={ID_HINT} />
+            </>
+          ) : null}
+          <Select label="Form token (CSRF)" options={TOKEN_FROM} value={input.tokenFrom} onValueChange={set("tokenFrom")} hint={input.tokenFrom === NO_TOKEN ? "Choose one when the application refuses a change without it." : "Qaphela fetches a new one before each request, as whoever sends it. It is never kept."} />
+          {input.tokenFrom !== NO_TOKEN ? (
+            <>
+              <Input label="Form token: page" mono {...field("tokenPage")} hint="A page that everybody who is tested can open, such as a form." />
+              <Input label="Form token: name there" mono {...field("tokenName")} hint="The name of the field, the meta tag or the cookie." />
+              <Select label="Form token: sent in" options={TOKEN_TO} value={input.tokenTo} onValueChange={set("tokenTo")} />
+              <Input label="Form token: name when sent" mono {...field("tokenAs")} hint="Such as _csrf or X-CSRF-Token." />
             </>
           ) : null}
           <Select
@@ -177,7 +210,7 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
               <p className="text-ink-2">Addresses that only read, such as a search. They may not change anything.</p>
               {input.lookups.map((_one, n) => (
                 <div key={n} className="flex flex-col gap-4 rounded-panel border border-rule px-4 py-3">
-                  <Input label={`Read ${n + 1}: address`} mono {...lookup(n, "path")} />
+                  {graphql ? <Textarea label={`Read ${n + 1}: document`} mono rows={4} {...lookup(n, "query")} hint={QUERY_HINT} /> : <Input label={`Read ${n + 1}: address`} mono {...lookup(n, "path")} />}
                   <Textarea label={`Read ${n + 1}: fields`} mono rows={3} {...lookup(n, "fields")} error={errors[`lookups.${n}`]} />
                   <Input label={`Read ${n + 1}: id field`} mono {...lookup(n, "idField")} hint="Leave empty for a list or a search." />
                   <Button size="sm" variant="ghost" className="self-start" onClick={() => setLookups(input.lookups.filter((_other, at) => at !== n))}>
@@ -186,7 +219,7 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
                 </div>
               ))}
               {input.lookups.length < MOST_LOOKUPS ? (
-                <Button size="sm" className="self-start" onClick={() => setLookups([...input.lookups, { path: "", fields: "{}", idField: "" }])}>
+                <Button size="sm" className="self-start" onClick={() => setLookups([...input.lookups, { path: "", fields: "{}", idField: "", query: "" }])}>
                   Add a read
                 </Button>
               ) : null}

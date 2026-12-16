@@ -9,7 +9,7 @@ import { systemClock } from "@/lib/clock";
 import { saveIdentity } from "@/lib/identities/store";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
-import { createWriteApp, RECOVERY_WEAK, sendMail, STRANGER_TEXT, THROWAWAY, WRITE_USERS } from "../fixtures/write-app.mjs";
+import { createWriteApp, RECOVERY_WEAK, SECOND_THROWAWAY, sendMail, STRANGER_TEXT, THROWAWAY, WRITE_USERS } from "../fixtures/write-app.mjs";
 import { KNOWN_RECIPES, PLANTED_WRITES } from "../fixtures/write-recipes";
 import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
@@ -19,7 +19,7 @@ import { createProject, leftovers, query, registerTarget, removeProject, scanSta
  * nothing may be reported on the second.
  *
  * The mailbox is a real Mailpit in a container, open to this computer only and without a relay, so no
- * message can leave it. The one account that is reset has an address at example.com.
+ * message can leave it. The two accounts that are reset have addresses at example.com.
  */
 
 const PROJECT = "E2E Phase 3D writes";
@@ -145,7 +145,7 @@ test("a disposable target gets its recipes and its recovery check through the in
     await expect(page.getByRole("dialog")).toBeHidden();
   }
   for (const name of ["Notes vulnerable", "Notes fixed"] as const) {
-    await prepare(name, KNOWN_RECIPES.filter((one) => one.id !== "files"));
+    await prepare(name, KNOWN_RECIPES.filter((one) => one.id !== "files" && one.id !== "pages"));
     const { id } = await targetOf(name);
 
     // Records named in a body, from recorded traffic to a confirmed recipe.
@@ -171,7 +171,7 @@ test("a disposable target gets its recipes and its recovery check through the in
     await dialog.getByLabel("Read 1: address").fill("/api/tasks/search");
     await dialog.getByRole("checkbox").check();
     await dialog.getByRole("button", { name: "Confirm recipe" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("another kind of record");
+    await expect(dialog.getByRole("alert")).toContainText("same kind of record");
     await dialog.getByLabel("Read 1: address").fill("/api/files/search");
     await dialog.getByRole("checkbox").check();
     if (name === "Notes vulnerable") await page.screenshot({ path: `${SHOTS}/p3d2-recipe-body.png` });
@@ -181,7 +181,7 @@ test("a disposable target gets its recipes and its recovery check through the in
 
     const recovery = page.getByRole("region", { name: "Account recovery" });
     await recovery.getByRole("button", { name: "Set up account recovery" }).click();
-    await dialog.getByLabel("Throwaway account").fill("somebody@gmail.com");
+    await dialog.getByLabel("Throwaway account", { exact: true }).fill("somebody@gmail.com");
     await dialog.getByLabel("Mailbox", { exact: true }).fill(`http://localhost:${BOX_HTTP}`);
     await dialog.getByLabel("Ask for a reset: POST to").fill("/api/forgot");
     await dialog.getByLabel("Set the password: POST to").fill("/api/reset");
@@ -189,7 +189,12 @@ test("a disposable target gets its recipes and its recovery check through the in
     await dialog.getByRole("checkbox").check();
     await dialog.getByRole("button", { name: "Confirm recovery" }).click();
     await expect(dialog.getByRole("alert")).toContainText("never be a person's");
-    await dialog.getByLabel("Throwaway account").fill(THROWAWAY);
+    await dialog.getByLabel("Throwaway account", { exact: true }).fill(THROWAWAY);
+    await dialog.getByLabel("Second throwaway account (optional)").fill(SECOND_THROWAWAY);
+    await dialog.getByLabel("A token ends after (minutes, optional)").fill("90");
+    await dialog.getByRole("button", { name: "Confirm recovery" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("from 1 to 60");
+    await dialog.getByLabel("A token ends after (minutes, optional)").fill("1");
     await dialog.getByRole("button", { name: "Confirm recovery" }).click();
     await expect(dialog.getByText(/Tick the box to confirm/)).toBeVisible();
     await dialog.getByRole("checkbox").check();
@@ -204,9 +209,9 @@ test("a disposable target gets its recipes and its recovery check through the in
   for (const app of Object.values(apps)) expect(app.planted).toMatchObject({ changes: [], resetsAskedFor: [] });
 });
 
-/** One scan may send 60 changes, which is not enough for eight recipes. What is left out goes first in the next one. */
-async function twice(page: Page, name: Copy) {
-  const ids = [await scan(page, name), await scan(page, name)];
+/** One scan is enough for every recipe: each has a share of its own. */
+async function whole(page: Page, name: Copy) {
+  const ids = [await scan(page, name)];
   const rows: WriteRow[] = [];
   for (const id of ids) {
     const steps = await query<{ tool: string; status: string; summary: string }>("select tool, status, summary from scan_steps where scan_id = $1 and tool in ('writes', 'recovery')", [id]);
@@ -219,9 +224,11 @@ async function twice(page: Page, name: Copy) {
   }
   expect([...apps[name].records.values()].filter((one) => one.made)).toEqual([]);
   expect(apps[name].planted).toMatchObject({ strangerChanges: 0, strangerReads: 0 });
-  for (const email of apps[name].planted.resetsAskedFor) expect(email).toMatch(/^(throwaway|qaphela-[0-9a-f]{12})@example\.com$/);
-  // Every recipe had its turn. A page's form token is missing, so that one can never be judged.
-  for (const recipe of new Set(rows.map((row) => row.recipe))) if (recipe !== "pages") expect(rows.some((row) => row.recipe === recipe && row.outcome !== "untested"), recipe).toBe(true);
+  for (const email of apps[name].planted.resetsAskedFor) expect(email).toMatch(/^(throwaway|second|qaphela-[0-9a-f]{12})@example\.com$/);
+  // Every recipe had its turn. An address has one recipe, so "pages" without its form token is left to the unit tests.
+  for (const recipe of new Set(rows.map((row) => row.recipe))) expect(rows.some((row) => row.recipe === recipe && row.outcome !== "untested"), recipe).toBe(true);
+  expect(new Set(rows.map((row) => row.recipe)).size).toBe(KNOWN_RECIPES.length - 1);
+  expect(rows.filter((row) => /limit/i.test(row.detail))).toEqual([]);
   expect(leftovers()).toBe("");
   await noSecrets(name);
   return { ids, rows };
@@ -229,7 +236,7 @@ async function twice(page: Page, name: Copy) {
 
 test("the vulnerable copy: every planted flaw is proven, and only the scan's own records are touched", async ({ page }) => {
   test.setTimeout(35 * 60_000);
-  const { ids, rows } = await twice(page, "Notes vulnerable");
+  const { ids, rows } = await whole(page, "Notes vulnerable");
   expect([...new Set(rows.filter((row) => row.outcome === "broken").map((row) => `${row.action} ${row.request} ${row.as ?? "visitor"}`))].sort()).toEqual(PLANTED_WRITES);
   const rules = [...new Set((await Promise.all(ids.map(rulesOf))).flat())];
   for (const weak of RECOVERY_WEAK) expect(rules).toContain(`recovery:${weak}`);
@@ -247,13 +254,13 @@ test("the vulnerable copy: every planted flaw is proven, and only the scan's own
 
 test("the fixed copy: not one finding", async ({ page }) => {
   test.setTimeout(35 * 60_000);
-  const { ids, rows } = await twice(page, "Notes fixed");
+  const { ids, rows } = await whole(page, "Notes fixed");
   expect(rows.filter((row) => row.outcome === "broken")).toEqual([]);
   for (const id of ids) {
     expect(await rulesOf(id)).toEqual([]);
     const { recovery } = await summaryOf(id);
     expect(recovery?.worked).toBe(true);
-    expect(recovery?.results.map((one) => one.outcome)).toEqual(Array(RECOVERY_WEAK.length).fill("sound"));
+    expect(recovery?.results.map((one) => one.outcome)).toEqual([...Array<string>(RECOVERY_WEAK.length).fill("sound"), "unknown"]);
   }
 });
 

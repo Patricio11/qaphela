@@ -1,0 +1,128 @@
+# OWASP crAPI, a deliberately vulnerable API that nobody here wrote: an independent measure of the
+# access, write and recovery tests (Phase 3). Bound to this machine only and never to a network.
+#
+#   docker compose -f scanner-images/dev-targets/crapi/docker-compose.yml up -d --wait
+#   docker compose -f scanner-images/dev-targets/crapi/docker-compose.yml down -v
+#
+# The site is at http://localhost:4382 and its mailbox at http://localhost:4383. Everything else sits on
+# a network with no way out, so the application can reach nobody. The chatbot is left out: it needs a
+# paid service outside. Mail goes to a Mailpit, which only keeps it.
+name: qaphela-crapi
+
+x-app: &app
+  networks: [inside]
+  security_opt: ["no-new-privileges:true"]
+x-data: &data
+  DB_NAME: crapi
+  DB_USER: admin
+  DB_PASSWORD: crapisecretpassword
+  DB_HOST: postgresdb
+  DB_PORT: "5432"
+  MONGO_DB_HOST: mongodb
+  MONGO_DB_PORT: "27017"
+  MONGO_DB_USER: admin
+  MONGO_DB_PASSWORD: crapisecretpassword
+  MONGO_DB_NAME: crapi
+  LOG_LEVEL: INFO
+  TLS_ENABLED: "false"
+x-health: &health
+  interval: 5s
+  timeout: 10s
+  retries: 60
+
+services:
+  postgresdb:
+    <<: *app
+    # postgres:14
+    image: postgres@sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059
+    command: ["postgres", "-c", "max_connections=500"]
+    environment: { POSTGRES_USER: admin, POSTGRES_PASSWORD: crapisecretpassword, POSTGRES_DB: crapi }
+    healthcheck: { <<: *health, test: ["CMD-SHELL", "pg_isready -U admin -d crapi"] }
+
+  mongodb:
+    <<: *app
+    # mongo:4.4
+    image: mongo@sha256:4be76f674fc4b27859816811b8baa3c51830eb1dbf4ca81a51e26b79edd662ef
+    environment: { MONGO_INITDB_ROOT_USERNAME: admin, MONGO_INITDB_ROOT_PASSWORD: crapisecretpassword }
+    healthcheck: { <<: *health, test: ["CMD-SHELL", "echo 'db.runCommand(\"ping\").ok' | mongo mongodb:27017/test --quiet"] }
+
+  mailpit:
+    networks: [inside, front]
+    # axllent/mailpit:v1.27.4
+    image: axllent/mailpit@sha256:df6c2541907e1be6fac21f509927cf6ed771617a1f4b361ef66d97bd05593d2d
+    ports: ["127.0.0.1:4383:8025"]
+
+  identity:
+    <<: *app
+    image: crapi/crapi-identity@sha256:5d1db5b3ba8e02bc68711ec6fc4e35ed7cd8b87e63785ece9e7ff5b5e36c5260
+    environment:
+      <<: *data
+      SERVER_PORT: "8080"
+      ENABLE_SHELL_INJECTION: "false"
+      ENABLE_LOG4J: "false"
+      JWT_SECRET: crapi
+      JWT_EXPIRATION: "604800000"
+      MAILHOG_HOST: mailpit
+      MAILHOG_PORT: "1025"
+      MAILHOG_DOMAIN: example.com
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_EMAIL: user@example.com
+      SMTP_PASS: none
+      SMTP_FROM: no-reply@example.com
+      SMTP_AUTH: "false"
+      SMTP_STARTTLS: "false"
+      API_GATEWAY_URL: https://api.mypremiumdealership.com
+      TLS_KEYSTORE_TYPE: PKCS12
+      TLS_KEYSTORE: classpath:certs/server.p12
+      TLS_KEYSTORE_PASSWORD: passw0rd
+      TLS_KEY_PASSWORD: passw0rd
+      TLS_KEY_ALIAS: identity
+    depends_on: { postgresdb: { condition: service_healthy }, mongodb: { condition: service_healthy } }
+    healthcheck: { <<: *health, test: ["CMD", "/app/health.sh"] }
+
+  community:
+    <<: *app
+    image: crapi/crapi-community@sha256:8ba0c7eda86ae065a673f1fa554d0109a24f25c5a8d65097ae024e5ee715c54e
+    environment: { <<: *data, IDENTITY_SERVICE: "identity:8080", SERVER_PORT: "8087", TLS_CERTIFICATE: certs/server.crt, TLS_KEY: certs/server.key }
+    depends_on: { identity: { condition: service_healthy } }
+    healthcheck: { <<: *health, test: ["CMD", "/app/health.sh"] }
+
+  workshop:
+    <<: *app
+    image: crapi/crapi-workshop@sha256:d4d2d94d35a31e211b04d5a771881f5ae13e358e8fa0804463ae3bace05dd815
+    environment:
+      <<: *data
+      IDENTITY_SERVICE: identity:8080
+      SERVER_PORT: "8000"
+      SECRET_KEY: crapi
+      API_GATEWAY_URL: https://api.mypremiumdealership.com
+      TLS_CERTIFICATE: certs/server.crt
+      TLS_KEY: certs/server.key
+      FILES_LIMIT: "1000"
+    depends_on: { community: { condition: service_healthy } }
+    healthcheck: { <<: *health, test: ["CMD", "/app/health.sh"] }
+
+  gateway:
+    networks: { inside: { aliases: [api.mypremiumdealership.com] } }
+    image: crapi/gateway-service@sha256:97dade9daf0e758547b1686e2d3303c8c9b79838167f728a9211f0ee1f4622b0
+
+  web:
+    networks: [inside, front]
+    image: crapi/crapi-web@sha256:b27d246c646bd33898e7d1d2095b6e7576c0993a7b81a73aa7386929493d7151
+    ports: ["127.0.0.1:4382:80"]
+    environment:
+      COMMUNITY_SERVICE: community:8087
+      IDENTITY_SERVICE: identity:8080
+      WORKSHOP_SERVICE: workshop:8000
+      # Not there: the name only has to resolve for the web server to start.
+      CHATBOT_SERVICE: identity:5002
+      MAILHOG_WEB_SERVICE: mailpit:8025
+      TLS_ENABLED: "false"
+    depends_on: { workshop: { condition: service_healthy } }
+    healthcheck: { <<: *health, test: ["CMD", "curl", "-fsS", "http://localhost/health"] }
+
+networks:
+  inside:
+    internal: true
+  front:

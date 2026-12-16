@@ -1,74 +1,14 @@
-import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Subject } from "@/lib/engine/access";
-import { testWrites, type WriteInput, type WriteTestResult } from "@/lib/engine/write-tests";
-import { createCanary } from "@/lib/writes/canaries";
-import { IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { testWrites, type WriteTestResult } from "@/lib/engine/write-tests";
 import type { WriteAsk } from "@/scanner-images/egress-proxy/ledger";
-import { createEgressProxy, createSender, createWriter, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { idBody, NEVER, recipeProblem, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
-import { createWriteApp, STRANGER_TEXT, WRITE_USERS } from "../fixtures/write-app.mjs";
+import { STRANGER_TEXT } from "../fixtures/write-app.mjs";
 import { files, KNOWN_RECIPES, PLANTED_WRITES } from "../fixtures/write-recipes";
+import { closeAll, setup } from "./write-setup";
 
 /** The write tests through the real proxy code and over real sockets, against the known-answer app. */
 
-const open: http.Server[] = [];
-afterEach(() => {
-  for (const server of open.splice(0)) {
-    server.closeAllConnections();
-    server.close();
-  }
-});
-const listen = async (server: http.Server) => {
-  open.push(server);
-  return new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
-};
-
-type Name = keyof typeof WRITE_USERS;
-
-async function setup(recipes: WriteRecipe[], options: { fixed?: boolean; maxWrites?: number; cleanupOnly?: boolean; app?: ReturnType<typeof createWriteApp> } = {}) {
-  const app = options.app ?? createWriteApp(0, options);
-  const port = options.app ? (app.address() as AddressInfo).port : await listen(app);
-  const origin = `http://localhost:${port}`;
-  const config: ProxyConfig = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS"], writes: { recipes, maxWrites: options.maxWrites ?? 60, origin, ...(options.cleanupOnly ? { cleanupOnly: true } : {}) } };
-  const log: ProxyLogEntry[] = [];
-  const write = (entry: ProxyLogEntry) => void log.push(entry);
-  const doors = new Map<string | null, EgressServer>([[null, createEgressProxy(config, write)]]);
-  const names = Object.keys(WRITE_USERS) as Name[];
-  for (const name of names) {
-    const identity = { id: name, label: name, origin, kind: "json" as const, loginPath: "/api/login", usernameField: "email", passwordField: "password", username: name, checkPath: "/me", secret: WRITE_USERS[name].password };
-    const session = new IdentitySession(identity, createSender(config, identity, write), () => 0);
-    await session.start();
-    doors.set(name, createEgressProxy(config, write, undefined, { session }));
-  }
-  const writer = createWriter(config, (as) => doors.get(as), write, (as) => as);
-  await writer.setOpen(true);
-  const ids = new Set<string>();
-  const subjects: Subject[] = [{ id: null, label: "Signed out", role: "", markers: [] }, ...names.map((name) => ({ id: name, label: name, role: WRITE_USERS[name].role, markers: [WRITE_USERS[name].note], username: name, checkUrl: `${origin}/me` }))];
-  const input: WriteInput = {
-    origin,
-    recipes,
-    subjects,
-    mayRead: () => false,
-    create: async (recipe, identity) => {
-      const made = await createCanary({ plan: async () => {}, settle: async () => {} }, writer, { recipe, origin, identity });
-      if (made.id) ids.add(made.id);
-      return made;
-    },
-    remove: async (marker) => {
-      const done = await writer.remove(marker);
-      return { gone: done.gone === true, problem: done.problem };
-    },
-    send: (ask) => writer.write(ask),
-    ask: async (as, url) => {
-      const got = await (doors.get(as) as EgressServer).ask(url);
-      return { status: got.status, body: got.body, contentType: String(got.headers["content-type"]), ...(got.headers[DENIED_HEADER] ? { blocked: "refused" } : {}) };
-    },
-    alive: async () => true,
-  };
-  return { app, origin, log, writer, input, ids };
-}
+afterEach(closeAll);
 
 const broken = (result: WriteTestResult) => result.rows.filter((row) => row.outcome === "broken").map((row) => `${row.action} ${row.request} ${row.as ?? "visitor"}`);
 /** One scan's limit does not cover them all, so each recipe gets a proxy of its own. */
@@ -187,11 +127,11 @@ describe("what it does not take for proof", () => {
 
 describe("a record that is named in the body", () => {
   const problem = (over: Partial<WriteRecipe>) => recipeProblem({ ...files, ...over });
-  it("is accepted directly under the address that creates it, and nowhere else", () => {
+  it("is accepted where the address says that it is the same kind of record, and nowhere else", () => {
     for (const recipe of KNOWN_RECIPES) expect(recipeProblem(recipe), recipe.id).toBeNull();
     const del = files.remove as NonNullable<WriteRecipe["remove"]>;
-    for (const path of ["/api/orders/delete", "/api/files/x/delete", "/api/filesdelete", "/api"]) expect(problem({ remove: { ...del, path } }), path).toContain("another kind of record");
-    expect(problem({ lookups: [{ ...files.lookups![0]!, path: "/api/tasks/search" }] })).toContain("another kind of record");
+    for (const path of ["/api/orders/delete", "/api/files/x/delete", "/api/filesdelete", "/api", "/api/files/comments/delete", "/api/files/deleteComment", "/v2/api/files/delete"]) expect(problem({ remove: { ...del, path } }), path).toContain("same kind of record");
+    expect(problem({ lookups: [{ ...files.lookups![0]!, path: "/api/tasks/search" }] })).toContain("same kind of record");
     expect(problem({ remove: { method: "POST", path: "/api/files/{id}/delete" } })).toBeNull();
     expect(problem({ remove: { ...del, path: "/api/files/{id}" } })).toContain("cannot hold {id}");
   });
@@ -244,8 +184,8 @@ describe("the ledger, for reads by POST and ids in a body", () => {
   });
   it("has a limit of its own for reads, and the delete is still there after it", async () => {
     const { writer, read, canary, app } = await made();
-    for (let i = 0; i < 200; i++) await writer.write(read());
-    await expect(writer.write(read())).rejects.toThrow("the limit of 200 reads by POST");
+    for (let i = 0; i < 60; i++) await writer.write(read());
+    await expect(writer.write(read())).rejects.toThrow("the limit of 60 reads by POST");
     expect(await writer.remove(canary.marker)).toMatchObject({ gone: true });
     expect([...app.records.values()].filter((one) => one.made)).toEqual([]);
   });

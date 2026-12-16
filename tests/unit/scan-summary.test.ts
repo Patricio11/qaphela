@@ -33,11 +33,16 @@ describe("summariseEgress", () => {
         deny("host header not in scope: neighbour.example"),
         deny("path not in scope"),
         deny("overrides the request: x-forwarded-host names another site: oast.me"),
-        deny("not opened while signed in: it would end the session", { path: "/logout?token=abcdef", identity: "user A" }),
-        deny("not opened while signed in: it would end the session", { path: "/logout?token=abcdef", identity: "user B" }),
+        deny("not opened: it would end the session", { path: "/logout?token=abcdef", identity: "user A" }),
+        deny("not opened: it would end the session", { path: "/logout?token=abcdef", identity: "user B" }),
         deny("the identity's session was lost"),
       ]),
     ).toEqual({ allowed: 1, refused: 0, refusedHosts: [], refusedHostHeaders: 1, refusedOverrides: 1, refusedPaths: 1, guardedPaths: ["/logout?token=****"], certError: "SELF_SIGNED_CERT" });
+  });
+  it("lists the target's own addresses that were not opened, and only counts a scanner's guesses", () => {
+    const guarded = (path: string) => entry({ decision: "deny", reason: "not opened: it looks like it changes something", path });
+    const entries = [entry({}), guarded("/orders/1/delete"), guarded("/wp-admin?do_reset=1"), guarded("/wp-admin?do_reset=1"), guarded("/orders/1/delete"), guarded("/account/close/send")];
+    expect(summariseEgress(entries, [{ from: 0, probes: false }, { from: 2, probes: true }, { from: 5, probes: false }])).toMatchObject({ guardedPaths: ["/account/close/send", "/orders/1/delete"], guardedProbes: 1 });
   });
   it("is all zeroes for a scan that made no request", () => {
     expect(summariseEgress([])).toEqual({ allowed: 0, refused: 0, refusedHosts: [] });

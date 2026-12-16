@@ -57,6 +57,13 @@
       "when": 1797406833773,
       "tag": "0007_recovery_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797416434804,
+      "tag": "0008_graphql_recipes",
+      "breakpoints": true
     }
   ]
 }

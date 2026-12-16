@@ -5,6 +5,7 @@ import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn, SignInError } from "@/lib/identities/sign-in";
 import { startEgressProxy } from "./egress";
 import type { ScanDeps } from "./run-scan";
+import { StepError } from "./steps";
 
 /**
  * Try an identity's sign-in on its own, so its settings can be put right without running a whole
@@ -25,7 +26,7 @@ export async function runIdentityCheck({ db, clock, docker }: ScanDeps, identity
       console.error("[identity-check]", error);
       await db
         .update(scanIdentities)
-        .set({ checkRequestedAt: null, lastLoginAt: clock.now(), lastLoginOk: false, lastLoginNote: "The check could not run: the egress proxy did not start. The sign-in was not tried." })
+        .set({ checkRequestedAt: null, lastLoginAt: clock.now(), lastLoginOk: false, lastLoginNote: `The check could not run: ${error instanceof StepError ? error.message : "the egress proxy did not start."} The sign-in was not tried.` })
         .where(eq(scanIdentities.id, identityId));
     }
   } finally {

@@ -172,7 +172,7 @@ test("a Standard scan looks as each identity, only reads, and signs in again whe
   expect(opened.some((url) => url.includes("from=har"))).toBe(true);
 
   await expect(page.getByText("user A (user), user B (user)")).toBeVisible();
-  await expect(page.getByText(/Not opened while signed in/)).toContainText("/account/orders/1/delete, /logout");
+  await expect(page.getByText(/Not opened, because they look like/)).toContainText("/account/orders/1/delete, /logout");
   await page.screenshot({ path: `${SHOTS}/p3-scan.png`, fullPage: true });
 
   // Only a signed-in user sees the settings page, so only the signed-in pass can have found this.

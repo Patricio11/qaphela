@@ -8,7 +8,7 @@ import { fromOpenApi, fromTraffic, type SeenRequest, SpecError } from "@/lib/wri
 import { EMPTY_RECOVERY, recoveryInputOf, recoveryOf } from "@/lib/writes/recovery-input";
 import { WriteRefused, type WriteAsk, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import { NEVER, recipeProblem, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
-import { files } from "../fixtures/write-recipes";
+import { files, memos, pagesWithToken, sketches } from "../fixtures/write-recipes";
 
 const recipe: WriteRecipe = {
   id: "r1",
@@ -57,7 +57,7 @@ describe("the worker's check before it starts the proxy", () => {
 
   it("allows what was confirmed and has not changed, whatever the order of its keys", () => {
     const shuffled = Object.fromEntries(Object.entries(recipe).reverse()) as unknown as WriteRecipe;
-    expect(writePermission({ snapshot, config }, { target, confirmed: [shuffled] })).toEqual({ ok: true, writes: { recipes: [recipe], maxWrites: 60, origin: "http://localhost:3000" } });
+    expect(writePermission({ snapshot, config }, { target, confirmed: [shuffled] })).toEqual({ ok: true, writes: { recipes: [recipe], maxWrites: 30, origin: "http://localhost:3000" } });
   });
   it("refuses a target that is not disposable, was not when it was queued, or is gone", () => {
     expect(reason({}, { target: { ...target, disposableConfirmedAt: null } })).toContain("not marked as disposable");
@@ -198,6 +198,7 @@ describe("the recovery check of a target", () => {
   it("never takes an account the scan signs in with, the target as its own mailbox, or an address out of scope", () => {
     expect(recoveryProblemOn(target, config, ["alice@example.com"])).toBeNull();
     expect(recoveryProblemOn(target, config, [" Throwaway@Example.com"])).toContain("needs an account of its own");
+    expect(recoveryProblemOn(target, { ...config, second: "alice@example.com" }, ["Alice@example.com"])).toContain("needs an account of its own");
     expect(recoveryProblemOn(target, { ...config, mailbox: "http://localhost:3000" }, [])).toContain("the target itself");
     expect(recoveryProblemOn({ ...target, scope: { ...scope, pathPrefixes: ["/app"] } }, config, [])).toContain("outside this target's path scope");
   });
@@ -218,10 +219,10 @@ describe("the confirm dialog", () => {
     for (const one of [recipe, { ...recipe, update: null }, { ...recipe, idFrom: { place: "location" as const }, remove: null }]) expect(recipeOf("r1", inputOf(one))).toEqual({ ok: true, recipe: one });
   });
   it("gives back a recipe whose bodies name the record, and drops the extra reads when others may read it too", () => {
-    expect(recipeOf("files", inputOf(files))).toEqual({ ok: true, recipe: files });
+    for (const one of [files, memos, sketches, pagesWithToken]) expect(recipeOf(one.id, inputOf(one)), one.id).toEqual({ ok: true, recipe: one });
     const rest = { ...files, ownerOnly: undefined, lookups: undefined };
     expect(recipeOf("files", { ...inputOf(files), ownerOnly: "no" })).toEqual({ ok: true, recipe: rest });
-    expect(recipeOf("files", { ...inputOf(files), lookups: [{ path: "/api/files/search", fields: "x", idField: "" }] })).toMatchObject({ ok: false, fieldErrors: { "lookups.0": expect.any(String) as string } });
+    expect(recipeOf("files", { ...inputOf(files), lookups: [{ path: "/api/files/search", fields: "x", idField: "", query: "" }] })).toMatchObject({ ok: false, fieldErrors: { "lookups.0": expect.any(String) as string } });
     // Left out, it is refused and not guessed.
     const left = recipeOf("files", { ...inputOf(files), removeIdField: "" });
     expect(left.ok && recipeProblem(left.recipe)).toContain("has to be one of the fields");

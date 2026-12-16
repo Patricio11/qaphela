@@ -18,6 +18,10 @@ export interface RecoverySend {
 export interface RecoveryConfig {
   /** The throwaway account. */
   email: string;
+  /** A second throwaway account, to see whether a token of the first one works for it. */
+  second?: string;
+  /** After this many minutes a token is meant to be worthless. The check waits that long. */
+  lifetimeMinutes?: number;
   /** Asks for a reset. */
   request: RecoverySend;
   /** Sets the new password. Its path may hold `{token}`. */
@@ -29,6 +33,11 @@ export interface RecoveryConfig {
   /** How an account signs in here, as one of the target's identities does. */
   signIn: { kind: "json" | "form"; loginPath: string; usernameField: string; passwordField: string; tokenField?: string; checkPath: string; checkText?: string };
 }
+
+/** A scan waits for it, and nothing else runs meanwhile. */
+export const MOST_LIFETIME_MINUTES = 60;
+/** Wrong codes in one check. One in 100,000 for a code of six figures: this looks for a limit, it does not guess. */
+export const WRONG_CODES = 10;
 
 /** Reserved by RFC 2606 and RFC 6761: mail to these never reaches a person, whatever server the application uses. */
 export const isNobodysAddress = (email: string) => /^[a-z0-9._+-]{1,64}@(?:[a-z0-9-]{1,63}\.){0,5}(?:test|example|invalid|localhost|example\.(?:com|net|org))$/i.test(email);
@@ -55,8 +64,13 @@ function sendProblem(send: RecoverySend, what: string): string | null {
 
 /** What is wrong with the settings, as a sentence, or null. */
 export function recoveryProblem(config: RecoveryConfig): string | null {
-  const { email, request, reset, token, mailbox, signIn } = config;
+  const { email, second, lifetimeMinutes, request, reset, token, mailbox, signIn } = config;
   if (!isNobodysAddress(email)) return "The throwaway account needs an address that can never be a person's: one at example.com, or one that ends in .test or .example.";
+  if (second !== undefined) {
+    if (!isNobodysAddress(second)) return "The second throwaway account needs an address that can never be a person's, like the first.";
+    if (second.toLowerCase() === email.toLowerCase()) return "The second throwaway account has to be another one than the first.";
+  }
+  if (lifetimeMinutes !== undefined && (!Number.isInteger(lifetimeMinutes) || lifetimeMinutes < 1 || lifetimeMinutes > MOST_LIFETIME_MINUTES)) return `The lifetime of a token is a whole number of minutes, from 1 to ${MOST_LIFETIME_MINUTES}.`;
   if (!URL.canParse(mailbox)) return "Enter the address of the mailbox, for example http://localhost:8025.";
   const box = new URL(mailbox);
   if (box.protocol !== "http:" || box.origin !== mailbox.replace(/\/$/, "")) return "Enter the mailbox as http://, a host and a port, and nothing after it.";
@@ -72,7 +86,7 @@ export function recoveryProblem(config: RecoveryConfig): string | null {
   return null;
 }
 
-export const RECOVERY_CHECKS = ["made-up", "reuse", "older", "sessions", "link-host", "answer", "accounts"] as const;
+export const RECOVERY_CHECKS = ["made-up", "reuse", "older", "sessions", "link-host", "answer", "accounts", "other-account", "lifetime", "guessing"] as const;
 export type RecoveryCheck = (typeof RECOVERY_CHECKS)[number];
 
 /** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */

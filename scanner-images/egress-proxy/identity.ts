@@ -78,8 +78,13 @@ function readPath(value: unknown, dotted: string): string | null {
   return typeof at === "string" && at.length > 0 && !/[\r\n]/.test(at) ? at : null;
 }
 
+/** The character a numbered entity stands for. ASP.NET writes the plus sign of a form token as `&#43;`. */
+const numbered = (whole: string, hex: string | undefined, dec: string | undefined) => {
+  const code = hex ? parseInt(hex, 16) : Number(dec);
+  return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+};
 const decodeEntities = (text: string) =>
-  text.replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  text.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, numbered).replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 function attribute(tag: string, name: string): string | null {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag);
@@ -112,6 +117,24 @@ function hiddenFieldsFor(html: string, path: string, pageUrl: string): [string, 
     });
   }
   return [];
+}
+
+/** A form token by the name of its hidden field or its meta tag. */
+export function tokenOnPage(html: string, place: "input" | "meta", name: string): string | null {
+  for (const tag of html.match(place === "input" ? /<input\b[^>]*>/gi : /<meta\b[^>]*>/gi) ?? []) {
+    if (attribute(tag, "name") === name) return attribute(tag, place === "input" ? "value" : "content") || null;
+  }
+  return null;
+}
+
+/** The value of a cookie as a script on the page would read it and send it back. */
+export function cookieValue(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 /** Cookies by name. One origin, so domain and path are not tracked. */
@@ -168,12 +191,14 @@ export class CookieJar {
 /** Words that end the session or change something when their address is opened. Matched as whole words of a path segment or a query value. */
 const ENDS_SESSION = /^(logout|logoff|signout|signoff)$/;
 const CHANGES_REASON = "it looks like it changes something";
-const CHANGES = new Set(["delete", "remove", "destroy", "purge", "deactivate", "disable", "unsubscribe", "revoke", "cancel", "reset", "erase", "wipe", "terminate"]);
+const CHANGES = new Set(["delete", "remove", "destroy", "purge", "deactivate", "disable", "unsubscribe", "revoke", "cancel", "reset", "erase", "wipe", "terminate", "suspend", "unsuspend", "resend", "refund", "approve", "reject", "withdraw", "unlink", "activate", "reactivate"]);
+/** These are verbs only where a path segment starts with them: `/payment/void` and `/send-invoice`, not `/list?sort=reverse`. */
+const CHANGES_FIRST = new Set(["reverse", "void", "capture", "settle", "send"]);
 
 /**
- * Why a signed-in scan must not open this address, or null. An app that deletes on a plain GET link
- * is broken, but such apps exist, and a crawler follows every link it is shown. Signed in, that link
- * works. So the guard refuses it and the refusal is listed on the scan page (Rule 7).
+ * Why a scan must not open this address, or null. An app that deletes on a plain GET link is broken,
+ * but such apps exist, and a crawler follows every link it is shown and every address it finds in a
+ * script. So the guard refuses it and the refusal is listed on the scan page (Rule 7).
  */
 export function guardReason(path: string, avoid: string[] = []): string | null {
   let decoded = path;
@@ -187,12 +212,21 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
     const p = prefix.replace(/\/$/, "");
     if (p !== "" && (pathname === p || pathname.startsWith(`${p}/`))) return "on the identity's avoid list";
   }
-  for (const part of decoded.split(/[/?&=;]/)) {
+  const inPath = pathname.split(/[/;]/).length;
+  for (const [i, part] of decoded.split(/[/?&=;]/).entries()) {
     const words = part.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
     if (words.some((word) => ENDS_SESSION.test(word)) || /\b(log|sign)-(out|off)\b/.test(words.join("-"))) return "it would end the session";
-    if (words.some((word) => CHANGES.has(word))) return CHANGES_REASON;
+    if (words.some((word) => CHANGES.has(word)) || (i < inPath && CHANGES_FIRST.has(words[0] ?? ""))) return CHANGES_REASON;
   }
   return null;
+}
+
+/**
+ * The same for a visitor, who can be let in by mistake: an address that forgot to ask who is calling
+ * works for everybody. A visitor has no session to end, and the page to reset a password is theirs to see.
+ */
+export function visitorGuardReason(path: string): string | null {
+  return guardReason(path.replace(/\breset(?=[-_]?password\b)|(?<=\bpassword[-_/]?)reset\b/gi, "")) === CHANGES_REASON ? CHANGES_REASON : null;
 }
 
 const plainText = (html: string) => decodeEntities(html.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;|&#xa0;/gi, " ")).replace(/\s+/g, " ").trim();

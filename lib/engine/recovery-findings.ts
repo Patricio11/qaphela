@@ -70,6 +70,30 @@ const KINDS: Record<RecoveryCheck, Kind> = {
     why: "Addresses can be tried one by one to find out who has an account here.",
     fix: "Answer with the same status and the same words whether the account exists or not, and send the message in the background.",
   },
+  "other-account": {
+    title: "A reset token of one account works for another",
+    severity: "critical",
+    cwe: "CWE-640",
+    at: "reset",
+    why: "Anybody with an account asks for a reset of their own, and uses that token to set somebody else's password.",
+    fix: "Find the account by the token, on the server, and never by a name or an address in the request.",
+  },
+  lifetime: {
+    title: "A reset token lives longer than it is meant to",
+    severity: "medium",
+    cwe: "CWE-613",
+    at: "reset",
+    why: "The longer a link that was never used stays good, the more often an old mailbox or a backup is enough to take the account over.",
+    fix: "Store when the token ends, and refuse it on the server after that. An hour or less is usual.",
+  },
+  guessing: {
+    title: "A reset code can be tried without a limit",
+    severity: "high",
+    cwe: "CWE-307",
+    at: "reset",
+    why: "A short code has few values. Without a limit a program tries them all and sets the password.",
+    fix: "Count wrong attempts for each account and throw the code away after about five. Limit how often a new one can be asked for, or send a long random token instead.",
+  },
 };
 
 const REFERENCE = "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html";
@@ -93,7 +117,7 @@ export function recoveryDrafts(facts: RecoveryFacts, at: { origin: string; reque
         severityReasons: [kind.why],
         confidence: "high",
         verification: "verified",
-        description: `${detail} It was tested with a throwaway account and a local test mailbox.`,
+        description: `${detail} It was tested with throwaway accounts and a local test mailbox.`,
         remediation: kind.fix,
         references: [REFERENCE],
         evidence: { kind: "text", text: `${detail}\n\n(The tokens, the passwords and the messages were not kept.)` },

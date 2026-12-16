@@ -1,5 +1,5 @@
 import { type WriteAsk, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
-import { idBody, type Lookup, noSuchId, recipeBody, recipeType, recordPath, valueAt, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { idBody, type Lookup, noSuchId, recipeBody, recipeType, recordGone, recordPath, requestName, valueAt, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Answer, Subject } from "./access";
 import { isElevated, markersIn } from "./access-parts";
 import type { ObservationDraft } from "./types";
@@ -126,8 +126,8 @@ class WriteTests {
     const plan: { action: WriteAction; request: string; run: (canary: Canary, viewers: Subject[], tell: Tell) => Promise<void> }[] = [];
     if (recipe.ownerOnly) for (const road of this.roads(recipe)) plan.push({ action: "read", request: road.request, run: (canary, viewers, tell) => this.testRead(canary, road, viewers, tell) });
     else this.notes.add(`"${recipe.name}": the recipe does not say that only the owner may read such a record, so reading it was not tested.`);
-    if (update) plan.push({ action: "update", request: `${update.method} ${update.path}`, run: (canary, viewers, tell) => this.testUpdate(canary, viewers, tell) });
-    if (remove) plan.push({ action: "delete", request: `${remove.method} ${remove.path}`, run: (canary, viewers, tell) => this.testDelete(canary, viewers, tell) });
+    if (update) plan.push({ action: "update", request: requestName(update.method, update.path, update.query), run: (canary, viewers, tell) => this.testUpdate(canary, viewers, tell) });
+    if (remove) plan.push({ action: "delete", request: requestName(remove.method, remove.path, remove.body?.query), run: (canary, viewers, tell) => this.testDelete(canary, viewers, tell) });
 
     // An ordinary account's record is the one that has to be safe from others.
     const owners = [...this.identities].sort((a, b) => Number(isElevated(a.role)) - Number(isElevated(b.role)));
@@ -183,7 +183,7 @@ class WriteTests {
   /** The ways to read a record. The first is the one the owner reads it back by. */
   private roads(recipe: WriteRecipe): [Road, ...Road[]] {
     const { read, lookups = [] } = recipe;
-    return [{ request: `${read.post ? "POST" : "GET"} ${read.path}`, post: read.post ? { ...read.post, path: read.path } : null }, ...lookups.map((post, lookup) => ({ request: `POST ${post.path}`, post, lookup }))];
+    return [{ request: requestName(read.post ? "POST" : "GET", read.path, read.post?.query), post: read.post ? { ...read.post, path: read.path } : null }, ...lookups.map((post, lookup) => ({ request: requestName("POST", post.path, post.query), post, lookup }))];
   }
 
   /** Two identities that are one account would look like a missing check. */
@@ -258,9 +258,16 @@ class WriteTests {
 
   /** The owner looks at the record. */
   private async look(canary: Canary): Promise<Seen> {
-    const answer = await this.open(canary, this.roads(canary.recipe)[0], canary.owner.id);
+    const road = this.roads(canary.recipe)[0];
+    const answer = await this.open(canary, road, canary.owner.id);
     const { status } = answer;
-    if (status === 404 || status === 410) return { state: "gone", status };
+    if (recordGone(canary.recipe, answer)) {
+      // GraphQL can say "nothing" to somebody whose session has ended. So the session is looked at, and the record once more.
+      if (!road.post?.query) return { state: "gone", status };
+      if (!(await this.input.alive(canary.owner.id))) return { state: "unclear", why: `${canary.owner.label} is no longer signed in.` };
+      if (recordGone(canary.recipe, await this.open(canary, road, canary.owner.id))) return { state: "gone", status };
+      return { state: "unclear", why: "The record was gone once and then there again." };
+    }
     let text: unknown;
     try {
       text = status >= 200 && status < 300 ? valueAt(JSON.parse(answer.body), canary.recipe.read.field) : undefined;

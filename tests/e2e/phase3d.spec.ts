@@ -288,7 +288,7 @@ test.describe("with a real proxy, database and worker", () => {
     expect(made.snapshot.disposable?.confirmedAt).toBe(made.target.disposableConfirmedAt?.toISOString());
     expect(made.scan.config.writeRecipes).toEqual([made.recipe]);
     await runScan({ ...deps(), workerStartedAt: systemClock.now() }, made.scanId);
-    expect(await proxyLog(made.scanId)).toContain("Write tests: allowed for 1 confirmed recipe(s), at most 60 changes.");
+    expect(await proxyLog(made.scanId)).toContain("Write tests: allowed for 1 confirmed recipe(s), at most 30 changes.");
     const records = await canaries(made.scanId);
     expect(records.length).toBeGreaterThan(0);
     expect(records.every((one) => one.state === "removed")).toBe(true);

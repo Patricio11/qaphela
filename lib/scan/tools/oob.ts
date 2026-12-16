@@ -18,7 +18,7 @@ const LISTENER_PORT = 8080;
  */
 export const oobStep: ToolStep = async (env) => {
   const host = new URL(env.baseUrl).hostname.toLowerCase();
-  if (!LOOPBACK.has(host)) {
+  if (!LOOPBACK.has(host) && !env.proxy.localNames.includes(host)) {
     throw new StepSkip("Not run: the out-of-band listener is only reachable from this machine, and this target is somewhere else. A blind request forgery on it would go unseen, so it is not reported as tested.");
   }
   const candidates = oobCandidates(reachedByAnyone(env.state.siteMap));

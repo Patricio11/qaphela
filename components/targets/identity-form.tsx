@@ -195,7 +195,7 @@ export function IdentityDialog({ targetId, inClear, identity, trigger }: { targe
             rows={2}
             defaultValue={settings?.avoidPaths?.join("\n")}
             error={errors.avoidPaths}
-            hint="Paths, one per line. Addresses that look like they sign out, delete, cancel or reset are never opened while signed in."
+            hint="Paths, one per line. Addresses that look like they sign out or change something, such as delete, cancel or refund, are never opened."
           />
           <Checkbox label="Use this identity in scans" checked={enabled} onCheckedChange={setEnabled} />
           <Checkbox label={TEST_ACCOUNT_CONFIRMATION} checked={testAccount} onCheckedChange={setTestAccount} error={errors.testAccount} />

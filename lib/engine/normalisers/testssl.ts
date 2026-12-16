@@ -74,9 +74,9 @@ function fixFor(id: string): string {
 
 const REFERENCES = ["https://ssl-config.mozilla.org/", "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"];
 
-export function normaliseTestssl(entries: TestsslEntry[], target: { host: string; port: number }): ObservationDraft[] {
+export function normaliseTestssl(entries: TestsslEntry[], target: { host: string; port: number; local?: boolean }): ObservationDraft[] {
   const drafts: ObservationDraft[] = [];
-  const local = LOCAL_HOSTS.has(target.host.toLowerCase());
+  const local = target.local === true || LOCAL_HOSTS.has(target.host.toLowerCase());
 
   for (const entry of entries) {
     const level = LEVEL[entry.severity];

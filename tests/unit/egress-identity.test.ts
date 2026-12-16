@@ -6,7 +6,7 @@ import tls from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
-import { CookieJar, findLoginForm, guardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
 import { createEgressProxy, createSender, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 
 /** The proxy inside TLS and signed in. Real sockets, no Docker. */
@@ -230,7 +230,21 @@ describe("a signed-in identity", () => {
     expect((await ask(proxyPort, url("/logout"))).status).toBe(403);
     expect((await ask(proxyPort, url("/me"), { method: "POST" })).status).toBe(403);
     expect(got.length).toBe(before);
-    expect(log.at(-2)?.reason).toBe("not opened while signed in: it would end the session");
+    expect(log.at(-2)?.reason).toBe("not opened: it would end the session");
+    proxy.close();
+  });
+
+  it("opens no address that looks like it changes something for a visitor either", async () => {
+    const proxy = createEgressProxy(config, (entry) => log.push(entry));
+    const proxyPort = await listen(proxy);
+    const before = got.length;
+    for (const path of ["/items/delete-items", "/%73uspend/4", "/user/remove-did", "/x?do=refund"]) {
+      expect((await ask(proxyPort, `http://localhost:${port}${path}`)).status, path).toBe(403);
+      expect(log.at(-1)).toMatchObject({ decision: "deny", reason: "not opened: it looks like it changes something" });
+    }
+    expect(got.length).toBe(before);
+    await ask(proxyPort, `http://localhost:${port}/reset-password`);
+    expect(got.length).toBe(before + 1);
     proxy.close();
   });
 
@@ -280,6 +294,10 @@ describe("the signed-in guard", () => {
   it("refuses addresses that end the session or look like they change something", () => {
     for (const path of ["/logout", "/auth/sign-out", "/api/logOut", "/user?action=logoff", "/log_out?next=/", "/items/5/delete", "/items/deleteItem?id=3", "/account/cancel-subscription", "/x?do=remove"]) expect(guardReason(path), path).not.toBeNull();
     for (const path of ["/", "/login", "/blog/outside", "/orders/cancelled", "/api/undeleted", "/catalogue?sort=removed", "/presets/1", "/%zz"]) expect(guardReason(path), path).toBeNull();
+    for (const path of ["/organisation/schedule-suspend", "/rpp-transaction/resend-items", "/payment/void", "/payments/reverse/3", "/send-invoice?id=2", "/refundOrder"]) expect(guardReason(path), path).not.toBeNull();
+    for (const path of ["/list?sort=reverse", "/payouts/batch", "/refunds", "/reports/suspended", "/docs/how-to-send"]) expect(guardReason(path), path).toBeNull();
+    for (const path of ["/logout", "/reset-password", "/password/reset", "/password_reset"]) expect(visitorGuardReason(path), path).toBeNull();
+    for (const path of ["/account/reset", "/reset-password/delete", "/delete?then=reset-password"]) expect(visitorGuardReason(path), path).not.toBeNull();
     expect(guardReason("/billing/cards", ["/billing"])).toBe("on the identity's avoid list");
     expect(guardReason("/billings", ["/billing"])).toBeNull();
   });

@@ -29,6 +29,35 @@ export const files: WriteRecipe = {
   lookups: [{ path: "/api/files/search", type: "json", fields: { text: "" }, idField: null }],
 };
 
+/** Verbs in the address, and the id in the body. */
+const memo = { type: "json" as const, fields: { memoId: "x" }, idField: "memoId" };
+export const memos: WriteRecipe = {
+  id: "memos",
+  name: "memos",
+  create: { method: "POST", path: "/api/createMemo", type: "json", fields: { title: "x" } },
+  idFrom: { place: "json", field: "id" },
+  markerField: "title",
+  read: { path: "/api/getMemo", field: "title", post: memo },
+  update: { method: "POST", path: "/api/updateMemo", type: "json", fields: { memoId: "x", title: "x" }, idField: "memoId" },
+  remove: { method: "POST", path: "/api/deleteMemo", body: memo },
+  ownerOnly: true,
+};
+
+export const sketches: WriteRecipe = {
+  id: "sketches",
+  name: "sketches",
+  create: { method: "POST", path: "/graphql", type: "graphql", query: "mutation Make($input: SketchInput!) { createSketch(input: $input) { id } }", fields: { "input.title": "x" } },
+  idFrom: { place: "json", field: "data.createSketch.id" },
+  markerField: "input.title",
+  read: { path: "/graphql", field: "data.sketch.title", post: { type: "graphql", query: "query ($id: ID!) { sketch(id: $id) { id title } }", fields: { id: "x" }, idField: "id" } },
+  update: { method: "POST", path: "/graphql", type: "graphql", query: "mutation ($id: ID!, $input: SketchInput!) { updateSketch(id: $id, input: $input) { id } }", fields: { id: "x", "input.title": "x" }, idField: "id" },
+  remove: { method: "POST", path: "/graphql", body: { type: "graphql", query: "mutation ($id: ID!) { deleteSketch(id: $id) { id } }", fields: { id: "x" }, idField: "id" } },
+  ownerOnly: true,
+};
+
+/** The same pages, with the token that the form needs. */
+export const pagesWithToken: WriteRecipe = { ...byPath("pages", {}, ""), id: "pages-token", name: "pages with token", formToken: { page: "/pages-form", from: { place: "input", name: "csrf" }, to: { place: "field", name: "csrf" } } };
+
 export const KNOWN_RECIPES: WriteRecipe[] = [
   byPath("notes"),
   byPath("tasks"),
@@ -40,12 +69,19 @@ export const KNOWN_RECIPES: WriteRecipe[] = [
   // The form token is missing from the recipe, as it would be in life.
   byPath("pages", {}, ""),
   files,
+  memos,
+  sketches,
+  pagesWithToken,
 ];
 
 /** What the vulnerable copy lets through, as "action request as". Nothing else may be reported on it, and nothing at all on the fixed copy. */
 export const PLANTED_WRITES = [
   "delete DELETE /api/tasks/{id} bob",
   "delete POST /api/files/delete bob",
+  "delete DELETE /pages/{id} bob",
+  "delete POST /graphql deleteSketch bob",
+  "read POST /graphql sketch bob",
+  "update POST /api/updateMemo bob",
   "read POST /api/files/get bob",
   "read POST /api/files/search bob",
   "update PATCH /api/drafts/{id} bob",

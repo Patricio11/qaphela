@@ -1,0 +1,2 @@
+DROP INDEX "write_recipes_target_create_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "write_recipes_target_create_idx" ON "write_recipes" USING btree ("target_id",("recipe"->'create'->>'path'),md5(coalesce("recipe"->'create'->>'query', '')));

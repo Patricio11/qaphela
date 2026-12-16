@@ -2,10 +2,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { recoveryDrafts } from "@/lib/engine/recovery-findings";
-import { type ProxyConfig, type ProxyLogEntry, recoveryOf } from "@/scanner-images/egress-proxy/proxy";
+import { createMailReader, type ProxyConfig, type ProxyLogEntry, recoveryOf } from "@/scanner-images/egress-proxy/proxy";
 import { type Mail, tokenIn } from "@/scanner-images/egress-proxy/recovery-check";
 import { isNobodysAddress, RECOVERY_CHECKS, type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
-import { createWriteApp, type FixtureMail, RECOVERY_WEAK, THROWAWAY } from "../fixtures/write-app.mjs";
+import { createWriteApp, type FixtureMail, RECOVERY_WEAK, SECOND_THROWAWAY, THROWAWAY } from "../fixtures/write-app.mjs";
 
 /** The recovery check through the real proxy code, over real sockets, against the known-answer app and a small stand-in for Mailpit. */
 
@@ -41,6 +41,8 @@ function fakeMailpit() {
 const signIn: RecoveryConfig["signIn"] = { kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password", checkPath: "/me" };
 const settings: RecoveryConfig = {
   email: THROWAWAY,
+  second: SECOND_THROWAWAY,
+  lifetimeMinutes: 1,
   mailbox: "http://localhost:8025",
   request: { path: "/api/forgot", type: "json", fields: { email: "{email}" } },
   reset: { path: "/api/reset", type: "json", fields: { token: "{token}", password: "{password}", email: "{email}" } },
@@ -48,11 +50,13 @@ const settings: RecoveryConfig = {
   signIn,
 };
 
-async function run(options: { fixed?: boolean; weak?: string[] } = {}, over: Partial<RecoveryConfig> = {}, deliver?: (add: (mail: FixtureMail) => void) => (mail: FixtureMail) => void) {
+async function run(options: { fixed?: boolean; weak?: string[]; codes?: boolean; lifetimeMs?: number; refusal?: number; dead?: boolean } = {}, over: Partial<RecoveryConfig> = {}, deliver?: (add: (mail: FixtureMail) => void, waited: () => boolean) => (mail: FixtureMail) => void) {
   const box = fakeMailpit();
   const boxPort = await listen(box.server);
   box.add({ to: `not-${THROWAWAY}`, text: "http://localhost/reset?token=somebody-elses-token", html: "" });
-  const app = createWriteApp(0, { ...options, deliver: deliver ? deliver(box.add) : box.add });
+  // The app's clock moves as far as the check waits.
+  let late = 0;
+  const app = createWriteApp(0, { ...options, now: () => late, deliver: deliver ? deliver(box.add, () => late > 0) : box.add });
   const port = await listen(app);
   const origin = `http://localhost:${port}`;
   const log: ProxyLogEntry[] = [];
@@ -62,11 +66,13 @@ async function run(options: { fixed?: boolean; weak?: string[] } = {}, over: Par
     methods: ["GET", "HEAD", "OPTIONS"],
     recovery: { ...settings, mailbox: `http://localhost:${boxPort}`, origin, mailboxVia: "127.0.0.1", ...over },
   };
-  const facts = await recoveryOf(config, (entry) => void log.push(entry), async () => {});
+  const facts = await recoveryOf(config, (entry) => void log.push(entry), async (ms) => void (ms >= 60_000 && (late += ms)));
   return { app, box, log, facts, origin };
 }
 const outcomes = (facts: Awaited<ReturnType<typeof run>>["facts"]) => Object.fromEntries(facts.results.map((one) => [one.check, one.outcome]));
-const all = (outcome: string) => Object.fromEntries(RECOVERY_CHECKS.map((check) => [check, outcome]));
+/** The fixture sends a link, so a limit on wrong codes is not for it. */
+const all = (outcome: string) => Object.fromEntries(RECOVERY_CHECKS.map((check) => [check, check === "guessing" ? "unknown" : outcome]));
+const LINKED = RECOVERY_CHECKS.filter((check) => check !== "guessing");
 
 describe("the recovery check", () => {
   it("finds every weak point of the vulnerable copy, and none in the fixed one", async () => {
@@ -77,8 +83,8 @@ describe("the recovery check", () => {
     expect(outcomes(good.facts)).toEqual(all("sound"));
     expect(outcomes(bad.facts)).toEqual(all("weak"));
     const at = { origin: bad.origin, requestPath: "/api/forgot", resetPath: "/api/reset" };
-    expect(recoveryDrafts(bad.facts, at).map((one) => one.ruleId).sort()).toEqual(RECOVERY_CHECKS.map((check) => `recovery:${check}`).sort());
-    expect(new Set(recoveryDrafts(bad.facts, at).map((one) => one.fingerprint)).size).toBe(RECOVERY_CHECKS.length);
+    expect(recoveryDrafts(bad.facts, at).map((one) => one.ruleId).sort()).toEqual(LINKED.map((check) => `recovery:${check}`).sort());
+    expect(new Set(recoveryDrafts(bad.facts, at).map((one) => one.fingerprint)).size).toBe(LINKED.length);
     expect(recoveryDrafts(good.facts, at)).toEqual([]);
   });
   it.each(RECOVERY_WEAK)("finds %s by itself, and blames nothing else for it", async (weak) => {
@@ -90,15 +96,52 @@ describe("the recovery check", () => {
   it("asks only for the throwaway account and made-up ones, reads only its own messages, and keeps no secret", async () => {
     for (const fixed of [false, true]) {
       const { app, box, log, facts } = await run({ fixed });
-      for (const email of app.planted.resetsAskedFor) expect(email === THROWAWAY || /^qaphela-[0-9a-f]{12}@example\.com$/.test(email), email).toBe(true);
+      for (const email of app.planted.resetsAskedFor) expect(email === THROWAWAY || email === SECOND_THROWAWAY || /^qaphela-[0-9a-f]{12}@example\.com$/.test(email), email).toBe(true);
       expect(app.planted.resetsAskedFor.length).toBeLessThanOrEqual(20);
       expect(box.asked.every((one) => one.startsWith("GET /api/v1/"))).toBe(true);
-      expect(box.asked.some((one) => one.includes("/message/m1"))).toBe(false);
+      expect(box.asked.some((one) => one.endsWith("/message/m1"))).toBe(false);
       const text = JSON.stringify([log, facts]);
       for (const secret of app.planted.secrets) expect(text.includes(secret)).toBe(false);
       expect(new Set(log.map((entry) => entry.kind))).toEqual(new Set(["recovery", "mailbox"]));
       expect(log.filter((entry) => entry.decision !== "allow")).toEqual([]);
     }
+  });
+
+  it("looks for a limit on wrong codes with ten of them, and no more", async () => {
+    const reset = (log: ProxyLogEntry[]) => log.filter((entry) => entry.path === "/api/reset").length;
+    const bad = await run({ weak: ["guessing"], codes: true }, { token: { place: "code" } });
+    expect(outcomes(bad.facts)).toMatchObject({ guessing: "weak", "link-host": "unknown", reuse: "sound", "made-up": "sound", "other-account": "sound", lifetime: "sound" });
+    expect(bad.facts.results.find((one) => one.check === "guessing")?.detail).toContain("After 10 wrong codes in a row");
+    const good = await run({ weak: [], codes: true }, { token: { place: "code" } });
+    expect(outcomes(good.facts)).toMatchObject({ guessing: "sound", reuse: "sound", "made-up": "sound" });
+    for (const { log, app, facts } of [bad, good]) {
+      expect(reset(log)).toBeLessThanOrEqual(22);
+      for (const secret of app.planted.secrets) expect(JSON.stringify([log, facts]).includes(secret)).toBe(false);
+    }
+  });
+  it("judges an application that refuses with a server error, as crAPI does", async () => {
+    const code = { token: { place: "code" } } as const;
+    const bad = await run({ weak: ["guessing"], codes: true, refusal: 500 }, code);
+    expect(outcomes(bad.facts)).toMatchObject({ guessing: "weak", reuse: "sound", "made-up": "sound", older: "sound", "other-account": "sound", lifetime: "sound" });
+    expect(bad.facts.results.find((one) => one.check === "reuse")?.detail).toContain("(500), and a valid one worked afterwards");
+    expect(outcomes((await run({ weak: [], codes: true, refusal: 503 }, code)).facts)).toMatchObject({ guessing: "sound", "made-up": "sound" });
+    // With nothing after it that needs a valid token, one is tried for the purpose.
+    expect(outcomes((await run({ fixed: true, refusal: 500 }, { second: undefined, lifetimeMinutes: undefined })).facts)).toMatchObject({ reuse: "sound", older: "sound" });
+    for (const weak of ["reuse", "made-up", "older", "other-account", "lifetime"]) expect(outcomes((await run({ weak: [weak], refusal: 500 })).facts), weak).toEqual({ ...all("sound"), [weak]: "weak" });
+  });
+  it("does not call an application safe that is out of order", async () => {
+    const { facts } = await run({ fixed: true, refusal: 500, dead: true });
+    expect(facts.worked).toBe(true);
+    for (const check of ["reuse", "made-up", "older", "other-account", "lifetime"]) expect(outcomes(facts)[check], check).toBe("unknown");
+  });
+  it("says what it did not try, and blames nobody for an account that is not there", async () => {
+    const bare = await run({ fixed: true }, { second: undefined, lifetimeMinutes: undefined });
+    expect(outcomes(bare.facts)).toEqual({ ...all("sound"), "other-account": "unknown", lifetime: "unknown" });
+    const missing = await run({ fixed: true }, { second: "nobody@example.com" });
+    expect(missing.facts.results.find((one) => one.check === "other-account")).toMatchObject({ outcome: "unknown" });
+    // Twice as long as a person said is a weakness. As long as they said is not.
+    expect(outcomes((await run({ weak: [], lifetimeMs: 120_000 })).facts).lifetime).toBe("weak");
+    expect(outcomes((await run({ weak: [], lifetimeMs: 120_000 }, { lifetimeMinutes: 2 })).facts).lifetime).toBe("sound");
   });
 
   it("says nothing when the first reset does not work, or no message comes", async () => {
@@ -114,6 +157,24 @@ describe("the recovery check", () => {
     const { app, log } = await run({ fixed: true }, { reset: { path: "/api/reset/{token}", type: "json", fields: { password: "{password}" } } });
     expect(log.some((entry) => entry.path === "/api/reset/****")).toBe(true);
     for (const secret of app.planted.secrets) expect(JSON.stringify(log).includes(secret)).toBe(false);
+  });
+  it("concludes nothing from a refusal when an account's own fresh token is refused too", async () => {
+    const spoiled = (mail: FixtureMail) => ({ ...mail, text: mail.text.replace(/token=\w{6}/, "token=000000"), html: mail.html.replace(/token=\w{6}/, "token=000000") });
+    const of = (facts: Awaited<ReturnType<typeof run>>["facts"], check: string) => facts.results.find((one) => one.check === check);
+    const second = await run({ fixed: true }, {}, (add) => (mail) => add(mail.to === SECOND_THROWAWAY ? spoiled(mail) : mail));
+    expect(of(second.facts, "other-account")).toMatchObject({ outcome: "unknown", detail: expect.stringContaining("token of its own") as string });
+    const later = await run({ fixed: true }, {}, (add, waited) => (mail) => add(waited() ? spoiled(mail) : mail));
+    expect(of(later.facts, "lifetime")).toMatchObject({ outcome: "unknown", detail: expect.stringContaining("fresh token did not work either") as string });
+  });
+  it("reads the mailbox for the two throwaway accounts and for nobody else", async () => {
+    const box = fakeMailpit();
+    const port = await listen(box.server);
+    const read = createMailReader({ ...settings, mailbox: `http://localhost:${port}`, mailboxVia: "127.0.0.1", origin: "http://localhost:1" }, () => {});
+    expect(await read(THROWAWAY)).toEqual([]);
+    expect(await read(SECOND_THROWAWAY)).toEqual([]);
+    const before = box.asked.length;
+    await expect(read("alice@example.com")).rejects.toThrow("not a throwaway account");
+    expect(box.asked.length).toBe(before);
   });
   it("is refused by the proxy itself where it may not run", async () => {
     const config = (over: Partial<ProxyConfig>, recovery: Partial<RecoveryConfig & { origin: string }> = {}): ProxyConfig => ({ allow: [{ host: "localhost", port: 1 }], hostMap: {}, recovery: { ...settings, origin: "http://localhost:1", ...recovery }, ...over });
@@ -134,6 +195,9 @@ describe("the recovery settings", () => {
   it("are held to what they are for", () => {
     const problem = (over: Partial<RecoveryConfig>) => recoveryProblem({ ...settings, ...over });
     expect(problem({})).toBeNull();
+    expect(problem({ second: "someone@gmail.com" })).toContain("never be a person's");
+    expect(problem({ second: THROWAWAY.toUpperCase() })).toContain("another one than the first");
+    for (const lifetimeMinutes of [0, 61, 1.5, Number.NaN]) expect(problem({ lifetimeMinutes }), String(lifetimeMinutes)).toContain("from 1 to 60");
     expect(problem({ mailbox: "http://localhost:8025/api" })).toContain("nothing after it");
     expect(problem({ mailbox: "https://localhost:8025" })).not.toBeNull();
     expect(problem({ request: { ...settings.request, fields: { email: "someone@gmail.com" } } })).not.toBeNull();

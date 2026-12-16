@@ -2,7 +2,7 @@ import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { inScope, type Scope } from "@/lib/scope";
 import type { WriteConfig } from "@/scanner-images/egress-proxy/ledger";
 import { type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
-import { isLocalHost, MOST_WRITES, recipeProblem, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { isLocalHost, recipeProblem, recordPath, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
 
 /**
  * May a scan of this target create, change and delete its own test records (Rule 7)? One answer, asked
@@ -33,7 +33,7 @@ export function recipeProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, 
   const shape = recipeProblem(recipe);
   if (shape) return shape;
   const origin = new URL(target.baseUrl).origin;
-  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path, ...(recipe.lookups ?? []).map((one) => one.path)]) {
+  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path, ...(recipe.lookups ?? []).map((one) => one.path), recipe.formToken?.page]) {
     if (path !== undefined && !inScope(target.scope, origin + recordPath(path, "1")).allowed) return `${path} is outside this target's path scope.`;
   }
   return null;
@@ -43,7 +43,7 @@ export function recipeProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, 
 export function recoveryProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, config: RecoveryConfig, signInNames: string[]): string | null {
   const shape = recoveryProblem(config);
   if (shape) return shape;
-  if (signInNames.some((name) => name.trim().toLowerCase() === config.email.toLowerCase())) return "The scan signs in with this account. The recovery check changes its password, so it needs an account of its own.";
+  if (signInNames.some((name) => [config.email, config.second].some((one) => one?.toLowerCase() === name.trim().toLowerCase()))) return "The scan signs in with this account. The recovery check changes its password, so it needs an account of its own.";
   const { origin } = new URL(target.baseUrl);
   if (new URL(config.mailbox).origin === origin) return "The mailbox is the target itself. Enter the address of the mailbox.";
   for (const path of [config.request.path, config.reset.path.replace("{token}", "1"), config.signIn.loginPath, config.signIn.checkPath]) {
@@ -92,5 +92,5 @@ export function writePermission(queued: { snapshot: TargetSnapshot; config: Scan
     const bad = recipeProblemOn(target, recipe);
     if (bad) return no(`The recipe "${recipe.name}" cannot be used. ${bad}`);
   }
-  return { ok: true, writes: { recipes, maxWrites: MOST_WRITES, origin: new URL(target.baseUrl).origin } };
+  return { ok: true, writes: { recipes, maxWrites: writesFor(recipes.length), origin: new URL(target.baseUrl).origin } };
 }

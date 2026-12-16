@@ -18,6 +18,8 @@ import { CLIENT_HEADERS, DESCRIBES, fieldName, headerName, kindOf, METHOD_FIELD_
 
 /** How the caller judges what a second name asks for: as it judges the request line. */
 export interface RouteRules {
+  /** Only for a change that the canary ledger has compared letter by letter with a confirmed recipe: its one GraphQL document may be a mutation. */
+  judgedMutation?: boolean;
   method: (method: string) => boolean;
   /** A host, with or without a port. */
   host: (host: string) => boolean;
@@ -230,7 +232,7 @@ function callRefusal(text: string, fields: [string, string][], where: string, ru
     // One by one: a body can hold more texts than a call can take arguments.
     for (const pair of nested) all.push(pair);
   }
-  if (graphqlWrites(text) || all.some(([, value]) => graphqlWrites(value))) return { reason: `a GraphQL mutation in the ${where} changes data`, detail: "mutation" };
+  if (!rules.judgedMutation && (graphqlWrites(text) || all.some(([, value]) => graphqlWrites(value)))) return { reason: `a GraphQL mutation in the ${where} changes data`, detail: "mutation" };
   const named = all.map(([name, value]): [string, string] => [fieldName(name), value.trim()]);
   if (where === "body" && named.some(([name]) => name === "persistedquery" || name === "sha256hash") && !named.some(([name, value]) => name === "query" && value !== "")) {
     return { reason: "the body asks for a GraphQL operation by its number, so it cannot be checked", detail: "persistedQuery" };

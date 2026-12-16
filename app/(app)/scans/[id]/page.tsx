@@ -88,7 +88,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
 
         <Panel>
           <PanelHeader title="What was scanned" note="The target exactly as it was when the scan was queued, and the images that ran." />
-          <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 px-5 py-3">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 px-5 py-3">
             <dt className="text-ink-3">Base URL</dt>
             <dd className="font-mono text-[13px] break-all">{snapshot?.baseUrl}</dd>
             <dt className="text-ink-3">Scope</dt>
@@ -124,7 +124,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                   {scan.summary.egress.refusedMethods ? (
                     <>
                       . Also refused, because this profile does not send them:{" "}
-                      <span className="font-mono text-[13px] text-ink-2">
+                      <span className="font-mono text-[13px] break-all text-ink-2">
                         {Object.entries(scan.summary.egress.refusedMethods)
                           .sort(([a], [b]) => a.localeCompare(b))
                           .map(([method, n]) => `${formatCount(n)} ${method}`)
@@ -137,10 +137,11 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                   {egress?.refusedPaths ? `. Also refused, because the path is outside the scope: ${formatCount(egress.refusedPaths)}` : null}
                   {egress?.guardedPaths ? (
                     <>
-                      . Not opened while signed in, because they look like they sign out or change something:{" "}
+                      . Not opened, because they look like they sign out or change something:{" "}
                       <span className="font-mono text-[13px] break-all text-ink-2">{egress.guardedPaths.join(", ")}</span>
                     </>
                   ) : null}
+                  {egress?.guardedProbes ? `. Not sent, because they look like they change something, though only a scanner's guess: ${formatCount(egress.guardedProbes)}` : null}
                 </dd>
                 {recorded.total > 0 ? (
                   <>

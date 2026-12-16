@@ -15,21 +15,22 @@ import { disposableProblem, recoveryProblemOn } from "@/lib/writes/permission";
 import { recoveryRow } from "@/lib/writes/recovery";
 import { EMPTY_RECOVERY, recoveryInputOf } from "@/lib/writes/recovery-input";
 import { recipesOf } from "@/lib/writes/store";
-import { MOST_WRITES, NEVER } from "@/scanner-images/egress-proxy/recipes";
+import { MOST_WRITES, MOST_WRITES_EACH, NEVER, requestName } from "@/scanner-images/egress-proxy/recipes";
 
 export const metadata = { title: "Write recipes" };
 
 type Recipe = Awaited<ReturnType<typeof recipesOf>>[number];
 
 function Requests({ recipe }: { recipe: Recipe["recipe"] }) {
-  const { create, read, update, remove, lookups = [], ownerOnly } = recipe;
+  const { create, read, update, remove, lookups = [], ownerOnly, formToken } = recipe;
   const by = (idField: string | null | undefined) => (idField ? `, id in ${idField}` : "");
   const lines: [string, string | null][] = [
-    ["Create", `POST ${create.path}`],
-    ["Read back", `${read.post ? "POST" : "GET"} ${read.path}${by(read.post?.idField)}`],
-    ["Update", update ? `${update.method} ${update.path}${by(update.idField)}` : null],
-    ["Delete", remove ? `${remove.method} ${remove.path}${by(remove.body?.idField)}` : null],
-    ...lookups.map((one, n): [string, string] => [`Read ${n + 1}`, `POST ${one.path}${by(one.idField)}`]),
+    ["Create", requestName("POST", create.path, create.query)],
+    ["Read back", `${requestName(read.post ? "POST" : "GET", read.path, read.post?.query)}${by(read.post?.idField)}`],
+    ["Update", update ? `${requestName(update.method, update.path, update.query)}${by(update.idField)}` : null],
+    ["Delete", remove ? `${requestName(remove.method, remove.path, remove.body?.query)}${by(remove.body?.idField)}` : null],
+    ...lookups.map((one, n): [string, string] => [`Read ${n + 1}`, `${requestName("POST", one.path, one.query)}${by(one.idField)}`]),
+    ...(formToken ? [["Form token", `${formToken.from.name} of ${formToken.page}, sent as ${formToken.to.name}`] as [string, string]] : []),
   ];
   return (
     <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
@@ -73,11 +74,11 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
         <Panel aria-label="About write tests">
           <div className="flex flex-col gap-2 px-5 py-4">
             <p className="text-ink">
-              A write test makes a record of its own, then checks whether another account can read, change or delete it. A recipe says which requests do that here. At most {MOST_WRITES} changes are sent in one scan, and only to
+              A write test makes a record of its own, then checks whether another account can read, change or delete it. A recipe says which requests do that here. At most {MOST_WRITES_EACH} changes are sent for each recipe and {MOST_WRITES} in one scan, and only to
               records that the scan made. They are removed at the end, and the scan lists each of them.
             </p>
             <p className="text-ink-2">
-              It needs an identity that is signed in, and a second one to compare with. One recipe takes about 10 changes. What does not fit is listed as not tested, and goes first in the next scan.
+              It needs an identity that is signed in, and a second one to compare with. One recipe takes about 10 changes with three identities. What does not fit is listed as not tested, and goes first in the next scan.
             </p>
             {closed ? (
               <p className="text-sev-high">
@@ -142,14 +143,16 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
         </Panel>
 
         <Panel aria-label="Account recovery">
-          <PanelHeader title="Account recovery" note="Resets the password of one throwaway account, and looks at what still works afterwards. Its messages go to a mailbox on this computer, never to a person." />
+          <PanelHeader title="Account recovery" note="Resets the password of a throwaway account, and looks at what still works afterwards. Its messages go to a mailbox on this computer, never to a person." />
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 py-4">
             <div className="min-w-0 flex-1 basis-72">
               {recovery ? (
                 <>
                   <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1">
                     <dt className="text-ink-3">Account</dt>
-                    <dd className="font-mono text-[13px] break-all">{recovery.settings.email}</dd>
+                    <dd className="font-mono text-[13px] break-all">{[recovery.settings.email, recovery.settings.second].filter(Boolean).join(", ")}</dd>
+                    <dt className="text-ink-3">Lifetime</dt>
+                    <dd>{recovery.settings.lifetimeMinutes ? `${recovery.settings.lifetimeMinutes} min` : <span className="text-ink-2">Not tested</span>}</dd>
                     <dt className="text-ink-3">Mailbox</dt>
                     <dd className="font-mono text-[13px] break-all">{recovery.settings.mailbox}</dd>
                     <dt className="text-ink-3">Requests</dt>
