@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { FindingList } from "@/components/findings/finding-list";
@@ -10,7 +11,9 @@ import { SiteMap } from "@/components/scans/site-map";
 import { AllowPlaceDialog } from "@/components/scans/allow-place";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { Panel, PanelHeader } from "@/components/ui/panel";
+import { LocalTime } from "@/components/ui/local-time";
 import { getDb } from "@/db/client";
+import { users } from "@/db/schema";
 import { findingViews, scanExchanges, scanProgress, scanSiteMap, scanWithTarget } from "@/db/queries";
 import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
@@ -48,6 +51,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const made = canaries.filter((one) => one.state !== "not_made");
   const removed = canaries.filter((one) => one.state === "removed").length;
   const source = scan.summary?.source;
+  const [by] = scan.config.approval ? await db.select({ name: users.name }).from(users).where(eq(users.id, scan.config.approval.by)).limit(1) : [];
+  const approvedBy = by?.name;
   const allowedNow = new Set(source && scan.targetId ? (await allowancesOf(db, scan.targetId)).map((one) => one.place) : []);
 
   return (
@@ -117,6 +122,20 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               <>
                 <dt className="text-ink-3">Write tests</dt>
                 <dd>{canaries.length > 0 ? `${made.length} test record${made.length === 1 ? "" : "s"} made, ${removed} removed, ${made.length - removed} left. They are listed above.` : "Disposable target. This scan made no records."}</dd>
+              </>
+            ) : null}
+            {scan.config.approval ? (
+              <>
+                <dt className="text-ink-3">Changes</dt>
+                <dd>
+                  Approved for this scan by {approvedBy ?? "a user who is no longer here"}, <LocalTime iso={scan.config.approval.at} />, for the container <span className="font-mono text-[13px]">{scan.config.approval.container}</span>. The log of the first step
+                  has what was checked before anything was changed.
+                </dd>
+              </>
+            ) : snapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery) ? (
+              <>
+                <dt className="text-ink-3">Changes</dt>
+                <dd>Not approved, so this scan ran no test that changes something.</dd>
               </>
             ) : null}
             <dt className="text-ink-3">Identities</dt>

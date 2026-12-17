@@ -18,12 +18,14 @@ import { canaryStore, cleanUpCanaries, createCanary } from "@/lib/writes/canarie
 import { changeLedger } from "@/lib/writes/changes";
 import { writePermission } from "@/lib/writes/permission";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { approvalOf, standIn } from "./contained";
 import { createProject, leftovers, query, removeProject, useProject } from "./helpers";
 
 /**
  * Phase 3D. The setting and the recipes through the real interface, and then the parts that
  * need a real proxy container, a real database and a real worker: what the server and the worker
- * refuse, and that test records are removed after a crash. What the write tests find is in phase3d-writes.spec.ts.
+ * refuse, and that test records are removed after a crash. The containment is a stand-in here, because the app
+ * is in this file: the check itself is in phase3f-containment.spec.ts. What the write tests find is in phase3d-writes.spec.ts.
  */
 
 const PORT = 4408;
@@ -115,7 +117,7 @@ test.describe("in the interface", () => {
     await dialog.getByLabel("Base URL").fill("http://example.com");
     await box(page).check();
     await dialog.getByRole("button", { name: "Save target" }).click();
-    await expect(dialog.getByText(/private network address can be disposable/)).toBeVisible();
+    await expect(dialog.getByText(/in a container that you name can be disposable/)).toBeVisible();
     await dialog.getByLabel("Base URL").fill(BASE);
     await dialog.getByRole("button", { name: "Save target" }).click();
     await expect(dialog.getByText(/base URL has changed since this was ticked/)).toBeVisible();
@@ -217,7 +219,7 @@ test.describe("with a real proxy, database and worker", () => {
   let db: NodePgDatabase<typeof schema>;
   let projectId = "";
   const workers: ChildProcess[] = [];
-  const deps = () => ({ db, clock: systemClock, docker });
+  const deps = () => ({ db, clock: systemClock, docker, verify: () => Promise.resolve(standIn()) });
 
   test.beforeAll(async () => {
     await query(`drop database if exists ${NAME} with (force)`);
@@ -238,18 +240,21 @@ test.describe("with a real proxy, database and worker", () => {
 
   async function setup(name: string, disposable = true) {
     const now = systemClock.now();
-    const [target] = await db
+    const [made] = await db
       .insert(schema.targets)
       .values({ projectId, name, baseUrl: `${BASE}/`, scope: { origins: [{ host: "localhost", port: PORT }], pathPrefixes: ["/"] }, profile: "recon", disposableConfirmedAt: disposable ? now : null, createdAt: now, updatedAt: now })
       .returning();
-    if (!target) throw new Error("no target");
+    if (!made) throw new Error("no target");
     const blank = { username: "", loginPath: "", usernameField: "", passwordField: "", tokenField: "", otp: false, otpSecret: "", otpField: "", otpPath: "", checkText: "", avoidPaths: "", logoutPath: "", logoutMethod: "", markers: "" };
-    const saved = await saveIdentity(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID, input: { ...blank, label: "alice", role: "user", kind: "header", headerName: "X-Api-Key", secret: KEY, checkPath: "/me", enabled: true, testAccount: true } });
+    const saved = await saveIdentity(db, systemClock, { targetId: made.id, userId: LOCAL_USER_ID, input: { ...blank, label: "alice", role: "user", kind: "header", headerName: "X-Api-Key", secret: KEY, checkPath: "/me", enabled: true, testAccount: true } });
     if (!saved.ok) throw new Error(`${saved.error} ${JSON.stringify(saved.fieldErrors)}`);
-    const [row] = await db.insert(schema.writeRecipes).values({ projectId, targetId: target.id, source: "traffic", recipe, confirmedAt: now, confirmedBy: LOCAL_USER_ID, createdAt: now, updatedAt: now }).returning({ id: schema.writeRecipes.id });
+    const [row] = await db.insert(schema.writeRecipes).values({ projectId, targetId: made.id, source: "traffic", recipe, confirmedAt: now, confirmedBy: LOCAL_USER_ID, createdAt: now, updatedAt: now }).returning({ id: schema.writeRecipes.id });
     const own = { ...recipe, id: row?.id ?? "" };
     await db.update(schema.writeRecipes).set({ recipe: own }).where(eq(schema.writeRecipes.id, own.id));
-    const scanId = await createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID });
+    const approval = disposable ? await approvalOf(db, made.id) : undefined;
+    const [target] = await db.select().from(schema.targets).where(eq(schema.targets.id, made.id));
+    if (!target) throw new Error("no target");
+    const scanId = await createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID, approval });
     const [scan] = await db.select().from(schema.scans).where(eq(schema.scans.id, scanId));
     if (!scan?.targetSnapshot) throw new Error("no scan");
     return { target, identity: { id: saved.value.id, label: "alice" }, recipe: own, scanId, scan, snapshot: scan.targetSnapshot };
@@ -307,7 +312,7 @@ test.describe("with a real proxy, database and worker", () => {
     const made = await setup("Turned off");
     await db.update(schema.targets).set({ disposableConfirmedAt: null }).where(eq(schema.targets.id, made.target.id));
     await runScan({ ...deps(), workerStartedAt: systemClock.now() }, made.scanId);
-    expect(await proxyLog(made.scanId)).toContain("Write tests: not allowed. The target is not marked as disposable.");
+    expect(await proxyLog(made.scanId)).toContain("Write tests: not allowed. The target, its recipes or its recovery check were changed after the scan was approved.");
     expect(changes).toEqual([]);
   });
 

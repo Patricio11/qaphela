@@ -2,7 +2,7 @@ import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { inScope, type Scope } from "@/lib/scope";
 import type { WriteConfig } from "@/scanner-images/egress-proxy/ledger";
 import { type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
-import { isLocalHost, recipeProblem, recordPath, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
+import { isContainerName, isLocalHost, recipeProblem, recordPath, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
 
 /**
  * May a scan of this target create, change and delete its own test records (Rule 7)? One answer, asked
@@ -14,13 +14,15 @@ export interface WriteTarget {
   baseUrl: string;
   scope: Scope;
   disposableConfirmedAt: Date | null;
+  /** The container that the target is. Then its name is an address too, and Docker says where that is. */
+  containerName?: string | null;
 }
 
 export const NOT_DISPOSABLE = "The target is not marked as disposable.";
-export const NOT_LOCAL = "Only a target on this computer or on a private network address can be disposable.";
+export const NOT_LOCAL = "Only a target on this computer, on a private network address or in a container that you name can be disposable.";
 
-export const isLocalTarget = (target: Pick<WriteTarget, "baseUrl" | "scope">): boolean =>
-  URL.canParse(target.baseUrl) && [new URL(target.baseUrl).hostname, ...target.scope.origins.map((o) => o.host)].every(isLocalHost);
+export const isLocalTarget = (target: Pick<WriteTarget, "baseUrl" | "scope" | "containerName">): boolean =>
+  URL.canParse(target.baseUrl) && [new URL(target.baseUrl).hostname, ...target.scope.origins.map((o) => o.host)].every((host) => isLocalHost(host) || (Boolean(target.containerName) && isContainerName(host)));
 
 /** Why nothing may be changed on this target, or null. */
 export function disposableProblem(target: WriteTarget): string | null {
@@ -65,6 +67,7 @@ function targetProblem(snapshot: TargetSnapshot, target: WriteTarget | null): st
   const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt) });
   if (problem) return problem;
   if (target.disposableConfirmedAt?.toISOString() !== snapshot.disposable.confirmedAt) return "The disposable setting was changed after the scan was queued.";
+  if ((target.containerName ?? undefined) !== snapshot.containerName) return "The container of the target was changed after the scan was queued.";
   return target.baseUrl !== snapshot.baseUrl || canonical(target.scope) !== canonical(snapshot.scope) ? "The address or the scope of the target was changed after the scan was queued." : null;
 }
 

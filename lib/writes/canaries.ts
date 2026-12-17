@@ -11,6 +11,7 @@ import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
 import { WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import { MOST_WRITES, recipeBody, recipeType, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { changeLedger, noteCheck, recordStands } from "./changes";
+import { routeTo } from "@/lib/containment/verify";
 import { disposableProblem } from "./permission";
 
 /**
@@ -166,7 +167,7 @@ export async function cleanUpCanaries(deps: Deps, scanId: string, live?: Pick<Eg
       try {
         const recipes = [...new Map([...waiting.values()].map((row) => [row.recipe.id, row.recipe])).values()];
         const network = await createScanNetwork(runId, deps.docker);
-        const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes, maxWrites: MOST_WRITES, cleanupOnly: true, origin: new URL(target.baseUrl).origin }, changes }, deps.docker);
+        const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes, maxWrites: MOST_WRITES, cleanupOnly: true, origin: new URL(target.baseUrl).origin }, changes, route: await routeTo(deps.docker, target) }, deps.docker);
         await proxy.writes(true);
         for (const owner of new Set([...waiting.values()].map((row) => row.identityId))) {
           const theirs = [...waiting.values()].filter((row) => row.identityId === owner);
@@ -228,7 +229,7 @@ export async function checkChange(deps: Deps, changeId: string): Promise<void> {
   const changes = changeLedger(db, clock, { projectId: canary.projectId, targetId: target.id, scanId: canary.scanId, targetName: target.name, baseUrl: target.baseUrl });
   try {
     const network = await createScanNetwork(runId, deps.docker);
-    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes: [recipe], maxWrites: 0, cleanupOnly: true, origin }, changes }, deps.docker);
+    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes: [recipe], maxWrites: 0, cleanupOnly: true, origin }, changes, route: await routeTo(deps.docker, target) }, deps.docker);
     await proxy.writes(true);
     await signIn(db, clock, proxy, identityId, target.baseUrl);
     if (await proxy.adoptCanary({ recipe: recipe.id, marker, id: recordId, owner: identityId })) await noteCheck(db, clock, changeId, "Looked again: the record is still there.");

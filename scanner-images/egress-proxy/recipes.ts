@@ -104,6 +104,9 @@ export function isLocalHost(raw: string): boolean {
   return /^f[cd][0-9a-f]{2}:[0-9a-f:]+$/.test(host);
 }
 
+/** Can this be the name of a container? One word without a dot, so it is never an address on the internet. Whether it is one, Docker says. */
+export const isContainerName = (host: string): boolean => /^(?=.*[a-z])[a-z0-9][a-z0-9_-]{0,62}$/i.test(host) && host.toLowerCase() !== "localhost";
+
 const wordsOf = (text: string) =>
   text
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")

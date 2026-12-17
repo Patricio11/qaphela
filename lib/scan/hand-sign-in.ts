@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { scanIdentities, targets } from "@/db/schema";
 import { findBrowser, HandSignInError, signInByHand } from "@/lib/identities/browser";
+import { byContainer } from "@/lib/containment/verify";
 import { encryptSecret, identityContext, VaultError } from "@/lib/vault";
 import { runIdentityCheck } from "./identity-check";
 import type { ScanDeps } from "./run-scan";
@@ -20,9 +21,10 @@ export async function runHandSignIn(deps: ScanDeps, identityId: string): Promise
   const [identity] = await db.update(scanIdentities).set({ handSignIn: "open" }).where(and(me, eq(scanIdentities.handSignIn, "asked"))).returning();
   if (!identity) return; // cancelled before the window opened
   try {
-    const [target] = await db.select({ baseUrl: targets.baseUrl }).from(targets).where(eq(targets.id, identity.targetId)).limit(1);
+    const [target] = await db.select({ baseUrl: targets.baseUrl, containerName: targets.containerName }).from(targets).where(eq(targets.id, identity.targetId)).limit(1);
     const origin = target ? new URL(target.baseUrl).origin : "";
     if (identity.origin !== origin) throw new HandSignInError("The target's address has changed. Edit the identity and save it again first.");
+    if (target && byContainer(target)) throw new HandSignInError("This target is a container on a network of its own, and a browser on this computer cannot open it. Use another way to sign in.");
     const browser = findBrowser();
     if (!browser) throw new HandSignInError("No Chrome or Edge was found on this computer. Install one, or set QAPHELA_BROWSER in .env to another Chromium.");
 

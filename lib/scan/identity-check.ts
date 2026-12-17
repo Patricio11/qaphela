@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { scanIdentities, targets } from "@/db/schema";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
+import { routeTo, RouteError } from "@/lib/containment/verify";
 import { signIn, SignInError } from "@/lib/identities/sign-in";
 import { changeLedger } from "@/lib/writes/changes";
 import { startEgressProxy } from "./egress";
@@ -21,7 +22,7 @@ export async function runIdentityCheck({ db, clock, docker }: ScanDeps, identity
   const changes = changeLedger(db, clock, { projectId: target.projectId, targetId: target.id, scanId: runId, targetName: target.name, baseUrl: target.baseUrl, withoutScan: true });
   try {
     const network = await createScanNetwork(runId, docker);
-    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, changes }, docker);
+    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, changes, route: await routeTo(docker, target) }, docker);
     await signIn(db, clock, proxy, identityId, target.baseUrl);
   } catch (error) {
     // A failed sign-in has recorded its own reason. Anything else is ours: say that, and not that the credential is wrong.
@@ -29,7 +30,7 @@ export async function runIdentityCheck({ db, clock, docker }: ScanDeps, identity
       console.error("[identity-check]", error);
       await db
         .update(scanIdentities)
-        .set({ checkRequestedAt: null, lastLoginAt: clock.now(), lastLoginOk: false, lastLoginNote: `The check could not run: ${error instanceof StepError ? error.message : "the egress proxy did not start."} The sign-in was not tried.` })
+        .set({ checkRequestedAt: null, lastLoginAt: clock.now(), lastLoginOk: false, lastLoginNote: `The check could not run: ${error instanceof StepError || error instanceof RouteError ? error.message : "the egress proxy did not start."} The sign-in was not tried.` })
         .where(eq(scanIdentities.id, identityId));
     }
   } finally {

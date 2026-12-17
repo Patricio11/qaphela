@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import type http from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -9,63 +7,58 @@ import { systemClock } from "@/lib/clock";
 import { saveIdentity } from "@/lib/identities/store";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
-import { createWriteApp, RECOVERY_WEAK, SECOND_THROWAWAY, sendMail, STRANGER_TEXT, THROWAWAY, WRITE_USERS } from "../fixtures/write-app.mjs";
+import { RECOVERY_WEAK, SECOND_THROWAWAY, STRANGER_TEXT, THROWAWAY, WRITE_USERS } from "../fixtures/write-app.mjs";
 import { KNOWN_RECIPES, PLANTED_WRITES } from "../fixtures/write-recipes";
-import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
+import { ContainedGroup, docker, insideJson } from "./contained";
+import { checkContainment, createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
  * Phase 3D, slice 2, through the real interface, with the worker and Docker running: write tests and
  * account recovery against two copies of one app. Every planted flaw has to be found on the first, and
  * nothing may be reported on the second.
  *
- * The mailbox is a real Mailpit in a container, open to this computer only and without a relay, so no
- * message can leave it. The two accounts that are reset have addresses at example.com.
+ * The copies and the mailbox stand in containers on one network that leads nowhere, because these tests run
+ * nowhere else (3F). The mailbox is a real Mailpit without a relay. The two accounts that are reset have
+ * addresses at example.com.
  */
 
 const PROJECT = "E2E Phase 3D writes";
 const SHOTS = "screenshots/phase-3";
 /** axllent/mailpit:v1.27.4. Used by this test only. */
 const MAILPIT = "axllent/mailpit@sha256:df6c2541907e1be6fac21f509927cf6ed771617a1f4b361ef66d97bd05593d2d";
-const BOX = "qaphela-e2e-mailpit";
-const [BOX_HTTP, BOX_SMTP] = [4428, 4425];
-
-const deliver = (mail: { to: string; text: string; html: string }) => sendMail(BOX_SMTP, mail);
-const COPIES = { "Notes vulnerable": 4411, "Notes fixed": 4412, "Notes slow": 4413 } as const;
+const GROUP = new ContainedGroup("qaphela-e2e-notes");
+const MAILBOX = "qaphela-e2e-mailbox";
+const PORT = 8080;
+const COPIES = { "Notes vulnerable": "qaphela-e2e-notes-vulnerable", "Notes fixed": "qaphela-e2e-notes-fixed", "Notes slow": "qaphela-e2e-notes-slow" } as const;
 type Copy = keyof typeof COPIES;
-const apps = {
-  "Notes vulnerable": createWriteApp(COPIES["Notes vulnerable"], { deliver }),
-  "Notes fixed": createWriteApp(COPIES["Notes fixed"], { fixed: true, deliver }),
-  "Notes slow": createWriteApp(COPIES["Notes slow"], { fixed: true, deliver, delay: 400 }),
-};
+const OPTIONS: Record<Copy, object> = { "Notes vulnerable": {}, "Notes fixed": { fixed: true }, "Notes slow": { fixed: true, delay: 400 } };
+const baseOf = (name: Copy) => `http://${COPIES[name]}:${PORT}`;
+/** What the copy itself counted. */
+const seen = (name: Copy) => insideJson<{ planted: { strangerChanges: number; strangerReads: number; changes: string[]; secrets: string[]; resetsAskedFor: string[] }; records: { made: boolean }[] }>(COPIES[name], "http://127.0.0.1:9900/");
 let pool: Pool;
 let db: NodePgDatabase<typeof schema>;
-
-const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const removeBox = () => {
-  try {
-    docker("rm", "-f", BOX);
-  } catch {
-    // It was not there.
-  }
-};
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   test.setTimeout(5 * 60_000);
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
   db = drizzle(pool, { schema });
-  await Promise.all(Object.entries(COPIES).map(([name, port]) => new Promise<void>((resolve) => (apps[name as Copy] as http.Server).listen(port, "127.0.0.1", resolve))));
-  removeBox();
-  docker("run", "-d", "--name", BOX, "-p", `127.0.0.1:${BOX_HTTP}:8025`, "-p", `127.0.0.1:${BOX_SMTP}:1025`, "-e", "MP_DISABLE_VERSION_CHECK=true", MAILPIT);
-  await expect.poll(() => fetch(`http://127.0.0.1:${BOX_HTTP}/api/v1/search?query=x`).then((res) => res.status, () => 0), { timeout: 60_000 }).toBe(200);
+  GROUP.start();
+  GROUP.run(MAILBOX, ["-e", "MP_DISABLE_VERSION_CHECK=true"], MAILPIT);
+  for (const name of Object.keys(COPIES) as Copy[]) GROUP.fixture(COPIES[name], "contained-write-app.mjs", String(PORT), JSON.stringify({ ...OPTIONS[name], host: `${COPIES[name]}:${PORT}` }), MAILBOX);
+  const answers = () => {
+    try {
+      for (const name of Object.keys(COPIES) as Copy[]) seen(name);
+      return docker("exec", COPIES["Notes fixed"], "node", "-e", `fetch("http://${MAILBOX}:8025/api/v1/search?query=x").then((r) => console.log(r.status))`);
+    } catch {
+      return "";
+    }
+  };
+  await expect.poll(answers, { timeout: 60_000 }).toBe("200");
 });
 test.beforeEach(async ({ context }) => useProject(context, PROJECT));
 test.afterAll(async () => {
-  for (const app of Object.values(apps)) {
-    app.closeAllConnections();
-    app.close();
-  }
-  removeBox();
+  GROUP.stop();
   await pool?.end();
 });
 
@@ -94,7 +87,8 @@ async function prepare(name: Copy, recipes: typeof KNOWN_RECIPES) {
 }
 
 async function scan(page: Page, name: Copy, status = "Done"): Promise<string> {
-  const id = await startScan(page, name);
+  await checkContainment(page, (await targetOf(name)).id, "Verified");
+  const id = await startScan(page, name, true);
   await expect(scanStatus(page)).toContainText(status, { timeout: 15 * 60_000 });
   return id;
 }
@@ -132,8 +126,8 @@ async function noSecrets(name: Copy) {
   }
   for (const table of tables) expect(held, table).toContain(table);
   expect(text.length).toBeGreaterThan(10_000);
-  const { secrets } = apps[name].planted;
-  expect(secrets.size).toBeGreaterThan(10);
+  const { secrets } = seen(name).planted;
+  expect(secrets.length).toBeGreaterThan(10);
   for (const secret of secrets) expect(text.includes(secret), "a password or a token was stored").toBe(false);
   expect(text.includes(STRANGER_TEXT), "the text of a record that is not ours was stored").toBe(false);
 }
@@ -142,9 +136,10 @@ test("a disposable target gets its recipes and its recovery check through the in
   test.setTimeout(3 * 60_000);
   await removeProject(PROJECT);
   await createProject(page, PROJECT);
-  for (const [name, port] of Object.entries(COPIES)) {
-    await registerTarget(page, { name, baseUrl: `http://localhost:${port}`, profile: "Recon" });
+  for (const [name, container] of Object.entries(COPIES)) {
+    await registerTarget(page, { name, baseUrl: baseOf(name as Copy), profile: "Recon" });
     await page.getByRole("button", { name: `Edit target ${name}` }).click();
+    await page.getByRole("dialog").getByLabel("Docker container (optional)").fill(container);
     await page.getByRole("dialog").getByRole("checkbox", { name: /holds only test data/ }).check();
     await page.getByRole("button", { name: "Save target" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -156,7 +151,7 @@ test("a disposable target gets its recipes and its recovery check through the in
     // Records named in a body, from recorded traffic to a confirmed recipe.
     await page.goto(`/targets/${id}`);
     const post = (path: string, body: object) => ({
-      request: { method: "POST", url: `http://localhost:${COPIES[name]}${path}`, headers: [{ name: "Content-Type", value: "application/json" }], postData: { mimeType: "application/json", text: JSON.stringify(body) } },
+      request: { method: "POST", url: baseOf(name) + path, headers: [{ name: "Content-Type", value: "application/json" }], postData: { mimeType: "application/json", text: JSON.stringify(body) } },
       response: { status: 200, headers: [], content: {} },
     });
     const har = { log: { entries: [post("/api/files/create", { title: "Plan" }), post("/api/files/get", { fileId: "a1" }), post("/api/files/update", { fileId: "a1", title: "Plan 2" }), post("/api/files/delete", { fileId: "a1" }), post("/api/files/search", { text: "" })] } };
@@ -187,7 +182,7 @@ test("a disposable target gets its recipes and its recovery check through the in
     const recovery = page.getByRole("region", { name: "Account recovery" });
     await recovery.getByRole("button", { name: "Set up account recovery" }).click();
     await dialog.getByLabel("Throwaway account", { exact: true }).fill("somebody@gmail.com");
-    await dialog.getByLabel("Mailbox", { exact: true }).fill(`http://localhost:${BOX_HTTP}`);
+    await dialog.getByLabel("Mailbox", { exact: true }).fill(`http://${MAILBOX}:8025`);
     await dialog.getByLabel("Ask for a reset: POST to").fill("/api/forgot");
     await dialog.getByLabel("Set the password: POST to").fill("/api/reset");
     await dialog.getByLabel("Set the password: fields").fill('{"token":"{token}","password":"{password}","email":"{email}"}');
@@ -211,7 +206,7 @@ test("a disposable target gets its recipes and its recovery check through the in
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: `${SHOTS}/p3d2-writes-360.png`, fullPage: true });
-  for (const app of Object.values(apps)) expect(app.planted).toMatchObject({ changes: [], resetsAskedFor: [] });
+  for (const name of Object.keys(COPIES) as Copy[]) expect(seen(name).planted).toMatchObject({ changes: [], resetsAskedFor: [] });
 });
 
 /** One scan is enough for every recipe: each has a share of its own. */
@@ -227,9 +222,10 @@ async function whole(page: Page, name: Copy) {
     expect(canaries.filter((one) => !["removed", "not_made"].includes(one.state))).toEqual([]);
     rows.push(...((await summaryOf(id)).writeTests ?? []));
   }
-  expect([...apps[name].records.values()].filter((one) => one.made)).toEqual([]);
-  expect(apps[name].planted).toMatchObject({ strangerChanges: 0, strangerReads: 0 });
-  for (const email of apps[name].planted.resetsAskedFor) expect(email).toMatch(/^(throwaway|second|qaphela-[0-9a-f]{12})@example\.com$/);
+  const { planted, records } = seen(name);
+  expect(records.filter((one) => one.made)).toEqual([]);
+  expect(planted).toMatchObject({ strangerChanges: 0, strangerReads: 0 });
+  for (const email of planted.resetsAskedFor) expect(email).toMatch(/^(throwaway|second|qaphela-[0-9a-f]{12})@example\.com$/);
   // Every recipe had its turn. An address has one recipe, so "pages" without its form token is left to the unit tests.
   for (const recipe of new Set(rows.map((row) => row.recipe))) expect(rows.some((row) => row.recipe === recipe && row.outcome !== "untested"), recipe).toBe(true);
   expect(new Set(rows.map((row) => row.recipe)).size).toBe(KNOWN_RECIPES.length - 1);
@@ -275,16 +271,17 @@ test("the fixed copy: not one finding", async ({ page }) => {
 test("a scan that is cancelled in the middle of a write test still removes its records", async ({ page }) => {
   test.setTimeout(15 * 60_000);
   await prepare("Notes slow", KNOWN_RECIPES.slice(0, 3));
-  const app = apps["Notes slow"];
-  const id = await startScan(page, "Notes slow");
-  await expect.poll(() => app.planted.changes.length, { timeout: 10 * 60_000, intervals: [100] }).toBeGreaterThan(2);
+  await checkContainment(page, (await targetOf("Notes slow")).id, "Verified");
+  const id = await startScan(page, "Notes slow", true);
+  await expect.poll(() => seen("Notes slow").planted.changes.length, { timeout: 10 * 60_000, intervals: [100] }).toBeGreaterThan(2);
   await page.getByRole("button", { name: "Cancel scan" }).click();
   await expect(scanStatus(page)).toContainText("Cancelled", { timeout: 2 * 60_000 });
   const canaries = await canariesOf(id);
   expect(canaries.length).toBeGreaterThan(0);
   expect(canaries.filter((one) => !["removed", "not_made"].includes(one.state))).toEqual([]);
-  expect([...app.records.values()].filter((one) => one.made)).toEqual([]);
-  expect(app.planted.strangerChanges).toBe(0);
+  const after = seen("Notes slow");
+  expect(after.records.filter((one) => one.made)).toEqual([]);
+  expect(after.planted.strangerChanges).toBe(0);
   await onlyOwnRecords(id);
   expect(leftovers()).toBe("");
 });
@@ -297,7 +294,7 @@ test("a record that cannot be deleted is listed as left behind", async ({ page }
   const id = await scan(page, "Notes slow");
   const left = (await canariesOf(id)).filter((one) => one.state === "left");
   expect(left.length).toBeGreaterThan(0);
-  expect([...apps["Notes slow"].records.values()].filter((one) => one.made)).toHaveLength(left.length);
+  expect(seen("Notes slow").records.filter((one) => one.made)).toHaveLength(left.length);
   const records = page.getByRole("region", { name: "Test records" });
   await expect(records.getByText("Left behind").first()).toBeVisible();
   await expect(records).toContainText(left[0]?.marker ?? "no marker");

@@ -6,7 +6,8 @@ import { LOCAL_USER_ID } from "@/db/seed";
 import { systemClock } from "@/lib/clock";
 import { saveIdentity } from "@/lib/identities/store";
 import type { RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
-import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
+import { docker } from "./contained";
+import { checkContainment, createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
  * An application that nobody here wrote: OWASP crAPI, in local containers without a way out. Its flaws
@@ -19,8 +20,9 @@ import { createProject, leftovers, query, registerTarget, removeProject, scanSta
  * Every account is made up and made by this test. Orders there are for play money.
  */
 
-const BASE = "http://localhost:4382";
-const MAILBOX = "http://localhost:4383";
+const CONTAINER = "qaphela-crapi-web";
+const BASE = `http://${CONTAINER}`;
+const MAILBOX = "http://qaphela-crapi-mail:8025";
 const PROJECT = "crAPI";
 const TARGET = "crAPI";
 const RUN = systemClock.now().getTime().toString(36);
@@ -45,14 +47,21 @@ type Json = Record<string, unknown>;
 /** What each person's browser would have asked for, as a recorder keeps it. */
 const recorded: Json[] = [];
 
+/** Nothing of it is published, so the requests of this test are sent from its own web container. */
+function ask(method: string, url: string, headers: Record<string, string> = {}, body?: unknown) {
+  const said = docker("exec", CONTAINER, "curl", "-sS", "-X", method, ...Object.entries(headers).flatMap(([name, value]) => ["-H", `${name}: ${value}`]), ...(body ? ["-d", JSON.stringify(body)] : []), "-w", "\n%{http_code} %{content_type}", url);
+  const end = said.lastIndexOf("\n");
+  const [status = "0", ...type] = said.slice(end + 1).split(" ");
+  return { status: Number(status), type: type.join(" "), text: said.slice(0, end) };
+}
+
 async function call<T>(method: string, path: string, options: { token?: string; body?: unknown } = {}): Promise<T> {
-  const response = await fetch(BASE + path, { method, headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.token ? { authorization: `Bearer ${options.token}` } : {}) }, ...(options.body ? { body: JSON.stringify(options.body) } : {}) });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${method} ${path} answered ${response.status}: ${text.slice(0, 200)}`);
+  const { text, ...response } = ask(method, BASE + path, { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.token ? { authorization: `Bearer ${options.token}` } : {}) }, options.body);
+  if (response.status < 200 || response.status > 299) throw new Error(`${method} ${path} answered ${response.status}: ${text.slice(0, 200)}`);
   if (method === "GET") {
     recorded.push({
       request: { method, url: BASE + path, headers: [] },
-      response: { status: response.status, headers: [{ name: "content-type", value: response.headers.get("content-type") ?? "" }], content: { mimeType: response.headers.get("content-type") ?? "", text } },
+      response: { status: response.status, headers: [{ name: "content-type", value: response.type }], content: { mimeType: response.type, text } },
     });
   }
   return JSON.parse(text) as T;
@@ -69,10 +78,10 @@ async function ownThings(who: typeof alice) {
   let text = "";
   await expect
     .poll(async () => {
-      const found = (await (await fetch(`${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${who.email}"`)}`)).json()) as { messages: { ID: string }[] };
+      const found = JSON.parse(ask("GET", `${MAILBOX}/api/v1/search?query=${encodeURIComponent(`to:"${who.email}"`)}`).text) as { messages: { ID: string }[] };
       const [mail] = found.messages;
       if (!mail) return false;
-      const full = (await (await fetch(`${MAILBOX}/api/v1/message/${mail.ID}`)).json()) as { Text: string; HTML: string };
+      const full = JSON.parse(ask("GET", `${MAILBOX}/api/v1/message/${mail.ID}`).text) as { Text: string; HTML: string };
       text = (full.Text || full.HTML).replace(/<[^>]+>/g, " ").replace(/\*/g, "");
       return /VIN/.test(text);
     }, { timeout: 30_000 })
@@ -132,6 +141,7 @@ test("two accounts with a vehicle, an order and a report each, and two that can 
   await createProject(page, PROJECT);
   await registerTarget(page, { name: TARGET, baseUrl: BASE, profile: "Standard" });
   await page.getByRole("button", { name: `Edit target ${TARGET}` }).click();
+  await page.getByRole("dialog").getByLabel("Docker container (optional)").fill(CONTAINER);
   await page.getByRole("dialog").getByRole("checkbox", { name: /holds only test data/ }).check();
   await page.getByRole("button", { name: "Save target" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
@@ -164,7 +174,9 @@ async function report(id: string) {
 
 test("a scan signed in as both, with the recovery that has no limit", async ({ page }) => {
   test.setTimeout(3 * 60 * 60_000);
-  const id = await startScan(page, TARGET);
+  const [target] = await query<{ id: string }>("select t.id from targets t join projects p on p.id = t.project_id where p.name = $1", [PROJECT]);
+  await checkContainment(page, target?.id ?? "", "Verified");
+  const id = await startScan(page, TARGET, true);
   await expect(scanStatus(page)).toContainText("Done", { timeout: 3 * 60 * 60_000 });
   await page.screenshot({ path: "screenshots/phase-3/p3k-crapi-scan.png", fullPage: true });
   await report(id);
@@ -192,7 +204,8 @@ test("the recovery that does limit attempts is not reported for it", async ({ pa
   await expect(dialog).toBeHidden();
   await page.goto(`/targets/${target?.id}/writes`);
   await setRecovery(page, "v3");
-  const id = await startScan(page, TARGET);
+  await checkContainment(page, target?.id ?? "", "Verified");
+  const id = await startScan(page, TARGET, true);
   await expect(scanStatus(page)).toContainText("Done", { timeout: 25 * 60_000 });
   await report(id);
   const facts = await recoveryOf(id);

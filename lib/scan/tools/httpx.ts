@@ -35,7 +35,7 @@ export const httpxStep: ToolStep = async (env) => {
     kept.map((r) => ({ method: "GET", url: r.finalUrl ?? r.url, source: "httpx", statusCode: r.statusCode, headers: r.headers })),
     env.state.siteMap,
   ).entries;
-  const stored = await env.store(normaliseHttpx(kept, env.proxy.localNames));
+  const stored = await env.store(normaliseHttpx(kept, env.proxy.nearby));
   const first = kept[0];
   return { summary: `${first?.finalUrl ?? first?.url} answered ${first?.statusCode}. ${storedSentence(stored)}`, exitCode: 0, value: undefined };
 };

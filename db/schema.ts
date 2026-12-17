@@ -13,6 +13,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ChangeApproval } from "@/lib/containment/approval";
+import type { Containment } from "@/lib/containment/rules";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
   AiNote,
@@ -76,6 +78,11 @@ export const targets = pgTable(
     profile: text("profile").$type<Profile>().notNull().default("standard"),
     /** When a person confirmed that the target holds only test data and can be reset. Null: no write tests, which is the default. Nothing to do with the profile. */
     disposableConfirmedAt: at("disposable_confirmed_at"),
+    /** The Docker container that the target is, as a person named it. Nothing that changes the target runs without one. */
+    containerName: text("container_name"),
+    /** What Qaphela itself found out about that container, the last time it looked. Never set by a person, and never read as more than that. */
+    containment: jsonb("containment").$type<Containment>(),
+    containmentRequestedAt: at("containment_requested_at"),
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: at("created_at").notNull(),
@@ -192,10 +199,11 @@ export type SourceSummary = {
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
+/** `approval`: a person's yes to the changes of this one scan. Without it the scan only reads, whatever else is there. */
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string } };
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string }; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
-export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string } };
+export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string };
 
 export const scans = pgTable(
   "scans",

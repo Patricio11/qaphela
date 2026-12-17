@@ -28,6 +28,6 @@ export const testsslStep: ToolStep = async (env) => {
   for (const warning of problems.warnings) env.log.system(`testssl warning: ${warning}`);
   if (problems.fatal.length > 0) throw new StepError(`testssl.sh could not test ${url.host}: ${problems.fatal.join("; ")}`, result.exitCode);
 
-  const stored = await env.store(normaliseTestssl(entries, { host: url.hostname, port, local: env.proxy.localNames.includes(url.hostname) }));
+  const stored = await env.store(normaliseTestssl(entries, { host: url.hostname, port, local: env.proxy.nearby.includes(url.hostname) }));
   return { summary: `${entries.length} TLS checks on ${url.host}. ${storedSentence(stored)}`, exitCode: result.exitCode, value: undefined };
 };

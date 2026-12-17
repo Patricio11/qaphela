@@ -67,9 +67,26 @@ export async function registerTarget(page: Page, target: { name: string; baseUrl
   await expect(page.getByRole("heading", { name: target.name })).toBeVisible();
 }
 
-export async function startScan(page: Page, name: string): Promise<string> {
+/** Ask the worker to check the containment, and wait for the answer to this question. */
+export async function checkContainment(page: Page, targetId: string, expected: "Verified" | "Not verified"): Promise<void> {
+  const at = async () => (await query<{ at: string | null }>("select containment->>'at' as at from targets where id = $1", [targetId]))[0]?.at;
+  const before = await at();
+  await page.goto(`/targets/${targetId}`);
+  await page.getByRole("button", { name: "Check containment" }).click();
+  await expect.poll(at, { timeout: 120_000 }).not.toBe(before);
+  await expect(page.getByText(expected, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check containment" })).toBeEnabled();
+}
+
+/** `approve`: say yes to the tests that change something, in the dialog that asks. */
+export async function startScan(page: Page, name: string, approve = false): Promise<string> {
   await page.goto("/targets");
   await page.getByRole("button", { name: `Scan ${name}`, exact: true }).click();
+  if (approve) {
+    const dialog = page.getByRole("dialog", { name: "This scan can change the target" });
+    for (const box of await dialog.getByRole("checkbox").all()) await box.check();
+    await dialog.getByRole("button", { name: "Run these tests" }).click();
+  }
   await expect(page).toHaveURL(/\/scans\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { name: `Scan of ${name}`, level: 1 })).toBeVisible();
   return page.url().split("/").pop() ?? "";

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Docker from "dockerode";
+import type { Route } from "@/lib/containment/verify";
 import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
@@ -39,7 +40,9 @@ export function proxyConfigFor(scope: Scope, intrusive = false, localNames: stri
   return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS, ...(scope.overrideNames?.length ? { overrideNames: scope.overrideNames } : {}) };
 }
 
-function recoveryFor(recovery: RecoveryConfig, origin: string): NonNullable<ProxyConfig["recovery"]> {
+function recoveryFor(recovery: RecoveryConfig, origin: string, route: Route | null): NonNullable<ProxyConfig["recovery"]> {
+  const beside = route?.names[new URL(recovery.mailbox).hostname.toLowerCase()];
+  if (beside) return { ...recovery, origin, mailboxVia: beside };
   return { ...recovery, origin, ...(LOOPBACK.has(new URL(recovery.mailbox).hostname.replace(/^\[|\]$/g, "")) ? { mailboxVia: DOCKER_HOST } : {}) };
 }
 
@@ -66,6 +69,10 @@ export interface EgressProxy {
   exchanges: RecordedExchange[];
   /** Names of the scope that mean this computer, beside localhost. */
   localNames: string[];
+  /** Hosts that are reached without a real network in between: those names, and a container. Plain HTTP to them is no finding. */
+  nearby: string[];
+  /** Set when the target is a container that the proxy reaches on its own network. */
+  route: Route | null;
   /** The certificate (not the key) of this scan's own authority, for a tool that checks certificates. */
   ca: string;
   /** Record what goes through from now on, or stop. */
@@ -121,14 +128,19 @@ const ALIVE_MS = 5_000;
 
 /**
  * Start the egress proxy for a scan: on the scan network under the name `egress`, and on Docker's
- * default bridge so it (and only it) can reach out. Resolves once the proxy is listening.
+ * default bridge so it (and only it) can reach out. With a `route` it stands on the networks of the
+ * target's container instead, and has no way out itself. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const sourceChanges = fitChanges(options.sourceChanges ?? []);
-  const own = await localNames(options.scope.origins.map((origin) => origin.host));
+  const { route = null } = options;
+  // The name of a container is never looked up in a hosts file.
+  const own = route ? [] : await localNames(options.scope.origins.map((origin) => origin.host));
+  const base = proxyConfigFor(options.scope, options.intrusive ?? false, own);
+  if (route) Object.assign(base, { hostMap: { [route.host]: route.ip }, pinned: [route.host], refuseFrom: route.subnets });
   const entries: ProxyLogEntry[] = [];
   const exchanges: RecordedExchange[] = [];
   const waiting = new Map<string, (reply: ProxyReply) => void>();
@@ -149,10 +161,10 @@ export async function startEgressProxy(
       role: "egress-proxy",
       network: options.network,
       aliases: [EGRESS_ALIAS],
-      egressNetwork: "bridge",
-      extraHosts: [`${DOCKER_HOST}:host-gateway`],
+      egressNetworks: route ? route.networks : ["bridge"],
+      extraHosts: route ? undefined : [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...proxyConfigFor(options.scope, options.intrusive ?? false, own), ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin) } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...base, ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin, route) } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -266,6 +278,8 @@ export async function startEgressProxy(
     entries,
     exchanges,
     localNames: own,
+    nearby: route ? [route.host] : own,
+    route,
     ca,
     service,
     record: (on) => command({ cmd: "record", on }),

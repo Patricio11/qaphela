@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import type Docker from "dockerode";
+import type { Db } from "@/db/client";
+import { targets } from "@/db/schema";
+import { logAction } from "@/lib/audit";
+import type { Clock } from "@/lib/clock";
+import { cleanupScan } from "@/lib/docker/run";
+import { confirmedRecovery } from "@/lib/writes/recovery";
+import { confirmedRecipes } from "@/lib/writes/store";
+import { type ChangePlan, containmentProblem, planDigest } from "./approval";
+import type { Containment } from "./rules";
+import { verifyContainment } from "./verify";
+
+/** A person asks for the check from the page of a target. The worker does it and keeps the outcome with the target. */
+export async function runContainmentCheck({ db, clock, docker }: { db: Db; clock: Clock; docker: Docker }, targetId: string): Promise<void> {
+  const [target] = await db.select().from(targets).where(eq(targets.id, targetId)).limit(1);
+  if (!target) return;
+  const container = target.containerName;
+  if (!container) return void (await db.update(targets).set({ containmentRequestedAt: null }).where(eq(targets.id, targetId)));
+  const runId = randomUUID();
+  try {
+    const containment = await verifyContainment(docker, { container, baseUrl: target.baseUrl, runId, now: clock.now() });
+    // Only if it is still the same question: the target can have been edited meanwhile.
+    const kept = await db
+      .update(targets)
+      .set({ containment, containmentRequestedAt: null })
+      .where(and(eq(targets.id, targetId), eq(targets.containerName, container), eq(targets.baseUrl, target.baseUrl)))
+      .returning({ id: targets.id });
+    if (kept.length === 0) return void (await db.update(targets).set({ containmentRequestedAt: null }).where(eq(targets.id, targetId)));
+    await logAction(db, clock, {
+      action: "target.containment_checked",
+      subjectType: "target",
+      subjectId: targetId,
+      projectId: target.projectId,
+      detail: { container, baseUrl: target.baseUrl, verified: containment.ok, group: containment.group, failed: containment.checks.filter((one) => !one.ok).map((one) => one.id), fingerprint: containment.fingerprint },
+    });
+  } finally {
+    await cleanupScan(runId, docker).catch((error) => console.error("[containment] cleanup", error));
+  }
+}
+
+type Target = typeof targets.$inferSelect;
+
+/** What a scan of this target would change, if a person approves it. */
+export async function changePlanOf(db: Db, target: Target): Promise<ChangePlan> {
+  const disposable = target.disposableConfirmedAt !== null;
+  const [recipes, recovery] = await Promise.all([disposable ? confirmedRecipes(db, target.id) : [], disposable ? confirmedRecovery(db, target.id) : null]);
+  return { baseUrl: target.baseUrl, scope: target.scope, containerName: target.containerName, recipes, recovery };
+}
+
+/** What the dialog shows before a scan that may change something. Plain data, for the browser. */
+export interface ChangeOffer {
+  plan: string;
+  fingerprint: string;
+  baseUrl: string;
+  container: string;
+  group: string[];
+  checkedAt: string;
+  checks: Containment["checks"];
+  tests: { name: string; what: string; leaves: string }[];
+}
+
+/** `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run. */
+export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ offer: ChangeOffer } | { why: string } | null> {
+  const plan = await changePlanOf(db, target);
+  if (plan.recipes.length === 0 && !plan.recovery) return null;
+  const why = containmentProblem(target.containerName, target.containment, now);
+  const { containment } = target;
+  if (why || !containment?.fingerprint) return { why: why ?? "containment is not verified" };
+  return {
+    offer: {
+      plan: planDigest(plan),
+      fingerprint: containment.fingerprint,
+      baseUrl: target.baseUrl,
+      container: containment.container,
+      group: containment.group,
+      checkedAt: containment.at,
+      checks: containment.checks,
+      tests: [
+        ...plan.recipes.map((one) => ({
+          name: one.name,
+          what: `Creates test records with ${one.create.method} ${one.create.path}, and tries to read, change and delete them as others.`,
+          leaves: one.remove ? "Removes them at the end, and looks whether they are gone." : "Cannot remove them. They stay, and are listed for you.",
+        })),
+        ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: "The new passwords are thrown away." }] : []),
+      ],
+    },
+  };
+}

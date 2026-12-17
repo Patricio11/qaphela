@@ -115,6 +115,10 @@ login screen until Phase 11.
 - **Every change is written down before it is sent** (Phase 3F, step 3): `hold.ts` in the proxy, `lib/writes/changes.ts`
   in the worker, tables `change_attempts` and `change_events`. Whoever starts a proxy gives
   it a ledger (`changes`), or it sends only GET, HEAD and OPTIONS, and no sign-in. `/changes` lists what needs a person.
+- **Nothing is changed without verified containment and a yes for that scan** (Phase 3F, step 4): `lib/containment/`.
+  `rules.ts` judges, `verify.ts` asks Docker and tries from inside, `approval.ts` binds the yes. This holds for the write tests
+  and the account recovery too, so they do not run on an application at `localhost`. In a test, only `runScan` can be given a
+  stand-in for the check (`tests/e2e/contained.ts`). The worker cannot.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
   not (`guard.ts`, `identity.ts`): by the words of an address and of a link, in English and eleven other

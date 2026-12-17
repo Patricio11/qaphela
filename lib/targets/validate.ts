@@ -22,6 +22,8 @@ export interface TargetInput {
   disposable?: boolean;
   /** The base URL the box was ticked for. Another address needs another tick. */
   disposableFor?: string;
+  /** The name of the Docker container that the target is. */
+  containerName?: string;
 }
 
 export interface TargetValues {
@@ -31,6 +33,7 @@ export interface TargetValues {
   profile: Profile;
   notes: string | null;
   disposable: boolean;
+  containerName: string | null;
 }
 
 /** Profiles a target can be saved with today. */
@@ -98,9 +101,12 @@ export function validateTarget(input: TargetInput): TargetValidation {
   // Rule 2: the intrusive profile is opt-in, and the opt-in is checked here, not only in the browser.
   else if (PROFILE_INFO[profile].intrusive && input.deepConfirmed !== true) errors.deepConfirmed = "Tick the box to confirm before saving a target on the Deep profile.";
 
+  const containerName = (input.containerName ?? "").trim();
+  if (containerName !== "" && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(containerName)) errors.containerName = 'Enter the name of one container, as "docker ps" shows it.';
+
   const disposable = input.disposable === true;
   if (disposable && scope) {
-    if (!isLocalTarget({ baseUrl, scope })) errors.disposable = NOT_LOCAL;
+    if (!isLocalTarget({ baseUrl, scope, containerName })) errors.disposable = NOT_LOCAL;
     else if (originOf(input.disposableFor) !== originOf(baseUrl)) errors.disposable = "The base URL has changed since this was ticked. Clear the box and tick it again for the new address.";
   }
 
@@ -108,7 +114,7 @@ export function validateTarget(input: TargetInput): TargetValidation {
   if (notes.length > 2000) errors.notes = "Keep the notes under 2000 characters.";
 
   if (Object.keys(errors).length > 0 || !scope) return { ok: false, fieldErrors: errors };
-  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null, disposable } };
+  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null, disposable, containerName: containerName || null } };
 }
 
 /** The scope in the words used on a target card: "localhost:3000, paths /". */

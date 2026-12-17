@@ -7,6 +7,7 @@ export const QUEUES = {
   identityCheck: "identity-check",
   handSignIn: "hand-sign-in",
   changeCheck: "change-check",
+  containmentCheck: "containment-check",
 } as const;
 
 export interface SelfTestJob {
@@ -25,6 +26,11 @@ export interface IdentityCheckJob {
 /** One more look at a record that was left behind. */
 export interface ChangeCheckJob {
   changeId: string;
+}
+
+/** Look whether the container of a target is cut off from everything else. */
+export interface ContainmentCheckJob {
+  targetId: string;
 }
 
 /**

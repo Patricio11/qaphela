@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
+import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,9 @@ import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { targetDetail } from "@/db/queries";
 import type { HandSignIn } from "@/db/schema";
+import { systemClock } from "@/lib/clock";
+import { changeOffer } from "@/lib/containment/check";
+import { byContainer } from "@/lib/containment/verify";
 import { formatCount } from "@/lib/format";
 import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/validate";
 import { allowancesOf } from "@/lib/scan/allowances";
@@ -55,8 +59,11 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   const { target, identities, imports, lastScan } = detail;
   const allowances = await allowancesOf(getDb(), id);
   const waiting = await countForPerson(getDb(), { targetId: id, baseUrl: target.baseUrl });
+  const { containment } = target;
+  const changes = await changeOffer(getDb(), target, systemClock.now());
   const ready = vaultReady();
-  const inClear = sendsInClear(target.baseUrl);
+  // To a container it goes over a network inside Docker, and no other.
+  const inClear = sendsInClear(target.baseUrl) && !byContainer(target);
 
   return (
     <>
@@ -69,7 +76,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
         <Link href="/targets" className="font-medium whitespace-nowrap max-sm:hidden">
           All targets
         </Link>
-        <ScanButton targetId={target.id} name={target.name} busy={lastScan ? isLive(lastScan.status) : false} />
+        <ScanButton targetId={target.id} name={target.name} busy={lastScan ? isLive(lastScan.status) : false} offer={changes && "offer" in changes ? changes.offer : undefined} />
       </TopBar>
       <Page>
         <Panel>
@@ -87,12 +94,30 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             <dd>
               {target.disposableConfirmedAt ? (
                 <>
-                  Disposable since <LocalTime iso={target.disposableConfirmedAt.toISOString()} />. <Link href={`/targets/${target.id}/writes`}>Write recipes</Link>
+                  Disposable, according to the operator, since <LocalTime iso={target.disposableConfirmedAt.toISOString()} />. <Link href={`/targets/${target.id}/writes`}>Write recipes</Link>
                 </>
               ) : (
                 <span className="text-ink-2">Off. This target is not marked as disposable.</span>
               )}
             </dd>
+            <dt className="text-ink-3">Containment</dt>
+            <dd>
+              {!target.containerName ? (
+                <span className="text-ink-2">Not checked. No container is named for this target.</span>
+              ) : !containment ? (
+                <>Not checked</>
+              ) : (
+                <>
+                  <span className={containment.ok ? "font-medium" : "font-medium text-sev-high"}>{containment.ok ? "Verified" : "Not verified"}</span> <LocalTime iso={containment.at} />
+                </>
+              )}
+            </dd>
+            {changes && "why" in changes ? (
+              <>
+                <dt className="text-ink-3">Next scan</dt>
+                <dd>It only reads: {changes.why}.</dd>
+              </>
+            ) : null}
             {waiting > 0 ? (
               <>
                 <dt className="text-ink-3">Changes</dt>
@@ -106,6 +131,24 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             ) : null}
           </dl>
         </Panel>
+
+        {target.containerName || target.disposableConfirmedAt ? (
+          <Panel aria-label="Containment">
+            <PanelHeader
+              title="Containment"
+              note="Whether the container of this target is cut off from the internet, from this computer and from everything else. Tests that change something run only where this was verified, and it is checked again before each."
+              action={target.containerName ? <CheckContainmentButton targetId={target.id} checking={target.containmentRequestedAt !== null} /> : undefined}
+            />
+            {!target.containerName ? (
+              <p className="px-5 py-4 text-ink-2">Name the Docker container of this target, with Edit on the list of targets. That this target is disposable says nothing about what it can reach.</p>
+            ) : containment ? (
+              <CheckList checks={containment.checks} />
+            ) : (
+              <p className="px-5 py-4 text-ink-2">Not checked yet. The check asks Docker, and tries from inside the container to reach the internet and this computer. It changes nothing.</p>
+            )}
+            <ContainmentHelp />
+          </Panel>
+        ) : null}
 
         <Panel aria-label="Identities">
           <PanelHeader

@@ -181,6 +181,12 @@ describe("katana with starting addresses", () => {
     expect(args).not.toContain("-known-files");
     expect(command()).toContain("-known-files");
   });
+  it("gives katana the port of a host without a dot, and takes it away again", () => {
+    const args = katanaCommand({ url: "http://shop-test/", seeds: ["http://shop-test/a"], proxyUrl: "http://egress:8080", headless: false });
+    expect(args.filter((_, i) => args[i - 1] === "-u")).toEqual(["http://shop-test:80/", "http://shop-test:80/a"]);
+    const line = { request: { method: "GET", endpoint: "http://shop-test:80/a", source: "http://shop-test:80/" }, response: { status_code: 200, forms: [{ method: "POST", action: "http://shop-test:80/save" }], xhr_requests: [{ method: "GET", endpoint: "http://shop-test:80/api" }] } };
+    expect(parseKatanaOutput(JSON.stringify(line))[0]).toMatchObject({ url: "http://shop-test/a", source: "http://shop-test/", forms: [{ action: "http://shop-test/save" }], xhr: [{ url: "http://shop-test/api" }] });
+  });
 });
 
 describe("ZAP runner", () => {

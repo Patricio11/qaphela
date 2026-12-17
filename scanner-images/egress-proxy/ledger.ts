@@ -97,10 +97,10 @@ export class WriteLedger {
   private readonly sentFor = new Map<string, number>();
   private readonly readsFor = new Map<string, number>();
 
-  /** Throws when write tests may not run here at all. `origin`: the one site a write goes to. */
-  constructor(config: WriteConfig, allow: { host: string; port: number }[], origin: string) {
+  /** Throws when write tests may not run here at all. `origin`: the one site a write goes to. `pinned`: hosts that are containers, at an address the worker had from Docker. */
+  constructor(config: WriteConfig, allow: { host: string; port: number }[], origin: string, pinned: string[] = []) {
     const site = new URL(origin);
-    if (allow.length === 0 || ![...allow.map((one) => one.host), site.hostname].every(isLocalHost)) throw new WriteRefused("Write tests run only on this computer and on private networks.");
+    if (allow.length === 0 || ![...allow.map((one) => one.host), site.hostname].every((host) => isLocalHost(host) || pinned.includes(host))) throw new WriteRefused("Write tests run only on this computer and on private networks.");
     for (const recipe of config.recipes) {
       const problem = recipeProblem(recipe);
       if (problem) throw new WriteRefused(`The recipe "${recipe.name}" cannot be used. ${problem}`);

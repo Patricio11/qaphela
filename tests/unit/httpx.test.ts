@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { normaliseHttpx } from "@/lib/engine/normalisers/httpx";
+import { withPort } from "@/lib/runners/address";
 import { httpxCommand, type HttpxResult, parseHttpxOutput } from "@/lib/runners/httpx";
 
 // Real httpx v1.7.1 output: one probe that followed a same-host redirect, one proxy refusal, two junk lines.
@@ -93,6 +94,20 @@ describe("httpx normaliser", () => {
       expect(normaliseHttpx([{ ...probe, technologies: [], headers: {}, url: local, finalUrl: null }])).toEqual([]);
     }
     expect(normaliseHttpx([{ ...probe, technologies: [], headers: {}, url: "https://shop.example.test/", finalUrl: null }])).toEqual([]);
+  });
+
+  it("does not flag plain HTTP to a container, which crosses no real network", () => {
+    const shop = { ...probe, technologies: [], headers: {}, url: "http://shop-test/", finalUrl: null };
+    expect(normaliseHttpx([shop], ["shop-test"])).toEqual([]);
+    expect(normaliseHttpx([shop]).map((d) => d.ruleId)).toEqual(["httpx:plain-http"]);
+  });
+
+  it("gives httpx the port of a host without a dot, which it cannot read otherwise, and takes it away again", () => {
+    expect(["http://shop-test/", "http://shop-test", "https://shop-test/a?b=1", "http://shop-test:3000/", "http://example.com/", "http://127.0.0.1/", "http://[::1]/"].map(withPort)).toEqual(["http://shop-test:80/", "http://shop-test:80", "https://shop-test:443/a?b=1", "http://shop-test:3000/", "http://example.com/", "http://127.0.0.1/", "http://[::1]/"]);
+    expect(httpxCommand({ urls: ["http://shop-test/"] })).toContain("http://shop-test:80/");
+    const read = (url: string) => parseHttpxOutput(JSON.stringify({ url, input: url, final_url: `${url}login`, status_code: 200 }))[0];
+    expect(read("http://shop-test:80/")).toMatchObject({ input: "http://shop-test/", url: "http://shop-test/", finalUrl: "http://shop-test/login" });
+    expect(read("http://shop-test:8080/")).toMatchObject({ url: "http://shop-test:8080/" });
   });
 
   it("gives the same fingerprints when the same app is scanned at another address", () => {

@@ -12,6 +12,8 @@ export const recoveryStep: ToolStep = async (env) => {
   if (refused || !recovery) throw new StepSkip(`Not run: ${refused ?? "it was not set up."}`);
   const unsettled = await unsettledOn(env.ctx.db, { targetId: env.targetId, baseUrl: env.baseUrl });
   if (unsettled) throw new StepSkip(`Not run: ${unsettled}`);
+  const lost = await env.state.stillContained();
+  if (lost) throw new StepSkip(`Not run: ${lost}`);
   const cancelled = new Promise<never>((_resolve, reject) => {
     const stop = () => reject(new StepError("Cancelled."));
     if (env.signal.aborted) stop();

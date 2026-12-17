@@ -20,6 +20,8 @@ export const writesStep: ToolStep = async (env) => {
   if (refused) throw new StepSkip(`Not run: ${refused}`);
   const unsettled = await unsettledOn(db, { targetId: env.targetId, baseUrl: env.baseUrl });
   if (unsettled) throw new StepSkip(`Not run: ${unsettled}`);
+  const lost = await env.state.stillContained();
+  if (lost) throw new StepSkip(`Not run: ${lost}`);
   const ids = [...env.state.sessions.keys()];
   if (ids.length === 0) throw new StepSkip("Not run: no identity is signed in, so there is nobody to make a record.");
 
@@ -41,6 +43,16 @@ export const writesStep: ToolStep = async (env) => {
     if (env.signal.aborted) throw new StepError("Cancelled.");
   };
 
+  /** Before the first recipe it was just asked. Before each of the others it is asked again. */
+  let checkedFor: string | null = null;
+  const contained = async (recipe: string) => {
+    const before = checkedFor;
+    if (before === recipe) return;
+    const gone = before === null ? null : await env.state.stillContained();
+    if (gone) throw new StepError(`Stopped before the next recipe: ${gone} What was made is removed.`);
+    checkedFor = recipe;
+  };
+
   const mark = egressMark(env);
   let result: Awaited<ReturnType<typeof testWrites>>;
   let cleaned = { removed: 0, left: 0 };
@@ -53,6 +65,7 @@ export const writesStep: ToolStep = async (env) => {
       mayRead: (route, subject) => rules.some((rule) => rule.route === route && rule.identityId === subject && rule.expected === "allow"),
       create: async (recipe, identity) => {
         going();
+        await contained(recipe.id);
         return createCanary(store, env.proxy, { recipe, origin, identity });
       },
       remove: async (marker) => {

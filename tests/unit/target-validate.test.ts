@@ -8,7 +8,7 @@ describe("validateTarget", () => {
     const result = validateTarget(input());
     expect(result).toEqual({
       ok: true,
-      value: { name: "My app", baseUrl: "http://localhost:3000/", scope: { origins: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"] }, profile: "standard", notes: null, disposable: false },
+      value: { name: "My app", baseUrl: "http://localhost:3000/", scope: { origins: [{ host: "localhost", port: 3000 }], pathPrefixes: ["/"] }, profile: "standard", notes: null, disposable: false, containerName: null },
     });
     const shop = validateTarget(input({ baseUrl: "https://Example.test/shop" }));
     expect(shop.ok && shop.value.scope).toEqual({ origins: [{ host: "example.test", port: 443 }], pathPrefixes: ["/shop"] });

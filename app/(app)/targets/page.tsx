@@ -9,6 +9,8 @@ import { LocalTime } from "@/components/ui/local-time";
 import { Panel } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
 import { listTargets } from "@/db/queries";
+import { systemClock } from "@/lib/clock";
+import { changeOffer } from "@/lib/containment/check";
 import { SEVERITIES } from "@/lib/engine/types";
 import { formatCount } from "@/lib/format";
 import { currentProject } from "@/lib/project";
@@ -19,10 +21,14 @@ export const metadata = { title: "Targets" };
 
 const SCAN_WORD = { queued: "Queued", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" } as const;
 
+const offerIn = (found: Awaited<ReturnType<typeof changeOffer>> | undefined) => (found && "offer" in found ? found.offer : undefined);
+
 export default async function TargetsPage() {
   const project = await currentProject();
   if (!project) return <NoProject title="Targets" />;
   const all = await listTargets(getDb(), project.id);
+  const now = systemClock.now();
+  const changes = new Map(await Promise.all(all.map(async (target) => [target.id, await changeOffer(getDb(), target, now)] as const)));
 
   return (
     <>
@@ -52,7 +58,7 @@ export default async function TargetsPage() {
                         </h2>
                         <p className="font-mono text-[13px] break-all text-ink-2">{target.baseUrl}</p>
                       </div>
-                      <ScanButton targetId={target.id} name={target.name} busy={target.lastScan ? isLive(target.lastScan.status) : false} />
+                      <ScanButton targetId={target.id} name={target.name} busy={target.lastScan ? isLive(target.lastScan.status) : false} offer={offerIn(changes.get(target.id))} />
                     </div>
                     <dl className="grid flex-1 grid-cols-[auto_1fr] content-start gap-x-5 gap-y-2 px-5 py-3">
                       <dt className="text-ink-3">Scope</dt>
@@ -116,6 +122,7 @@ export default async function TargetsPage() {
                           profile: target.profile,
                           notes: target.notes ?? "",
                           disposable: target.disposableConfirmedAt !== null,
+                          containerName: target.containerName ?? "",
                         }}
                         trigger={
                           <Button size="sm" aria-label={`Edit target ${target.name}`}>

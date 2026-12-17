@@ -1,12 +1,13 @@
 # OWASP crAPI, a deliberately vulnerable API that nobody here wrote: an independent measure of the
-# access, write and recovery tests (Phase 3). Bound to this machine only and never to a network.
+# access, write and recovery tests (Phase 3). On a network that leads nowhere, and not published.
 #
 #   docker compose -f scanner-images/dev-targets/crapi/docker-compose.yml up -d --wait
 #   docker compose -f scanner-images/dev-targets/crapi/docker-compose.yml down -v
 #
-# The site is at http://localhost:4382 and its mailbox at http://localhost:4383. Everything else sits on
-# a network with no way out, so the application can reach nobody. The chatbot is left out: it needs a
-# paid service outside. Mail goes to a Mailpit, which only keeps it.
+# On that network the site is at http://qaphela-crapi-web and its mailbox at http://qaphela-crapi-mail:8025.
+# Qaphela scans it there (container qaphela-crapi-web), and a browser on this computer cannot open it. The
+# chatbot is left out: it needs a paid service outside. Mail goes to a Mailpit, which only keeps it.
+# Needs Docker 28 or newer.
 name: qaphela-crapi
 
 x-app: &app
@@ -47,10 +48,10 @@ services:
     healthcheck: { <<: *health, test: ["CMD-SHELL", "echo 'db.runCommand(\"ping\").ok' | mongo mongodb:27017/test --quiet"] }
 
   mailpit:
-    networks: [inside, front]
+    container_name: qaphela-crapi-mail
+    networks: [inside]
     # axllent/mailpit:v1.27.4
     image: axllent/mailpit@sha256:df6c2541907e1be6fac21f509927cf6ed771617a1f4b361ef66d97bd05593d2d
-    ports: ["127.0.0.1:4383:8025"]
 
   identity:
     <<: *app
@@ -108,9 +109,9 @@ services:
     image: crapi/gateway-service@sha256:97dade9daf0e758547b1686e2d3303c8c9b79838167f728a9211f0ee1f4622b0
 
   web:
-    networks: [inside, front]
+    container_name: qaphela-crapi-web
+    networks: [inside]
     image: crapi/crapi-web@sha256:b27d246c646bd33898e7d1d2095b6e7576c0993a7b81a73aa7386929493d7151
-    ports: ["127.0.0.1:4382:80"]
     environment:
       COMMUNITY_SERVICE: community:8087
       IDENTITY_SERVICE: identity:8080
@@ -125,4 +126,5 @@ services:
 networks:
   inside:
     internal: true
-  front:
+    # Without this the gateway of the network is this computer.
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }

@@ -21,6 +21,7 @@ export interface TargetFormValues {
   profile: string;
   notes: string;
   disposable: boolean;
+  containerName: string;
 }
 
 const PROFILE_OPTIONS = AVAILABLE_PROFILES.map((profile) => ({ value: profile, label: PROFILE_INFO[profile].label }));
@@ -59,6 +60,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         deepConfirmed,
         disposable,
         disposableFor,
+        containerName: text("containerName"),
       });
       if (result.ok) {
         setErrors({});
@@ -125,10 +127,20 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
               <Checkbox label={DEEP_CONFIRMATION} checked={deepConfirmed} onCheckedChange={setDeepConfirmed} error={errors.deepConfirmed} />
             </div>
           ) : null}
+          <Input
+            label="Docker container (optional)"
+            name="containerName"
+            mono
+            placeholder="shop-test"
+            defaultValue={target?.containerName}
+            error={errors.containerName}
+            hint="The name of the container that the application runs in. Tests that change something need it: Qaphela then checks whether the container is cut off from everything else. Naming it proves nothing by itself."
+            autoComplete="off"
+          />
           <div role="group" aria-label="Write tests" className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
             <p className="text-ink">
-              <span className="font-medium">Disposable target.</span> Leave this off unless losing everything on the target would not matter. It is separate from the profile: Deep does not turn it on. It works only
-              for this computer and private network addresses, and only with requests you confirm one by one.
+              <span className="font-medium">Disposable target.</span> Leave this off unless losing everything on the target would not matter. It is separate from the profile: Deep does not turn it on. It permits nothing by itself: the
+              tests also need a container whose containment was verified, requests you confirm one by one, and your approval for each scan.
             </p>
             <Checkbox label={DISPOSABLE_CONFIRMATION} checked={disposable} onCheckedChange={tickDisposable} error={errors.disposable} />
           </div>

@@ -13,8 +13,9 @@ export const TEMPLATE_CLASSES = ["read-only", "additive", "state-modifying", "ne
 export type TemplateClass = (typeof TEMPLATE_CLASSES)[number];
 
 /**
- * "uat" is what an operator says, "contained" is what Qaphela checked. Nothing can say or check either yet, so
- * `targetKind` never answers with them: they are here so that the whole table is in one place and tested.
+ * "uat" is what an operator says, "contained" is what Qaphela checked. It can be checked now
+ * (lib/containment), but no step runs these templates yet, so `targetKind` never answers with them. They are
+ * here so that the whole table is in one place and tested.
  */
 export type TargetKind = "public" | "private" | "this-computer" | "uat" | "contained";
 

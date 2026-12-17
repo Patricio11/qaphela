@@ -49,9 +49,10 @@ const IN_BODY = ["files", "memos", "sketches"];
 /**
  * @param {number} port
  * `delay`: how many milliseconds a change takes, for a test that has to catch one in the middle.
- * @param {{ fixed?: boolean, weak?: string[], delay?: number, codes?: boolean, refusal?: number, dead?: boolean, lifetimeMs?: number, now?: () => number, deliver?: (mail: { to: string, text: string, html: string }) => Promise<void> | void }} [options]
+ * `host`: what the application calls itself in a link.
+ * @param {{ host?: string, fixed?: boolean, weak?: string[], delay?: number, codes?: boolean, refusal?: number, dead?: boolean, lifetimeMs?: number, now?: () => number, deliver?: (mail: { to: string, text: string, html: string }) => Promise<void> | void }} [options]
  */
-export function createWriteApp(port, { fixed = false, weak = fixed ? [] : RECOVERY_WEAK, delay = 0, codes = false, refusal = 400, dead = false, lifetimeMs = 60_000, now = Date.now, deliver = () => {} } = {}) {
+export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixed = false, weak = fixed ? [] : RECOVERY_WEAK, delay = 0, codes = false, refusal = 400, dead = false, lifetimeMs = 60_000, now = Date.now, deliver = () => {} } = {}) {
   const planted = {
     /** Changes to records that were there before the test. */
     strangerChanges: 0,
@@ -200,7 +201,7 @@ export function createWriteApp(port, { fixed = false, weak = fixed ? [] : RECOVE
       await deliver({ to: email, text: `Your code is ${token}.`, html: "" });
       return json(200, { message: "If the account exists, a message is on its way." });
     }
-    const host = weak.includes("link-host") ? (req.headers["x-forwarded-host"] ?? req.headers.host) : `localhost:${port}`;
+    const host = weak.includes("link-host") ? (req.headers["x-forwarded-host"] ?? req.headers.host) : ownHost;
     const link = `http://${host}/reset?lang=en&token=${token}`;
     await deliver({ to: email, text: `Set a new password: ${link}\n`, html: `<p>Set a new password: <a href="${link.replace(/&/g, "&amp;")}">open</a></p>` });
     json(200, { message: "If the account exists, a message is on its way.", ...(weak.includes("answer") ? { debug: { token } } : {}) });
@@ -232,10 +233,10 @@ export function createWriteApp(port, { fixed = false, weak = fixed ? [] : RECOVE
   return Object.assign(server, { planted, records });
 }
 
-/** Hand one message to a mail server on this computer, as an application does. @param {number} port @param {{ to: string, text: string, html: string }} mail */
-export function sendMail(port, { to, text, html }) {
+/** Hand one message to a mail server, as an application does. @param {number} port @param {{ to: string, text: string, html: string }} mail @param {string} [host] */
+export function sendMail(port, { to, text, html }, host = "127.0.0.1") {
   return new Promise((resolve, reject) => {
-    const socket = net.connect(port, "127.0.0.1");
+    const socket = net.connect(port, host);
     const part = (/** @type {string} */ type, /** @type {string} */ body) => `--part\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from(body).toString("base64").replace(/.{76}/g, "$&\r\n")}\r\n`;
     const message = `From: app@example.com\r\nTo: ${to}\r\nSubject: Your password\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=part\r\n\r\n${part("text/plain", text)}${part("text/html", html)}--part--\r\n.`;
     const lines = ["EHLO localhost", "MAIL FROM:<app@example.com>", `RCPT TO:<${to}>`, "DATA", message, "QUIT"];

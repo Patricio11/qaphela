@@ -20,11 +20,12 @@ import { canaryStore, checkChange, cleanUpCanaries, createCanary } from "@/lib/w
 import { changeLedger, changesForPerson, changesOfRemoved, leaveToPerson, reportSettled, requestsOfScan, requestChangeCheck, settleInterrupted, unsettledOn } from "@/lib/writes/changes";
 import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { approvalOf, standIn } from "./contained";
 import { createProject, leftovers, query, registerTarget, removeProject, useProject } from "./helpers";
 
 /**
  * Phase 3F, step 3: the ledger of changes, with a real database, a real proxy container and workers
- * that are killed. In a database of its own, like worker.spec.ts, so no other worker is asked to step down.
+ * that are killed. The containment is a stand-in, because the app is in this file. In a database of its own, like worker.spec.ts, so no other worker is asked to step down.
  */
 
 const PORT = 4414;
@@ -37,6 +38,7 @@ const docker = getDocker();
 let pool: Pool;
 let db: NodePgDatabase<typeof schema>;
 const children: ChildProcess[] = [];
+const verify = () => Promise.resolve(standIn());
 
 /** A notes application. `arrived` is every request that can change something. `mode`: what it does with one before it answers. */
 const arrived: string[] = [];
@@ -121,7 +123,7 @@ async function setup(name: string) {
   if (!saved.ok) throw new Error(saved.error);
   const own = { ...recipe, id: randomUUID() };
   await db.insert(schema.writeRecipes).values({ id: own.id, projectId, targetId: target.id, source: "traffic", recipe: own, confirmedAt: now, confirmedBy: LOCAL_USER_ID, createdAt: now, updatedAt: now });
-  const scanId = await createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID });
+  const scanId = await createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID, approval: await approvalOf(db, target.id) });
   const owner = { projectId, targetId: target.id, scanId, targetName: name, baseUrl: target.baseUrl };
   return { target, projectId, scanId, owner, recipe: own, identity: { id: saved.value.id, label: "alice" } };
 }
@@ -142,7 +144,7 @@ const held = (over: Partial<HeldChange> = {}): HeldChange => ({ id: randomUUID()
 test("a whole scan: every change that arrived has an entry, and its record is checked to be gone", async () => {
   test.setTimeout(10 * 60_000);
   const made = await setup("Whole scan");
-  await runScan({ db, clock: systemClock, docker, workerStartedAt: systemClock.now() }, made.scanId);
+  await runScan({ db, clock: systemClock, docker, workerStartedAt: systemClock.now(), verify }, made.scanId);
   const all = await rows(made);
   expect(arrived.length).toBeGreaterThan(1);
   expect(all.filter((row) => row.state !== "not_sent").map((row) => `${row.method} ${new URL(row.url).pathname}`).sort()).toEqual([...arrived].sort());
@@ -277,8 +279,8 @@ test("a lost answer is unresolved and not sent again, and stops the next change 
   expect(await unsettledOn(db, { targetId: randomUUID(), baseUrl: "http://localhost:1" })).toBeNull();
 
   await db.update(schema.scans).set({ status: "done" }).where(eq(schema.scans.id, made.scanId));
-  const next = await createScan(db, systemClock, { targetId: made.target.id, userId: LOCAL_USER_ID });
-  await runScan({ db, clock: systemClock, docker, workerStartedAt: systemClock.now() }, next);
+  const next = await createScan(db, systemClock, { targetId: made.target.id, userId: LOCAL_USER_ID, approval: await approvalOf(db, made.target.id) });
+  await runScan({ db, clock: systemClock, docker, workerStartedAt: systemClock.now(), verify }, next);
   expect(arrived).toEqual(["POST /notes"]);
   const [scan] = await db.select({ status: schema.scans.status }).from(schema.scans).where(eq(schema.scans.id, next));
   expect(scan?.status).toBe("done");
@@ -343,13 +345,8 @@ test("a worker that is killed after the send loses nothing, and the next one set
   test.setTimeout(10 * 60_000);
   const made = await setup("Killed worker");
   mode = "hang";
-  const first = startWorker();
-  await expect.poll(() => first.said.text, { timeout: 120_000 }).toContain("Ready.");
-  const { PgBoss } = await import("pg-boss");
-  const boss = new PgBoss({ connectionString: url.toString(), supervise: false, schedule: false });
-  await boss.start();
-  await boss.send("scan", { scanId: made.scanId });
-  await boss.stop();
+  // The scan of a worker, in a process that can be given the stand-in.
+  const first = run({}, "tests/fixtures/scan-once.ts", made.scanId);
   await expect.poll(() => arrived.length, { timeout: 5 * 60_000 }).toBe(1);
   await killed(first.child);
   expect(await shape(made)).toEqual([["create", "attempted", "none"]]);
@@ -366,7 +363,7 @@ test("a worker that is killed after the send loses nothing, and the next one set
   await expect.poll(() => third.said.text, { timeout: 120_000 }).toContain("Ready.");
   expect(await shape(made)).toEqual([["create", "unresolved", "manual"]]);
   await killed(third.child);
-  // Three workers, and it was sent once.
+  // Three processes, and it was sent once.
   expect(arrived).toEqual(["POST /notes"]);
   expect(leftovers()).toBe("");
 });

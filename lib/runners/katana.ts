@@ -1,3 +1,5 @@
+import { withoutPort, withPort } from "./address";
+
 /**
  * katana (ProjectDiscovery): the crawler. It is run twice per scan: once as a plain HTTP crawler,
  * which is fast and reports status codes and forms, and once driving a headless browser, which
@@ -23,7 +25,7 @@ export interface KatanaOptions {
 export function katanaCommand(options: KatanaOptions): string[] {
   const args = [
     // katana reads a comma in -u as a separator, so an address that holds one cannot be a seed.
-    ...[options.url, ...(options.seeds ?? []).filter((seed) => !/[,\s]/.test(seed))].flatMap((url) => ["-u", url]),
+    ...[options.url, ...(options.seeds ?? []).filter((seed) => !/[,\s]/.test(seed))].flatMap((url) => ["-u", withPort(url)]),
     "-proxy",
     options.proxyUrl,
     "-jsonl",
@@ -99,6 +101,11 @@ function headersOf(value: unknown): Record<string, string> {
   return out;
 }
 
+const address = (value: unknown): string | null => {
+  const text = str(value);
+  return text && withoutPort(text);
+};
+
 /** Parse katana's JSON lines. Lines that are not JSON objects are ignored, not fatal. */
 export function parseKatanaOutput(stdout: string): KatanaResult[] {
   const results: KatanaResult[] = [];
@@ -113,12 +120,12 @@ export function parseKatanaOutput(stdout: string): KatanaResult[] {
     }
     const request = obj(row.request);
     const response = obj(row.response);
-    const url = str(request.endpoint);
+    const url = address(request.endpoint);
     if (!url) continue;
     const forms: KatanaForm[] = [];
     for (const raw of Array.isArray(response.forms) ? response.forms : []) {
       const form = obj(raw);
-      const action = str(form.action);
+      const action = address(form.action);
       if (!action) continue;
       forms.push({
         method: (str(form.method) ?? "GET").toUpperCase(),
@@ -129,14 +136,14 @@ export function parseKatanaOutput(stdout: string): KatanaResult[] {
     const xhr: KatanaResult["xhr"] = [];
     for (const raw of Array.isArray(response.xhr_requests) ? response.xhr_requests : []) {
       const call = obj(raw);
-      const endpoint = str(call.endpoint);
+      const endpoint = address(call.endpoint);
       if (endpoint) xhr.push({ method: (str(call.method) ?? "GET").toUpperCase(), url: endpoint });
     }
     results.push({
       method: (str(request.method) ?? "GET").toUpperCase(),
       url,
       statusCode: typeof response.status_code === "number" ? response.status_code : null,
-      source: str(request.source),
+      source: address(request.source),
       guessed: request.attribute === "regex" || request.attribute === "text",
       headers: headersOf(response.headers),
       forms,

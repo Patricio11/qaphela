@@ -516,7 +516,29 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       - **History:** the database refuses to change or delete it. Rows hold a copy of the target's name and address and
         no reference to it. Test records from before, and not known to be gone, were taken over.
       - **"Check again"** is one look at a record with a known address. It deletes nothing.
-- [ ] **4. Verified containment** and the confirmation for one scan.
+- [x] **4. Verified containment** and the confirmation for one scan. *(Built and approved 2026-12-17.)*
+      - **The check** (`lib/containment/`): "Check containment" on the page of a target, done by the worker. Docker's
+        own facts first, then tries from inside every container of the group to reach the internet, this computer and the
+        gateway. The same tries are made from outside as a control. Where those fail too, the result proves nothing and
+        counts as not verified, so a computer without internet cannot verify.
+      - **An internal network is not enough.** Measured: from a plain `internal` network a container still reaches this
+        computer at the gateway. So the network also needs `com.docker.network.bridge.gateway_mode_ipv4: isolated`
+        (Docker 28 or newer). The target's page shows the compose lines.
+      - **The base URL is the name of the container** and its inner port, such as `http://shop-test:3000`, because nothing
+        is published there. The proxy joins that network and no other with a way out, goes to the address that Docker gives,
+        never looks the name up elsewhere, and takes no connection from the target's side.
+      - **The confirmation** is asked at each "Scan" of a target with confirmed recipes or a recovery check. "Scan without
+        them" scans and only reads.
+      - **Checked again** by the worker before the scan, before the write step, before each further recipe and before the
+        account recovery. Records that a scan made itself are still cleaned up after a check fails.
+      - **The write tests and the account recovery of 3D now need all of this.** They no longer run on an application at
+        `localhost`. What they may do is as before.
+      - **Found on the way, with crAPI in such a network:** httpx and katana send nothing for an address without a dot and
+        without a port (`http://shop-test/`), and do not say so. They are now given the port (`lib/runners/address.ts`). And
+        plain HTTP to a container is no finding, as for `localhost`.
+      - **Limits:** a browser on this computer cannot open such an application, so sign-in by hand does not work for it. The
+        out-of-band step is skipped there. The check looks at moments, not all the time: a way out that opens and closes
+        between two checks is not seen.
 - [ ] **5. Additive templates** on a verified contained target, in a step and on a proxy port of their own.
 - [ ] **6. State-modifying templates** on a verified contained target.
 - [ ] **7. UAT:** the few templates that a reviewer marked as fit for it, with the warning. Not before the ledger of
@@ -582,8 +604,8 @@ disposable setting is never proof: an application on this computer can be connec
   is audited. It never replaces the check.
 
 **The write tests of 3D are not let off.** A private address or the disposable setting must not lead around these
-rules. Until steps 3 and 4 they run as they were built, on their own canaries only. Then they are judged
-against the same containment, confirmation and ledger. What they may do is not widened.
+rules. Since steps 3 and 4 they are judged against the same containment, confirmation and ledger, and run on their
+own canaries only. What they may do is not widened.
 
 **The ledger.** Every change-capable request that the target receives has a saved entry. The proxy does not send one
 until the worker says that its entry is committed.

@@ -6,14 +6,15 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
 import { PgBoss } from "pg-boss";
 import { closeDb, databaseUrl, getDb } from "@/db/client";
-import { scanIdentities, scans, scanSteps } from "@/db/schema";
+import { scanIdentities, scans, scanSteps, targets } from "@/db/schema";
 import { systemClock } from "@/lib/clock";
+import { runContainmentCheck } from "@/lib/containment/check";
 import { engineStatus, getDocker } from "@/lib/docker/client";
 import { cleanupScan } from "@/lib/docker/run";
 import { removeLeftoverProfiles } from "@/lib/identities/browser";
 import { runHandSignIn } from "@/lib/scan/hand-sign-in";
 import { runIdentityCheck } from "@/lib/scan/identity-check";
-import { type ChangeCheckJob, type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
+import { type ChangeCheckJob, type ContainmentCheckJob, type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
 import { runScan } from "@/lib/scan/run-scan";
 import { runSelfTest } from "@/lib/scan/selftest";
 import { WorkerLease } from "@/lib/scan/worker-lease";
@@ -51,6 +52,8 @@ async function recoverFromCrash(): Promise<void> {
     .update(scanIdentities)
     .set({ checkRequestedAt: null, lastLoginOk: false, lastLoginNote: "The worker stopped during the check. Run it again." })
     .where(lt(scanIdentities.checkRequestedAt, new Date(clock.now().getTime() - 5 * 60_000)));
+
+  await db.update(targets).set({ containmentRequestedAt: null }).where(lt(targets.containmentRequestedAt, new Date(clock.now().getTime() - 5 * 60_000)));
 
   // The window went with the worker. One that is only asked for is still in the queue, and will open.
   await db.update(scanIdentities).set({ handSignIn: null }).where(inArray(scanIdentities.handSignIn, ["open", "save", "cancel"]));
@@ -154,6 +157,10 @@ async function main() {
   await work<ChangeCheckJob>(QUEUES.changeCheck, async ({ changeId }) => {
     log(`look at change ${changeId} started`);
     await checkChange({ db: getDb(), clock: systemClock, docker: getDocker() }, changeId);
+  });
+  await work<ContainmentCheckJob>(QUEUES.containmentCheck, async ({ targetId }) => {
+    log(`containment check ${targetId} started`);
+    await runContainmentCheck({ db: getDb(), clock: systemClock, docker: getDocker() }, targetId);
   });
   log(`Ready. Dashboard expected at ${webUrl}.`);
 }

@@ -51,6 +51,10 @@ export interface ProxyConfig {
    * the Docker host. The scanner still asks for, and the Host header still says, `localhost`.
    */
   hostMap?: Record<string, string>;
+  /** Hosts of `hostMap` that are containers, at the address the worker had from Docker. They are as local as localhost. */
+  pinned?: string[];
+  /** Networks the target stands on, as "10.1.0.0/16". Nothing from there may use the proxy. */
+  refuseFrom?: string[];
   /**
    * A ceiling on forwarded requests (and tunnels opened) per second, whatever the tool asked for.
    * A request over the ceiling waits its turn; it is never dropped. Default: no ceiling.
@@ -334,7 +338,22 @@ const strictAgent = new https.Agent({ keepAlive: true });
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1", "host.docker.internal"]);
 /** The computer Docker runs on. The worker maps a name here only when that computer's own hosts file does. */
 const DOCKER_HOST = "host.docker.internal";
-const isHere = (host: string, upstreamHost: string) => LOCAL.has(host) || upstreamHost === DOCKER_HOST;
+const isHere = (host: string, upstreamHost: string, config: ProxyConfig) => LOCAL.has(host) || upstreamHost === DOCKER_HOST || config.pinned?.includes(host) === true;
+
+/** Closes every connection that comes from the target's own networks, before a byte of it is read. */
+export function keepOut(server: net.Server, subnets: string[] = []): void {
+  if (subnets.length === 0) return;
+  const refused = new net.BlockList();
+  for (const subnet of subnets) {
+    const [address = "", bits = ""] = subnet.split("/");
+    if (net.isIPv4(address)) refused.addSubnet(address, Number(bits), "ipv4");
+    else refused.addSubnet(address, Number(bits), "ipv6");
+  }
+  server.prependListener("connection", (socket: net.Socket) => {
+    const from = (socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+    if (!net.isIP(from) || refused.check(from, net.isIPv4(from) ? "ipv4" : "ipv6")) socket.destroy();
+  });
+}
 
 /** Was the connection of this request ever open? If not, the target cannot have received it. */
 function connectionOpened(request: http.ClientRequest): () => boolean {
@@ -346,11 +365,11 @@ function connectionOpened(request: http.ClientRequest): () => boolean {
   return () => open;
 }
 
-function openUpstream(target: Target, upstreamHost: string, method: string, headers: http.OutgoingHttpHeaders, signedIn: boolean): http.ClientRequest {
+function openUpstream(target: Target, upstreamHost: string, method: string, headers: http.OutgoingHttpHeaders, signedIn: boolean, config: ProxyConfig): http.ClientRequest {
   const options = { host: upstreamHost, port: target.port, method, path: target.path, headers };
   if (!target.secure) return http.request({ ...options, agent: plainAgent });
   // The name asked for in the handshake is the registered host, never one a tool chose.
-  return https.request({ ...options, agent: signedIn && !isHere(target.host, upstreamHost) ? strictAgent : secureAgent, ...(net.isIP(target.host) ? {} : { servername: target.host }) });
+  return https.request({ ...options, agent: signedIn && !isHere(target.host, upstreamHost, config) ? strictAgent : secureAgent, ...(net.isIP(target.host) ? {} : { servername: target.host }) });
 }
 
 const CONNECT_MS = 5_000;
@@ -525,7 +544,7 @@ export function createEgressProxy(
     const send = (retried: boolean, body?: Buffer) => {
       let upstream: http.ClientRequest;
       try {
-        upstream = openUpstream(target, upstreamHost, method, headers, session !== undefined);
+        upstream = openUpstream(target, upstreamHost, method, headers, session !== undefined, config);
       } catch (error) {
         // A request line Node will not write, e.g. a raw control character in the path.
         log({ ...base, decision: "deny", reason: `cannot be sent: ${error instanceof Error ? error.message : "invalid request"}` });
@@ -960,7 +979,7 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
       if (request.body !== undefined) headers["content-length"] = Buffer.byteLength(request.body);
       // Credentials never go over a connection that could be anyone's. A local address is exempt: there a self-signed certificate is normal.
       const options = { host: decision.upstreamHost, port: target.port, method: request.method, path: target.path, headers, agent: false as const };
-      const local = isHere(target.host, decision.upstreamHost);
+      const local = isHere(target.host, decision.upstreamHost, config);
       const change = request.method !== "GET" ? changeId() : null;
       const gate = way?.gate;
       const ended = (end: ChangeEnd) => change !== null && gate?.ended(change, end);
@@ -1076,7 +1095,8 @@ export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) =>
   if (!recovery) return Promise.reject(new Error("the recovery of an account was not set up for this scan"));
   const problem = recoveryProblem(recovery);
   if (problem) return Promise.reject(new Error(problem));
-  if (![new URL(recovery.origin).hostname, ...config.allow.map((one) => one.host)].every(isLocalHost)) return Promise.reject(new Error("The recovery of an account is tested only on this computer and on private networks."));
+  if (![new URL(recovery.origin).hostname, ...config.allow.map((one) => one.host)].every((host) => isLocalHost(host) || config.pinned?.includes(host))) return Promise.reject(new Error("The recovery of an account is tested only on this computer and on private networks."));
+  if (recovery.mailboxVia === undefined && !isLocalHost(new URL(recovery.mailbox).hostname)) return Promise.reject(new Error("The mailbox is not on the network of the target."));
   const hidden = new Set<string>();
   const strike = (text: string) => [...hidden].reduce((out, secret) => out.split(secret).join("****"), text);
   const log = (entry: ProxyLogEntry) => write({ ...entry, ...(entry.path === undefined ? {} : { path: strike(entry.path) }), ...(entry.reason === undefined ? {} : { reason: strike(entry.reason) }) });
@@ -1226,7 +1246,7 @@ export function createWriter(config: ProxyConfig, door: (as: string | null) => E
   let ledger: WriteLedger | null = null;
   let why: string | undefined;
   try {
-    if (config.writes) ledger = new WriteLedger(config.writes, config.allow, config.writes.origin);
+    if (config.writes) ledger = new WriteLedger(config.writes, config.allow, config.writes.origin, config.pinned);
   } catch (error) {
     why = error instanceof Error ? error.message : "write tests cannot run here";
   }
@@ -1311,6 +1331,7 @@ if (rawConfig) {
   // A copy, because a step can narrow it. The ports of the identities have their own.
   const visitor = { ...config };
   const server = createEgressProxy(visitor, write, undefined, { authority, recorder, pace, learned, gate });
+  keepOut(server, config.refuseFrom);
   const relays = relayPlan(config, port);
   const openRelays: ReturnType<typeof createTcpRelay>[] = [];
   const setRelays = async (on: boolean) => {
@@ -1318,6 +1339,7 @@ if (rawConfig) {
     if (on) {
       for (const origin of relays) {
         const relay = createTcpRelay(config, origin, write);
+        keepOut(relay, config.refuseFrom);
         await new Promise<void>((resolve) => {
           // A port that cannot be bound only costs the raw-TCP tools.
           relay.on("error", (error) => {
@@ -1345,6 +1367,7 @@ if (rawConfig) {
       await session.start();
       // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
       const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, learned, gate });
+      keepOut(listener, config.refuseFrom);
       sessions.set(identity.id, session);
       listeners.set(identity.id, listener);
       listener.listen(0, "0.0.0.0", () => write({ event: "identity", id: identity.id, ok: true, port: (listener.address() as net.AddressInfo).port }));

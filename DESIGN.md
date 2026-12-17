@@ -253,13 +253,18 @@ does not nag once Docker is back.
 
 - **Scanner probes that change something (Phase 3F).** *Built: the nuclei step says how many reviewed templates ran and how many of the profile did not, and is skipped with that reason when none is reviewed. The scan's log names the templates in quarantine that
   the profile would have run, and says that the target was not checked for them. "Changes to the target", its clean-up
-  and what needs a person are built for the write tests and the account recovery. Everything else here is approved and
+  and what needs a person are built for the write tests and the account recovery, and so are the containment panel and the
+  confirmation for a contained target. The warning for UAT and everything about templates that change something are approved and
   not built, and no screen may suggest otherwise.*
   - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not
     checked". The first never colours or ticks the second. A local or private address says nothing about either.
+    Below it, "Next scan: It only reads" with the reason, when there are tests that cannot run.
+  - **The containment panel** lists each check with "Yes" or "No" before it, what failed first, and what to do about it. Below,
+    folded, how to run an application like this. "Check containment" says "Checking" until the worker is done.
   - **The confirmation for a contained target** is a dialog for one scan. It shows the address, the container, what was checked, what could not
-    be, the templates by name with what each leaves behind, and asks whether a volume holds a copy of production data.
-    Its box is never pre-ticked, and it says when it ends.
+    be, the tests by name with what each leaves behind, and asks whether a volume holds a copy of production data.
+    Its two boxes are never pre-ticked, also not when it is opened again, and it says when it ends. "Scan without them" has the
+    focus. The scan page says who approved it and when, or that nobody did.
   - **The warning for UAT** is a dialog of its own, in the ruled warning block of the Deep setting. It is offered only for
     a target that the operator named as staging or UAT, and only when a template fit for UAT is there to run.
     - Title: "This test will change the target".

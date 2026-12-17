@@ -6,7 +6,7 @@
  *
  * Pure and free of Node, because the form uses it in the browser. Same rules as proxy.ts otherwise.
  */
-import { type FieldValue, isLocalHost, neverField } from "./recipes.ts";
+import { type FieldValue, isContainerName, isLocalHost, neverField } from "./recipes.ts";
 
 /** One request. `{email}`, `{token}` and `{password}` as the whole value of a field are filled in when it is sent. */
 export interface RecoverySend {
@@ -74,7 +74,7 @@ export function recoveryProblem(config: RecoveryConfig): string | null {
   if (!URL.canParse(mailbox)) return "Enter the address of the mailbox, for example http://localhost:8025.";
   const box = new URL(mailbox);
   if (box.protocol !== "http:" || box.origin !== mailbox.replace(/\/$/, "")) return "Enter the mailbox as http://, a host and a port, and nothing after it.";
-  if (!isLocalHost(box.hostname)) return "The mailbox has to be on this computer or on a private network address.";
+  if (!isLocalHost(box.hostname) && !isContainerName(box.hostname)) return "The mailbox has to be on this computer, on a private network address, or a container beside the target.";
   const bad = sendProblem(request, "Asking for a reset") ?? sendProblem(reset, "Setting the password");
   if (bad) return bad;
   if (!holds(request, "{email}")) return "Asking for a reset: one field has to be {email}.";

@@ -4,6 +4,10 @@ import type { Db } from "@/db/client";
 import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
+import { approvalProblem, approve, checkProblem } from "@/lib/containment/approval";
+import type { ApprovalInput } from "@/lib/containment/approval-words";
+import { changePlanOf } from "@/lib/containment/check";
+import { routeTo, RouteError, verifyContainment } from "@/lib/containment/verify";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
 import { selectTemplates } from "@/lib/runners/nuclei-reviewed";
@@ -15,6 +19,7 @@ import { changeLedger } from "@/lib/writes/changes";
 import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
 import { confirmedRecovery, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
+import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
@@ -39,8 +44,11 @@ export { upstreamAnswered };
 
 export class ScanRequestError extends Error {}
 
-/** Called by the dashboard. Snapshots the target as it is now, plans the steps, and audits who asked. */
-export async function createScan(db: Db, clock: Clock, input: { targetId: string; userId: string }): Promise<string> {
+/**
+ * Called by the dashboard. Snapshots the target as it is now, plans the steps, and audits who asked.
+ * `approval`: the person's yes to the changes of this scan. Without one it only reads.
+ */
+export async function createScan(db: Db, clock: Clock, input: { targetId: string; userId: string; approval?: ApprovalInput }): Promise<string> {
   const [target] = await db.select().from(targets).where(eq(targets.id, input.targetId)).limit(1);
   if (!target) throw new ScanRequestError("No such target.");
   // Rule 1, checked again at the moment of scanning: the base URL must sit inside the target's own scope.
@@ -68,7 +76,9 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   const recovery = target.disposableConfirmedAt ? await confirmedRecovery(db, target.id) : null;
   const recoveryProblem = recovery ? recoveryProblemOn(target, recovery, await signInNames(db, target.id)) : null;
   if (recoveryProblem) throw new ScanRequestError(`Blocked: ${recoveryProblem} Edit or remove the recovery check of the target.`);
-  const config: ScanConfig = { identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}) };
+  const approved = input.approval ? approve(input.approval, { at: clock.now(), by: input.userId, plan: await changePlanOf(db, target), containment: target.containment }) : null;
+  if (approved && !approved.ok) throw new ScanRequestError(approved.error);
+  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}) };
   if (target.profile !== "recon") {
     const { templates, digest } = selectTemplates(target.profile, target.scope);
     config.probes = { templates: templates.length, digest };
@@ -82,7 +92,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       targetId: target.id,
       status: "queued",
       profile: target.profile,
-      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}) },
+      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.containerName ? { containerName: target.containerName } : {}) },
       config,
       startedBy: input.userId,
       queuedAt: clock.now(),
@@ -98,6 +108,15 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     projectId: target.projectId,
     detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null } : {}) },
   });
+  if (approved)
+    await logAction(db, clock, {
+      action: "scan.changes_approved",
+      subjectType: "scan",
+      subjectId: scan.id,
+      userId: input.userId,
+      projectId: target.projectId,
+      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
+    });
   return scan.id;
 }
 
@@ -218,6 +237,8 @@ export interface ScanDeps {
   docker: Docker;
   /** How often the worker looks for a cancel request. */
   cancelPollMs?: number;
+  /** The check of the containment. Only a test that has no container of its own gives another one. */
+  verify?: typeof verifyContainment;
 }
 
 /**
@@ -289,7 +310,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let running: EgressProxy | undefined;
   let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
   const keepExchanges = async () => {
     const recorded = recordings.flatMap((list) => list.splice(0));
     for (const e of recorded) {
@@ -309,7 +330,19 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const intrusive = PROFILE_INFO[profile].intrusive;
       // Asked again now: the target may have been changed while the scan waited.
       const [now] = scan.targetSnapshot?.disposable ? await db.select().from(targets).where(eq(targets.id, targetId)).limit(1) : [];
-      const permission = scan.targetSnapshot?.disposable ? writePermission({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecipes(db, targetId) }) : null;
+      const { approval } = scan.config;
+      const look = (own: string[]) => (deps.verify ?? verifyContainment)(docker, { container: approval?.container ?? "", baseUrl, runId: scanId, own, now: clock.now() });
+      // First what costs nothing, then the check itself. A reason here closes the write tests and the recovery check alike.
+      let closed: string | null = null;
+      if (scan.targetSnapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery)) {
+        closed = approvalProblem(approval, { at: clock.now(), plan: now ? await changePlanOf(db, now) : null });
+        if (!closed && approval) {
+          const found = await look([]);
+          for (const one of found.checks) proxyStep.logger.system(`Containment: ${one.ok ? "yes" : "NO"}, ${one.detail}`);
+          closed = checkProblem(approval, found);
+        }
+      }
+      const permission = closed ? { ok: false as const, reason: closed } : scan.targetSnapshot?.disposable ? writePermission({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecipes(db, targetId) }) : null;
       if (permission) {
         state.writes = permission.ok ? { recipes: permission.writes.recipes, refused: null } : { recipes: [], refused: permission.reason };
         proxyStep.logger.system(
@@ -318,9 +351,12 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
             : `Write tests: not allowed. ${permission.reason} The proxy will refuse every change.`,
         );
       }
+      const route = scan.targetSnapshot ? await routeTo(docker, { baseUrl, containerName: scan.targetSnapshot.containerName }).catch((e: unknown) => Promise.reject(e instanceof RouteError ? new StepError(e.message) : e)) : null;
+      if (route) proxyStep.logger.system(`The target is a container. The proxy stands on its network (${route.networks.join(", ")}) and on no other, so it has no way out either.`);
       const { recovery = null } = scan.config;
       if (recovery && scan.targetSnapshot) {
-        const refused = recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
+        const beside = route ? route.names[new URL(recovery.mailbox).hostname.toLowerCase()] !== undefined : isLocalHost(new URL(recovery.mailbox).hostname);
+        const refused = closed ?? (beside ? null : `The mailbox ${recovery.mailbox} is not on the network of the target.`) ?? recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
         state.recoveryCheck = { recovery: refused ? null : recovery, refused };
         proxyStep.logger.system(refused ? `Account recovery: not allowed. ${refused}` : `Account recovery: allowed for ${recovery.email}, with the mailbox at ${recovery.mailbox}.`);
       }
@@ -336,8 +372,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // Every scan has a ledger: a sign-in is written down too, and what the scanners send on Deep. Without one the proxy sends nothing but reads.
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl });
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, changes, onLog: proxyStep.logger.sink }, docker);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
+      if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
       recordings.push(started.exchanges);

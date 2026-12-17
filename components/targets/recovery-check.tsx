@@ -61,7 +61,7 @@ export function RecoveryDialog({ targetId, initial, identities, trigger }: { tar
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Input label="Throwaway account" mono {...field("email")} placeholder="throwaway@example.com" hint="Its address has to be at example.com, or end in .test or .example, so it can never be a person's." />
           <Input label="Second throwaway account (optional)" mono {...field("second")} placeholder="second@example.com" hint="To see whether a token of the first account works for another." />
-          <Input label="Mailbox" mono {...field("mailbox")} hint="A Mailpit on this computer or a private network. Qaphela only reads the messages to these accounts." />
+          <Input label="Mailbox" mono {...field("mailbox")} hint="A Mailpit on the same network as the target, by the name of its container. Qaphela only reads the messages to these accounts." />
           <Select label="The account signs in like" options={identities} value={input.identityId} onValueChange={set("identityId")} error={errors.identityId} />
           <Input label="Ask for a reset: POST to" mono {...field("requestPath")} />
           <Select label="Ask for a reset: sent as" options={TYPES} value={input.requestType} onValueChange={set("requestType")} />

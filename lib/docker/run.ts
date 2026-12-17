@@ -35,7 +35,7 @@ export interface SandboxOptions {
   env?: Record<string, string>;
   /** Default "65534:65534" (nobody). Set only when an image cannot run without its own user. */
   user?: string;
-  /** A scan network name. Omitted means no network at all. */
+  /** A scan network name, or "container:<id>" to stand where that container stands. Omitted means no network at all. */
   network?: string;
   /** DNS names for this container on the scan network. */
   aliases?: string[];
@@ -46,6 +46,8 @@ export interface SandboxOptions {
   pidsLimit?: number;
   tmpfsMb?: number;
   role?: string;
+  /** Extra /etc/hosts entries, e.g. "host.docker.internal:host-gateway". */
+  extraHosts?: string[];
   onLog?: LogSink;
 }
 
@@ -89,6 +91,7 @@ function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
       PidsLimit: o.pidsLimit ?? 256,
       Tmpfs: { "/tmp": `rw,nosuid,nodev,size=${tmpfsMb}m` },
       Binds: (o.readOnlyMounts ?? []).map((m) => `${m.hostPath}:${m.containerPath}:ro`),
+      ...(o.extraHosts ? { ExtraHosts: o.extraHosts } : {}),
       AutoRemove: false,
     },
     NetworkingConfig:
@@ -260,10 +263,8 @@ export interface ServiceHandle {
 }
 
 export interface ServiceOptions extends SandboxOptions {
-  /** A second network to join before start. Used only by the egress proxy, which must reach out. */
-  egressNetwork?: string;
-  /** Extra /etc/hosts entries, e.g. "host.docker.internal:host-gateway". */
-  extraHosts?: string[];
+  /** More networks to join before start. Used only by the egress proxy, which must reach the target. */
+  egressNetworks?: string[];
   /**
    * A container port to publish on this machine's loopback address, on a port Docker picks. Used
    * only by the out-of-band listener, which a local target must be able to call.
@@ -281,7 +282,6 @@ const SEEN_LINES = 200;
 /** Start a long-lived container (the egress proxy, later ZAP) in the sandbox. */
 export async function startService(options: ServiceOptions, docker: Docker = getDocker()): Promise<ServiceHandle> {
   const create = createOptions(options);
-  if (options.extraHosts) create.HostConfig = { ...create.HostConfig, ExtraHosts: options.extraHosts };
   if (options.stdin) Object.assign(create, { OpenStdin: true, AttachStdin: true, StdinOnce: false });
   if (options.unlogged) create.HostConfig = { ...create.HostConfig, LogConfig: { Type: "none", Config: {} } };
   if (options.publishPort) {
@@ -320,9 +320,7 @@ export async function startService(options: ServiceOptions, docker: Docker = get
       exited = true;
       for (const listener of exitListeners) listener();
     });
-    if (options.egressNetwork) {
-      await docker.getNetwork(options.egressNetwork).connect({ Container: container.id });
-    }
+    for (const name of options.egressNetworks ?? []) await docker.getNetwork(name).connect({ Container: container.id });
     await container.start();
   } catch (error) {
     await forceRemove(container);

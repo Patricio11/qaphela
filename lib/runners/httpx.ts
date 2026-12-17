@@ -1,3 +1,5 @@
+import { withoutPort, withPort } from "./address";
+
 /**
  * httpx (ProjectDiscovery): probes URLs and reports status, title, server, headers and detected
  * technology. This module only builds the command and parses the output. Running it, and deciding
@@ -36,7 +38,7 @@ export function httpxCommand(options: HttpxOptions): string[] {
   ];
   if (options.proxyUrl) args.push("-http-proxy", options.proxyUrl);
   if (options.matchRegex) args.push("-match-regex", options.matchRegex);
-  for (const url of options.urls) args.push("-u", url);
+  for (const url of options.urls) args.push("-u", withPort(url));
   return args;
 }
 
@@ -81,10 +83,11 @@ export function parseHttpxOutput(stdout: string): HttpxResult[] {
     }
     const url = str(row.url);
     if (!url) continue;
+    const finalUrl = str(row.final_url);
     results.push({
-      input: str(row.input) ?? url,
-      url,
-      finalUrl: str(row.final_url),
+      input: withoutPort(str(row.input) ?? url),
+      url: withoutPort(url),
+      finalUrl: finalUrl && withoutPort(finalUrl),
       statusCode: typeof row.status_code === "number" ? row.status_code : null,
       title: str(row.title),
       webServer: str(row.webserver),

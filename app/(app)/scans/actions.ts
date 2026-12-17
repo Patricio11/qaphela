@@ -6,19 +6,24 @@ import { getDb } from "@/db/client";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { systemClock } from "@/lib/clock";
+import type { ApprovalInput } from "@/lib/containment/approval-words";
 import { dockerHealth } from "@/lib/docker/client";
 import { getSendQueue, QUEUES, type ScanJob } from "@/lib/scan/queue";
 import { createScan, requestCancel, ScanRequestError } from "@/lib/scan/run-scan";
 
 const Id = z.uuid();
+const Digest = z.string().regex(/^[0-9a-f]{64}$/);
+const Approval = z.object({ plan: Digest, fingerprint: Digest, noRealData: z.boolean(), approved: z.boolean() });
 
-/** Start a scan of a registered target. Only a target id is accepted: a typed URL can never be scanned (Rule 1). */
-export async function startScanAction(targetId: string): Promise<ActionResult<{ scanId: string }>> {
+/** Start a scan of a registered target. `approval`: the person's yes to the changes of this one scan. Only a target id is accepted: a typed URL can never be scanned (Rule 1). */
+export async function startScanAction(targetId: string, approval?: ApprovalInput): Promise<ActionResult<{ scanId: string }>> {
   try {
     if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    const given = Approval.optional().safeParse(approval);
+    if (!given.success) return { ok: false, error: "The approval could not be read, so nothing was started." };
     const health = await dockerHealth();
     if (health.state === "down") return { ok: false, error: "Blocked: Docker engine not reachable. Start Docker Desktop, then try again." };
-    const scanId = await createScan(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID });
+    const scanId = await createScan(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID, ...(given.data ? { approval: given.data } : {}) });
     const queue = await getSendQueue();
     await queue.send(QUEUES.scan, { scanId } satisfies ScanJob);
     revalidatePath("/", "layout");
