@@ -1,9 +1,10 @@
+import { spawn } from "node:child_process";
 import dns from "node:dns";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { proxyConfigFor } from "@/lib/scan/egress";
-import { createEgressProxy, createPacer, createSender, createTcpRelay, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry, hostHeaderAllowed, relayPlan } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createPacer, createSender, createTcpRelay, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry, hostHeaderAllowed, narrowed, relayPlan } from "@/scanner-images/egress-proxy/proxy";
 
 /**
  * The off-scope test at the proxy (Rule 1). Real sockets, no Docker: an in-scope upstream, an
@@ -510,4 +511,48 @@ describe("a connection that never opens", () => {
     await close(relay);
     await close(upstream);
   });
+});
+
+describe("fewer methods for one step", () => {
+  it("can take a method away and never add one", () => {
+    expect(narrowed(["GET", "POST"], ["GET", "DELETE"])).toEqual(["GET"]);
+    expect(narrowed(["GET"], ["GET", "POST"])).toEqual(["GET"]);
+    expect(narrowed(["GET", "POST"], [])).toEqual([]);
+    expect(narrowed(["GET", "POST"], null)).toEqual(["GET", "POST"]);
+    expect(narrowed(undefined, ["GET"])).toEqual(["GET"]);
+  });
+
+  it("is held to by the running proxy, from the command on until the next", async () => {
+    const reached: string[] = [];
+    const upstream = http.createServer((req, res) => {
+      reached.push(req.method ?? "");
+      res.end("ok");
+    });
+    const port = await listen(upstream);
+    const spare = net.createServer();
+    const own = await listen(spare);
+    await close(spare);
+    const config = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "POST"] };
+    const child = spawn(process.execPath, ["scanner-images/egress-proxy/proxy.ts"], { env: { ...process.env, QAPHELA_PROXY_CONFIG: JSON.stringify(config), QAPHELA_PROXY_PORT: String(own) } });
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    const says = (event: string, times: number) => vi.waitFor(() => expect(out.split(`"event":"${event}"`).length - 1).toBe(times), { timeout: 10_000 });
+    const post = async () => (await viaProxy(own, `http://localhost:${port}/`, "POST", { "content-length": "0" })).status;
+    try {
+      await says("listening", 1);
+      expect(await post()).toBe(200);
+      child.stdin.write('{"cmd":"methods","only":["GET","DELETE"]}\n');
+      await says("methods", 1);
+      expect(await post()).toBe(403);
+      expect((await viaProxy(own, `http://localhost:${port}/`)).status).toBe(200);
+      expect((await viaProxy(own, `http://localhost:${port}/`, "DELETE")).status).toBe(403);
+      child.stdin.write('{"cmd":"methods","only":null}\n');
+      await says("methods", 2);
+      expect(await post()).toBe(200);
+      expect(reached).toEqual(["POST", "GET", "POST"]);
+    } finally {
+      child.kill();
+      await close(upstream);
+    }
+  }, 20_000);
 });

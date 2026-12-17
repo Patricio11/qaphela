@@ -448,7 +448,7 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
       a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
       not send without saying so now run.*
-- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, step 1 of 7 built).** Hundreds of
+- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 and 2 of 7 built).** Hundreds of
       nuclei's templates show signs of uploading a file, making an account or changing something on a target
       that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
       change something" below. 14 raw templates with a POST stay held back until they are reviewed.
@@ -464,10 +464,10 @@ held, not thrown away, and it runs only under controls that fit what it does.*
 
 | | |
 |---|---|
-| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). |
+| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). |
 | **Assessed, not built** | A count by keywords, which is wrong in both directions: 325 of the 2,461 POST templates that Deep can run show signs of writing, 233 of them by an upload. nuclei's tag `intrusive` is missing on 79 of the 325. |
-| **Approved, not built** | Steps 2 to 7. Each is built and reviewed by itself. |
-| **Blocked or waiting for review** | The twenty in quarantine, and the 14 raw templates with a POST. |
+| **Approved, not built** | Steps 3 to 7. Each is built and reviewed by itself. |
+| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. |
 
 **The steps**
 - [x] **1. Quarantine.** Twenty templates that send only GET and still write or delete something no longer run on
@@ -475,8 +475,21 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       (`lib/runners/nuclei-quarantine.ts`). One of them, CVE-2019-7256, ran on Standard. They are kept so that each
       can be reviewed by itself, and a suitable one offered in the controlled change step. None is classified
       yet, and not all of them will become runnable. *(Built and approved 2026-12-17.)*
-- [ ] **2. Classes and the policy.** The four classes, the reviewed manifest, the stale check, `templatePolicy()`,
+- [x] **2. Classes and the policy.** The four classes, the reviewed manifest, the stale check, `templatePolicy()`,
       and no unreviewed template on Standard or Deep. Nothing that changes a target runs yet.
+      *(Built and approved 2026-12-17. **Until a person approves the first group, nuclei runs nothing**, and the
+      scan says so.)*
+      - **Proposals** (`nuclei-proposals.ts`, `nuclei-proposed.json`): rules that look for proof of reading. What they
+        do not fully understand gets no proposal, with the reason. They know nothing of the quarantine, and none of
+        the twenty passes them. No scan reads the proposals.
+      - **Decisions** (`nuclei-reviewed.json`): made by a person with `npm run nuclei:review`, for a group that was
+        read or for one template. Each holds the hash of the file. Decided twice counts as not decided.
+      - **The stale check** runs with every build of the images. The container also checks every hash itself in the
+        moment before nuclei starts, and when one differs nothing is sent.
+      - **The proxy** lets only those methods through that the approved templates have. It does not know which template
+        a request belongs to. That comes with the change port of step 5.
+      - **5,600 templates are to be read one by one,** 660 of them on Standard. Most on Deep send POST. Until then the
+        scan does not look for what they find, and says how many there are.
 - [ ] **3. The ledger,** save before send, and crash recovery. The write tests and the account recovery of 3D are
       moved onto it.
 - [ ] **4. Verified containment** and the confirmation for one scan.

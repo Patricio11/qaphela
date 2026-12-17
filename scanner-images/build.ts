@@ -12,3 +12,7 @@ for (const image of LOCAL_IMAGES) {
   const result = spawnSync("docker", ["build", "-t", image.ref, context], { stdio: "inherit" });
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+
+// A decision about a template is for one exact file. If the new image holds another, nobody has reviewed it.
+const check = spawnSync(process.execPath, ["--import", "tsx", "scripts/nuclei-review.ts", "check"], { stdio: "inherit", cwd: fileURLToPath(new URL("..", import.meta.url)) });
+if (check.status !== 0) process.exit(check.status ?? 1);

@@ -5,9 +5,10 @@ import { IMAGES } from "../../lib/docker/images";
 import { nucleiCommand } from "../../lib/runners/nuclei";
 import { INTRUSIVE_METHODS, READ_METHODS } from "../../lib/scan/egress";
 import type { ProxyLogEntry } from "../../scanner-images/egress-proxy/proxy";
+import { everyTemplate } from "../nuclei-all";
 
 /**
- * Every template of both profiles, with the real images and the command a scan runs, against a server
+ * Every template that either profile could hold, reviewed or not, with the real images, against a server
  * that writes down what arrives. The network has no way out. It needs no worker and no database.
  *
  * nuclei says nothing in a scan when it drops a template, or cannot send it. These tests do.
@@ -36,7 +37,7 @@ async function run(intrusive: boolean) {
     const config = { allow: [{ host: "target", port: 80 }], pathPrefixes: ["/"], maxRps: 400, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS };
     docker("run", "-d", "--name", `${net}-proxy`, "--network", net, "--network-alias", "egress", "-e", `QAPHELA_PROXY_CONFIG=${JSON.stringify(config)}`, IMAGES.egressProxy.ref);
     // The same command, but not silent. The address has no port, as that of most sites.
-    const command = (raw: boolean) => nucleiCommand({ urls: ["http://target/"], proxyUrl: "http://egress:8080", intrusive, raw, rateLimit: 400 }).filter((arg) => arg !== "-silent");
+    const command = (raw: boolean) => nucleiCommand({ urls: ["http://target/"], proxyUrl: "http://egress:8080", intrusive, raw, list: everyTemplate(intrusive, raw), rateLimit: 400 }).filter((arg) => arg !== "-silent");
     const scan = (raw: boolean) => new Promise<string>((resolve) => {
       const child = spawn("docker", ["run", "--rm", "--name", `${net}-scanner`, "--network", net, "--read-only", "--tmpfs", "/tmp", "--user", "65534:65534", "-e", "HOME=/tmp", IMAGES.nuclei.ref, ...command(raw), "-verbose"]);
       let text = "";

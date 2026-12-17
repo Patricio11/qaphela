@@ -53,7 +53,7 @@ export const TOOLS: PlannedTool[] = [
   },
   {
     tool: "nuclei",
-    title: (profile) => (profile === "deep" ? "Check for known CVEs, misconfigurations and exposures: full template set" : "Check for known CVEs, misconfigurations and exposures"),
+    title: (profile) => (profile === "deep" ? "Check for known CVEs, misconfigurations and exposures, with every reviewed template" : "Check for known CVEs, misconfigurations and exposures"),
     image: IMAGES.nuclei,
     profiles: SCANNING,
     critical: false,

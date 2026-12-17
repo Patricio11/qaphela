@@ -84,6 +84,8 @@ export interface EgressProxy {
   checkRecovery(): Promise<RecoveryFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
+  /** For one step, allow only these of the profile's methods. Null: all of the profile's again. */
+  methods(only: string[] | null): Promise<void>;
   /** Open or close the write step. Rejects on a target that is not marked disposable. */
   writes(on: boolean): Promise<void>;
   /** Send one change through the canary ledger. Rejects with the reason when it is refused. */
@@ -155,6 +157,7 @@ export async function startEgressProxy(
           case "session-facts":
           case "recovery-facts":
           case "relay":
+          case "methods":
           case "written":
           case "identity":
           case "verified":
@@ -271,6 +274,9 @@ export async function startEgressProxy(
     },
     async relay(on) {
       await ask("relay:relay", { cmd: "relay", on });
+    },
+    async methods(only) {
+      await ask("methods:methods", { cmd: "methods", only });
     },
     async writes(on) {
       await written("writes", { cmd: "writes", on });

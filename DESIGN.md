@@ -251,7 +251,7 @@ does not nag once Docker is back.
   reset, and Qaphela may create, change and delete its own test records on it. Off by default. A
   scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
 
-- **Scanner probes that change something (Phase 3F).** *Built: the scan's log names the templates in quarantine that
+- **Scanner probes that change something (Phase 3F).** *Built: the nuclei step says how many reviewed templates ran and how many of the profile did not, and is skipped with that reason when none is reviewed. The scan's log names the templates in quarantine that
   the profile would have run, and says that the target was not checked for them. Everything else here is approved and
   not built, and no screen may suggest otherwise.*
   - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not

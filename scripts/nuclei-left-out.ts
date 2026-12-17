@@ -6,27 +6,18 @@
  *
  * The templates are read out of the image as text. Nothing in them is run.
  */
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { IMAGES } from "../lib/docker/images";
 import { heldRequests } from "../lib/runners/nuclei-templates";
 import { NUCLEI_NEVER_TAGS, NUCLEI_TEMPLATE_LISTS } from "../lib/runners/nuclei";
+import { readTemplates } from "./nuclei-image";
 
 const file = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
-const MARK = "\u0001";
-
-/** One container, without a network: every template of the list, each after a line with its path. */
-function read(list: string): Map<string, string> {
-  const result = spawnSync("docker", ["run", "--rm", "--network", "none", "--entrypoint", "awk", IMAGES.nuclei.ref, `BEGIN { while ((getline path < "${list}") > 0) { print "\\001" path; while ((getline line < path) > 0) print line; close(path) } }`], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
-  if (result.status !== 0) throw new Error(`The templates could not be read: ${result.stderr}`);
-  return new Map(result.stdout.split(MARK).slice(1).map((part) => [part.slice(0, part.indexOf("\n")), part.slice(part.indexOf("\n") + 1)]));
-}
-
-const standard = new Set(read(NUCLEI_TEMPLATE_LISTS.standard).keys());
-const readOnly = new Set(read("/opt/nuclei-templates/read-only.txt").keys());
-const templates = read(NUCLEI_TEMPLATE_LISTS.deep);
+const standard = new Set(readTemplates(NUCLEI_TEMPLATE_LISTS.standard).keys());
+const readOnly = new Set(readTemplates("/opt/nuclei-templates/read-only.txt").keys());
+const templates = readTemplates(NUCLEI_TEMPLATE_LISTS.deep);
 if (templates.size < 5000) throw new Error(`Only ${templates.size} templates were read.`);
 
 const rows: string[] = [];

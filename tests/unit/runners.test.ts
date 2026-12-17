@@ -13,6 +13,7 @@ import { addressesOf, heldRequests } from "@/lib/runners/nuclei-templates";
 import { parseSchemathesisOutput, schemathesisCommand } from "@/lib/runners/schemathesis";
 import { parseTestsslOutput, testsslCommand } from "@/lib/runners/testssl";
 import { parseZapReport, ZAP_DISABLED_ACTIVE_RULES, zapCommand, zapEnv, zapIncludePaths, zapPlan } from "@/lib/runners/zap";
+import { everyTemplate } from "@/tests/nuclei-all";
 
 // Every fixture is real output, recorded from the pinned tool run in the sandbox against tests/fixtures/planted-app.mjs.
 const fixture = (name: string) => readFileSync(`tests/fixtures/${name}`, "utf8");
@@ -90,8 +91,8 @@ describe("nuclei runner", () => {
   });
 
   it("never selects a template class that is destructive, and keeps intrusive ones for Deep", () => {
-    const standard = nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive: false });
-    const deep = nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive: true });
+    const standard = nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive: false, list: everyTemplate(false) });
+    const deep = nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive: true, list: everyTemplate(true) });
     for (const cmd of [standard, deep]) {
       const excluded = valueAfter(cmd, "-exclude-tags")?.split(",") ?? [];
       for (const tag of NUCLEI_NEVER_TAGS) expect(excluded).toContain(tag);
@@ -110,7 +111,7 @@ describe("nuclei runner", () => {
   });
 
   it("gives the raw templates the port in writing, in a run of their own, and takes the usual one out of the results again", () => {
-    const command = (raw: boolean, intrusive = false) => nucleiCommand({ urls: ["https://shop.test/"], proxyUrl: "http://egress:8080", intrusive, raw });
+    const command = (raw: boolean, intrusive = false) => nucleiCommand({ urls: ["https://shop.test/"], proxyUrl: "http://egress:8080", intrusive, raw, list: everyTemplate(intrusive, raw) });
     expect(valueAfter(command(false), "-u")).toBe("https://shop.test/");
     expect(["https://shop.test/", "http://shop.test:80/", "http://localhost:3000/"].map(needsRawRun)).toEqual([true, true, false]);
     const templates = (intrusive: boolean) => valueAfter(command(true, intrusive), "-templates")?.split(",") ?? [];
@@ -120,7 +121,7 @@ describe("nuclei runner", () => {
     for (const raw of [true, false]) expect(valueAfter(command(raw, true), "-exclude-id")?.split(",")).toEqual(expect.arrayContaining(NUCLEI_RAW_POSTS));
     expect(NUCLEI_RAW_POSTS).toContain("CVE-2021-30118"); // uploads a file
     expect(valueAfter(command(true), "-exclude-tags")).toBe(valueAfter(command(false), "-exclude-tags"));
-    const given = (url: string) => valueAfter(nucleiCommand({ urls: [url], proxyUrl: "http://egress:8080", intrusive: false, raw: true }), "-u");
+    const given = (url: string) => valueAfter(nucleiCommand({ urls: [url], proxyUrl: "http://egress:8080", intrusive: false, raw: true, list: "list.txt" }), "-u");
     expect(given("https://shop.test/app/")).toBe("https://shop.test:443/app/");
     expect(given("http://shop.test/")).toBe("http://shop.test:80/");
     expect(given("http://localhost:4393/")).toBe("http://localhost:4393/");
@@ -132,7 +133,7 @@ describe("nuclei runner", () => {
   });
 
   it("leaves out a template whole when the guard would refuse a part of it", () => {
-    const command = (intrusive: boolean) => valueAfter(nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive }), "-exclude-id")?.split(",");
+    const command = (intrusive: boolean) => valueAfter(nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive, list: everyTemplate(intrusive) }), "-exclude-id")?.split(",");
     // Each of these makes something on the target first. Its last request, which takes that away again, is one the guard refuses.
     for (const id of ["CVE-2025-57819", "CVE-2024-3848", "CVE-2026-116692", "gradio-ssrf"]) for (const intrusive of [true, false]) expect(command(intrusive), id).toContain(id);
     expect(leftOut(false).map((one) => one.id)).toContain("CVE-2018-1000861");

@@ -3,6 +3,7 @@ import { IMAGES } from "@/lib/docker/images";
 import { nucleiCommand } from "@/lib/runners/nuclei";
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "@/lib/runners/nuclei-left-out";
 import { NUCLEI_QUARANTINED, QUARANTINED_FOR, quarantined } from "@/lib/runners/nuclei-quarantine";
+import { everyTemplate } from "@/tests/nuclei-all";
 
 const valueAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 const HELD = [
@@ -33,7 +34,7 @@ describe("the nuclei templates in quarantine", () => {
   it("are excluded by id and by file from every command, on Standard and Deep, raw or not", () => {
     for (const intrusive of [false, true]) {
       for (const raw of [false, true]) {
-        const command = nucleiCommand({ urls: ["https://shop.test/"], proxyUrl: "http://egress:8080", intrusive, raw });
+        const command = nucleiCommand({ urls: ["https://shop.test/"], proxyUrl: "http://egress:8080", intrusive, raw, list: everyTemplate(intrusive, raw) });
         // Twice the same flag could undo the first.
         for (const flag of ["-exclude-id", "-exclude-templates"]) expect(command.filter((arg) => arg === flag)).toHaveLength(1);
         const ids = valueAfter(command, "-exclude-id")?.split(",");

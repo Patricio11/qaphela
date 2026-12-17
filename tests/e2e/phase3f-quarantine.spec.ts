@@ -3,9 +3,11 @@ import { expect, test } from "@playwright/test";
 import { IMAGES } from "../../lib/docker/images";
 import { nucleiCommand } from "../../lib/runners/nuclei";
 import { NUCLEI_QUARANTINED } from "../../lib/runners/nuclei-quarantine";
+import { everyTemplate } from "../nuclei-all";
 
 /**
- * What nuclei itself selects, with the real image and the command of a scan. Nothing is run and nothing is
+ * What nuclei itself selects out of everything, reviewed or not, with the real image. This is the second line: a scan
+ * is given only the reviewed files (phase3f-reviewed.spec.ts). Nothing is run and nothing is
  * sent: `-tl` lists the templates and ends, no address is given, and the container has no network.
  */
 
@@ -19,7 +21,7 @@ function inImage(entrypoint: string[], args: string[]): string {
 
 /** The command of a scan, made into a list: without the address, and without the flags in `drop` and their values. `before`: as it was without the quarantine. */
 function selected(intrusive: boolean, raw: boolean, drop: string[] = [], before = false): Set<string> {
-  const args = nucleiCommand({ urls: [], proxyUrl: "http://egress:8080", intrusive, raw });
+  const args = nucleiCommand({ urls: [], proxyUrl: "http://egress:8080", intrusive, raw, list: everyTemplate(intrusive, raw) });
   for (const flag of ["-proxy", ...drop]) args.splice(args.indexOf(flag), 2);
   if (before) {
     const at = args.indexOf("-exclude-id") + 1;

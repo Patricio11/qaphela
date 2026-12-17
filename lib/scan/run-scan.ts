@@ -6,6 +6,7 @@ import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
+import { selectTemplates } from "@/lib/runners/nuclei-reviewed";
 import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
@@ -67,6 +68,10 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   const recoveryProblem = recovery ? recoveryProblemOn(target, recovery, await signInNames(db, target.id)) : null;
   if (recoveryProblem) throw new ScanRequestError(`Blocked: ${recoveryProblem} Edit or remove the recovery check of the target.`);
   const config: ScanConfig = { identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}) };
+  if (target.profile !== "recon") {
+    const { templates, digest } = selectTemplates(target.profile, target.scope);
+    config.probes = { templates: templates.length, digest };
+  }
 
   const [scan] = await db
     .insert(scans)
@@ -353,6 +358,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         baseUrl,
         scope,
         profile,
+        probes: scan.config?.probes,
         network: proxy.network,
         proxy,
         log: step.logger,

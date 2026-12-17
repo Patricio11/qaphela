@@ -17,7 +17,8 @@
     "db:migrate": "tsx --env-file=.env db/migrate.ts",
     "db:reset": "tsx --env-file=.env db/reset.ts",
     "images:build": "tsx scanner-images/build.ts",
-    "nuclei:left-out": "tsx scripts/nuclei-left-out.ts"
+    "nuclei:left-out": "tsx scripts/nuclei-left-out.ts",
+    "nuclei:review": "tsx scripts/nuclei-review.ts"
   },
   "dependencies": {
     "dockerode": "^5.0.1",
@@ -37,6 +38,7 @@
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/dockerode": "^4.0.2",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
@@ -44,6 +46,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.1",
+    "js-yaml": "^4.3.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

@@ -191,7 +191,8 @@ export type SourceSummary = {
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig };
+/** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string } };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string } };
 

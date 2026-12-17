@@ -14,7 +14,10 @@
  *   - any template that sends PUT, DELETE, PATCH or another method that overwrites or deletes
  *   - the templates in quarantine (nuclei-quarantine.ts): they send GET and write or delete all the same
  *
- * Which templates a profile runs is a list file written when the image is built, where every
+ * And nothing runs that a person has not reviewed as only reading (nuclei-policy.ts, nuclei-reviewed.ts). That
+ * comes first. The rest of this is a second line, and what a profile can hold at most.
+ *
+ * Which templates a profile can hold is a list file written when the image is built, where every
  * template is sorted by the request methods it sends (scanner-images/nuclei/classify.awk):
  *   Standard  exposure, misconfiguration and takeover templates plus the CVE templates for
  *             vulnerabilities known to be exploited; only those whose every request is GET, HEAD
@@ -23,7 +26,7 @@
  *   Deep      the whole HTTP set, `intrusive` included, limited to GET, HEAD, OPTIONS and POST
  */
 
-import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
+import { NUCLEI_LEFT_OUT, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
 import { NUCLEI_QUARANTINED } from "./nuclei-quarantine";
 
 const TEMPLATES = "/opt/nuclei-templates";
@@ -43,7 +46,9 @@ export interface NucleiOptions {
   proxyUrl: string;
   /** True on the Deep profile: the whole HTTP template set, intrusive templates included. */
   intrusive: boolean;
-  /** Only the templates that write their requests byte by byte, with the port in writing. See `needsRawRun`. */
+  /** What nuclei is to load: a list file. There is no default, so that no command runs everything because somebody forgot to choose. */
+  list: string;
+  /** For the templates that write their requests byte by byte: the port in writing. See `needsRawRun`. */
   raw?: boolean;
   rateLimit?: number;
 }
@@ -53,9 +58,7 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-proxy",
     options.proxyUrl,
     "-templates",
-    options.raw
-      ? NUCLEI_RAW.filter((one) => options.intrusive || one.standard).map((one) => one.path).join(",")
-      : options.intrusive ? NUCLEI_TEMPLATE_LISTS.deep : NUCLEI_TEMPLATE_LISTS.standard,
+    options.list,
     // Without this nuclei does not take the folder for its own, refuses to read the helper files in it, and drops every template that has one.
     "-update-template-dir",
     TEMPLATES,
@@ -89,6 +92,16 @@ export function nucleiCommand(options: NucleiOptions): string[] {
   for (const url of options.urls) args.push("-u", options.raw ? withPort(url) : url);
   return args;
 }
+
+/** Where the list of reviewed files is in the container, and what it ends with when one of them is not what was reviewed. */
+export const REVIEWED_DIR = "/reviewed";
+export const CHANGED_EXIT = 97;
+
+/**
+ * The container looks at the files itself, in the moment before nuclei reads them. When one has another
+ * hash nothing runs at all, because then this is not the image that was reviewed.
+ */
+export const CHECKED_ENTRYPOINT = ["sh", "-c", `sha256sum -c -s ${REVIEWED_DIR}/sums || exit ${CHANGED_EXIT}; exec nuclei "$@"`, "nuclei"];
 
 /**
  * When an address has no port, nuclei makes an empty one for its raw templates, such as the one for

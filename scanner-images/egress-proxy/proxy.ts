@@ -183,6 +183,12 @@ export function decide(config: ProxyConfig, rawHost: string, port: number, path?
 /** How a refusal for the method starts in the log. The summary counts these apart from scope refusals. */
 export const METHOD_REFUSED = "method not allowed on this profile:";
 
+/** The methods of the profile that are also in `only`. Null: no narrower limit. */
+export function narrowed(profile: string[] | undefined, only: string[] | null): string[] | undefined {
+  if (only === null) return profile;
+  return profile ? profile.filter((method) => only.includes(method)) : only;
+}
+
 export function methodAllowed(config: ProxyConfig, method: string): boolean {
   return !config.methods || config.methods.includes(method.toUpperCase());
 }
@@ -1155,6 +1161,8 @@ export type ProxyCommand =
   | { cmd: "recovery-check" }
   /** Open the raw TCP relays for the step that needs them, or close them. */
   | { cmd: "relay"; on: boolean }
+  /** Hold the visitor's port to fewer methods than the profile, for one step. Null: the profile's own again. It can never add one. */
+  | { cmd: "methods"; only: string[] | null }
   /** Open the write step, or close it. Refused on a target that is not marked disposable. */
   | { cmd: "writes"; on: boolean }
   | { cmd: "write"; id: string; ask: WriteAsk }
@@ -1175,6 +1183,7 @@ export type ProxyReply =
   | { event: "recovery-facts"; id: "recovery"; ok: true; facts: RecoveryFacts }
   | { event: "recovery-facts"; id: "recovery"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
+  | { event: "methods"; id: "methods" }
   /** `result` is null for an answer with nothing to tell, and false for a record that was to be taken on and is not there. */
   | { event: "written"; id: string; ok: true; result: WriteResult | boolean | null }
   /** `refused`: it was not sent. Otherwise that is not known. */
@@ -1193,7 +1202,9 @@ if (rawConfig) {
   const learned = new Map<string, string>();
   let recording = false;
   const recorder = () => (recording ? write : null);
-  const server = createEgressProxy(config, write, undefined, { authority, recorder, pace, learned });
+  // A copy, because a step can narrow it. The ports of the identities have their own.
+  const visitor = { ...config };
+  const server = createEgressProxy(visitor, write, undefined, { authority, recorder, pace, learned });
   const relays = relayPlan(config, port);
   const openRelays: ReturnType<typeof createTcpRelay>[] = [];
   const setRelays = async (on: boolean) => {
@@ -1254,6 +1265,9 @@ if (rawConfig) {
     else if (command.cmd === "relay") {
       const { on } = command;
       relaying = relaying.then(() => setRelays(on));
+    } else if (command.cmd === "methods") {
+      visitor.methods = narrowed(config.methods, command.only);
+      write({ event: "methods", id: "methods" });
     } else if (command.cmd === "writes") written("writes", writer.setOpen(command.on));
     else if (command.cmd === "write") written(command.id, writer.write(command.ask));
     else if (command.cmd === "canary-remove") written(command.id, writer.remove(command.marker));

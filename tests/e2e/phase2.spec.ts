@@ -68,7 +68,7 @@ test("the Deep profile says what it does and cannot be saved without the confirm
   await dialog.getByRole("combobox", { name: "Profile" }).click();
   await page.getByRole("option", { name: "Deep" }).click();
   await expect(dialog.getByText("Deep is intrusive.")).toBeVisible();
-  await expect(dialog.getByText(/Never destructive checks/)).toBeVisible();
+  await expect(dialog.getByText(/Never PUT, DELETE or PATCH/)).toBeVisible();
 
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog.getByText("Tick the box to confirm before saving a target on the Deep profile.")).toBeVisible();

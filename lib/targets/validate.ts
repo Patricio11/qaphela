@@ -125,12 +125,12 @@ export const PROFILE_INFO: Record<Profile, { label: string; runs: string; intrus
   },
   standard: {
     label: "Standard",
-    runs: "Recon, plus tests of which request headers the server believes, the ZAP passive scan, nuclei without its intrusive templates, and read-only API tests when the target has an OpenAPI specification. Only reads: GET, HEAD and OPTIONS. Expect several thousand requests over a few minutes.",
+    runs: "Recon, plus tests of which request headers the server believes, the ZAP passive scan, the nuclei templates that a person reviewed as only reading, and read-only API tests when the target has an OpenAPI specification. Only reads: GET, HEAD and OPTIONS. Expect several thousand requests over a few minutes.",
     intrusive: false,
   },
   deep: {
     label: "Deep",
-    runs: "Standard, plus the ZAP active scan, nuclei's full template set and the out-of-band request forgery probe. Sends crafted requests, POST included, rate-limited. Never destructive checks, and never PUT, DELETE or PATCH. Expect tens of thousands of requests.",
+    runs: "Standard, plus the ZAP active scan, the reviewed nuclei templates that Standard leaves out, and the out-of-band request forgery probe. Sends crafted requests, rate-limited. Never PUT, DELETE or PATCH. Expect tens of thousands of requests.",
     intrusive: true,
   },
 };

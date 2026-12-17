@@ -1,5 +1,5 @@
 import type Docker from "dockerode";
-import type { IdentityRef } from "@/db/schema";
+import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { RoleReport } from "@/lib/engine/roles";
@@ -49,6 +49,8 @@ export interface ToolEnv {
   baseUrl: string;
   scope: Scope;
   profile: Profile;
+  /** The nuclei templates that were allowed when the scan was queued. */
+  probes?: ScanConfig["probes"];
   network: string;
   proxy: EgressProxy;
   log: StepLogger;
