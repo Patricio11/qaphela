@@ -2,14 +2,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type Docker from "dockerode";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { type CanaryState, scans, targets, writeCanaries } from "@/db/schema";
+import { type CanaryState, changeAttempts, scans, targets, writeCanaries } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn } from "@/lib/identities/sign-in";
 import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
 import { WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
-import { MOST_WRITES, recipeBody, recipeType, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { MOST_WRITES, recipeBody, recipeType, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { changeLedger, noteCheck, recordStands } from "./changes";
 import { disposableProblem } from "./permission";
 
 /**
@@ -30,7 +31,14 @@ export function canaryStore(db: Db, clock: Clock, owner: { projectId: string; ta
       await db.insert(writeCanaries).values({ ...owner, ...canary, state: "planned", createdAt: now, updatedAt: now });
     },
     async settle(marker, change) {
-      await db.update(writeCanaries).set({ ...change, updatedAt: clock.now() }).where(eq(writeCanaries.marker, marker));
+      // The list of records and the ledger of changes say the same, or neither is written.
+      await db.transaction(async (tx) => {
+        const [row] = await tx.update(writeCanaries).set({ ...change, updatedAt: clock.now() }).where(eq(writeCanaries.marker, marker)).returning();
+        if (!row || change.state === "not_made" || change.state === "planned") return;
+        const [target] = await tx.select({ baseUrl: targets.baseUrl }).from(targets).where(eq(targets.id, row.targetId)).limit(1);
+        const artefact = row.recordId && target ? new URL(target.baseUrl).origin + recordPath(row.recipe.read.path, row.recordId) : undefined;
+        await recordStands(tx, clock, marker, { is: change.state === "removed" ? "removed" : change.state === "left" ? "left" : "there", artefact, note: change.note });
+      });
     },
   };
 }
@@ -154,10 +162,11 @@ export async function cleanUpCanaries(deps: Deps, scanId: string, live?: Pick<Eg
     else {
       // A run of its own, with its own network: the scan's may be gone, or half there.
       const runId = randomUUID();
+      const changes = changeLedger(db, clock, { projectId: first.projectId, targetId: target.id, scanId, targetName: target.name, baseUrl: target.baseUrl });
       try {
         const recipes = [...new Map([...waiting.values()].map((row) => [row.recipe.id, row.recipe])).values()];
         const network = await createScanNetwork(runId, deps.docker);
-        const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes, maxWrites: MOST_WRITES, cleanupOnly: true, origin: new URL(target.baseUrl).origin } }, deps.docker);
+        const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes, maxWrites: MOST_WRITES, cleanupOnly: true, origin: new URL(target.baseUrl).origin }, changes }, deps.docker);
         await proxy.writes(true);
         for (const owner of new Set([...waiting.values()].map((row) => row.identityId))) {
           const theirs = [...waiting.values()].filter((row) => row.identityId === owner);
@@ -184,6 +193,7 @@ export async function cleanUpCanaries(deps: Deps, scanId: string, live?: Pick<Eg
         console.error("[canaries]", error);
         everyone("The proxy for cleaning up did not start.", false);
       } finally {
+        await changes.finish().catch((error) => console.error("[canaries] changes", error));
         await cleanupScan(runId, deps.docker).catch((error) => console.error("[canaries] cleanup", error));
       }
     }
@@ -199,6 +209,36 @@ export async function cleanUpCanaries(deps: Deps, scanId: string, live?: Pick<Eg
 
   await logAction(db, clock, { action: "canaries.cleaned_up", subjectType: "scan", subjectId: scanId, projectId: first.projectId, detail: { targetId: first.targetId, removed, left } });
   return { removed, left };
+}
+
+/**
+ * A person asks for one more look at a record that was left behind. One read and no more: it is not
+ * deleted, and only when its owner is told that it is gone does it count as removed.
+ */
+export async function checkChange(deps: Deps, changeId: string): Promise<void> {
+  const { db, clock } = deps;
+  const [row] = await db.select({ change: changeAttempts, canary: writeCanaries, target: targets }).from(changeAttempts).innerJoin(writeCanaries, eq(writeCanaries.marker, changeAttempts.marker)).innerJoin(targets, eq(targets.id, writeCanaries.targetId)).where(eq(changeAttempts.id, changeId)).limit(1);
+  if (!row) return void (await noteCheck(db, clock, changeId, "Not looked: the record or its target is no longer in Qaphela."));
+  const { canary, change, target } = row;
+  const { recipe, identityId, recordId, marker } = canary;
+  const origin = new URL(target.baseUrl).origin;
+  const problem = disposableProblem(target) ?? (origin !== change.origin ? "The address of the target has changed since." : recordId === null ? "The record is not known." : identityId === null ? "The identity that made it has been removed." : null);
+  if (problem || recordId === null || identityId === null) return void (await noteCheck(db, clock, changeId, `Not looked: ${problem}`));
+  const runId = randomUUID();
+  const changes = changeLedger(db, clock, { projectId: canary.projectId, targetId: target.id, scanId: canary.scanId, targetName: target.name, baseUrl: target.baseUrl });
+  try {
+    const network = await createScanNetwork(runId, deps.docker);
+    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, writes: { recipes: [recipe], maxWrites: 0, cleanupOnly: true, origin }, changes }, deps.docker);
+    await proxy.writes(true);
+    await signIn(db, clock, proxy, identityId, target.baseUrl);
+    if (await proxy.adoptCanary({ recipe: recipe.id, marker, id: recordId, owner: identityId })) await noteCheck(db, clock, changeId, "Looked again: the record is still there.");
+    else await canaryStore(db, clock, canary).settle(marker, { state: "removed", note: null });
+  } catch (error) {
+    await noteCheck(db, clock, changeId, `Looked again, without a result: ${sentence(error)}`);
+  } finally {
+    await changes.finish().catch((error) => console.error("[canaries] changes", error));
+    await cleanupScan(runId, deps.docker).catch((error) => console.error("[canaries] cleanup", error));
+  }
 }
 
 /** Called when a worker starts: the records of scans that ended without cleaning up. */

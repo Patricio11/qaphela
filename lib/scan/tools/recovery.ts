@@ -1,4 +1,5 @@
 import { recoveryDrafts } from "@/lib/engine/recovery-findings";
+import { unsettledOn } from "@/lib/writes/changes";
 import { StepError, StepSkip } from "../steps";
 import { storedSentence, type ToolStep } from "../tool-env";
 
@@ -9,6 +10,8 @@ import { storedSentence, type ToolStep } from "../tool-env";
 export const recoveryStep: ToolStep = async (env) => {
   const { recovery, refused } = env.state.recoveryCheck;
   if (refused || !recovery) throw new StepSkip(`Not run: ${refused ?? "it was not set up."}`);
+  const unsettled = await unsettledOn(env.ctx.db, { targetId: env.targetId, baseUrl: env.baseUrl });
+  if (unsettled) throw new StepSkip(`Not run: ${unsettled}`);
   const cancelled = new Promise<never>((_resolve, reject) => {
     const stop = () => reject(new StepError("Cancelled."));
     if (env.signal.aborted) stop();

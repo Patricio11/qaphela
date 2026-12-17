@@ -8,7 +8,7 @@ import { type LedgerAnswer, type WriteAsk, WriteLedger } from "@/scanner-images/
 import { createEgressProxy, type EgressServer, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import { type FormToken, kindOf, MOST_WRITES, MOST_WRITES_EACH, NEVER, recipeBody, recipeProblem, recordGone, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
 import { files, KNOWN_RECIPES, memos, pagesWithToken, PLANTED_WRITES, sketches } from "../fixtures/write-recipes";
-import { closeAll, setup } from "./write-setup";
+import { closeAll, setup, testLedger } from "./write-setup";
 
 /** What the write tests could not do at first: many recipes in one scan, verbs in an address, form tokens and GraphQL. */
 
@@ -253,9 +253,10 @@ describe("a form token", () => {
     );
     const log: ProxyLogEntry[] = [];
     const seen: RecordedExchange[] = [];
-    const proxy = createEgressProxy({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET"] }, (entry) => void log.push(entry), undefined, { recorder: () => (exchange) => void seen.push(exchange) });
+    const ledger = testLedger();
+    const proxy = createEgressProxy({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET"] }, (entry) => void log.push(entry), undefined, { gate: ledger.gate, recorder: () => (exchange) => void seen.push(exchange) });
     const send = (type: string, body: string | undefined): Promise<LedgerAnswer> => proxy.change("POST", `http://localhost:${port}/notes`, body === undefined ? {} : { "content-type": type }, body, { op: "create" }, token);
-    return { got, log, seen, send };
+    return { got, log, seen, send, ledger };
   }
   it("is found in a field, a meta tag or a cookie, also behind a redirect, with the cookies that belong to it", async () => {
     const JSON_TYPE = "application/json";
@@ -274,7 +275,10 @@ describe("a form token", () => {
     const cookie = await shop({ page: "/form", from: { place: "cookie", name: "XSRF-TOKEN" }, to: { place: "header", name: "X-CSRF-Token" } });
     await cookie.send(JSON_TYPE, "{}");
     expect(cookie.got[0]?.headers["x-csrf-token"]).toBe("secret+cookie");
-    for (const { log, seen } of [field, meta, cookie]) expect(JSON.stringify([log, seen])).not.toMatch(/secret/);
+    for (const { log, seen, got, ledger } of [field, meta, cookie]) {
+      expect(ledger.saved.size).toBe(got.length);
+      expect(JSON.stringify([log, seen, [...ledger.saved.values()]])).not.toMatch(/secret/);
+    }
   });
   it("is never looked for on another site", async () => {
     let asked = 0;

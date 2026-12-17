@@ -1,0 +1,50 @@
+import type { changeAttempts, ChangeState, CleanupState } from "@/db/schema";
+
+/** How an entry of the ledger of changes is put into words, and what a person has to do about it. Pure. */
+
+export type Change = typeof changeAttempts.$inferSelect;
+type Standing = Pick<Change, "state" | "cleanup">;
+
+export const CHANGE_WORD: Record<ChangeState, string> = {
+  attempted: "Attempted",
+  not_sent: "Not sent",
+  response_received: "Response received",
+  effect_verified: "Effect verified",
+  no_effect_verified: "No effect verified",
+  unresolved: "Unresolved",
+};
+
+/** Nobody knows what came of it, and nobody has settled it. This is what stops the next change on the target. */
+export const isUnsettled = ({ state, cleanup }: Standing): boolean => (state === "unresolved" || state === "attempted") && cleanup !== "removed" && cleanup !== "reported";
+
+/** A person has to look. Also for something that is known to be there and that Qaphela could not remove. */
+export const needsPerson = (change: Standing): boolean => (change.state === "unresolved" && isUnsettled(change)) || change.cleanup === "manual";
+
+/** What a person reports is in the words of a report, and never in those of a check. */
+export function cleanupWord({ cleanup, reportedBy, op }: Pick<Change, "cleanup" | "reportedBy" | "op">): string {
+  const words: Record<CleanupState, string> = {
+    none: "",
+    pending: "Pending",
+    removed: "Removal checked",
+    manual: "Needs a person",
+    reported: `${op === "create" ? "Removed" : "Settled"} according to ${reportedBy ?? "a person"}`,
+  };
+  return words[cleanup];
+}
+
+const OP_WORD: Record<Change["op"], string> = { create: "Create a test record", update: "Change a test record", delete: "Delete a test record", read: "Read a test record by POST", "reset-request": "Ask for a password reset", reset: "Set a new password", "sign-in": "Sign in" };
+export const opWord = (change: Pick<Change, "op">): string => OP_WORD[change.op];
+
+/** Where to look, what to remove and how to check it. Null when nobody has to do anything. */
+export function whatToDo(change: Change): string | null {
+  if (!needsPerson(change)) return null;
+  if (change.kind === "recovery") {
+    const about = { "reset-request": "A message with a reset link may be in the test mailbox, and a token may wait to be used.", reset: "The password of the throwaway account may be another one now.", "sign-in": "A session of the throwaway account may be open." } as Partial<Record<Change["op"], string>>;
+    return `${about[change.op] ?? "The throwaway account may have changed."} Only the throwaway account is concerned. Check that the application works for it, or make a new one, and then say so here.`;
+  }
+  const where = change.artefact ? `Open ${change.artefact}.` : change.marker ? `Search the application and its database for ${change.marker}.` : `Look at what ${change.method} ${change.url} changes.`;
+  if (change.op === "create") return `${where} If the record is there, delete it, and then look again that it is gone.`;
+  return `${where} It is about a record that a scan made. If the record is still there, delete it, and then look again that it is gone.`;
+}
+
+export const unsettledReason = (count: number): string => `${count === 1 ? "An earlier change" : `${count} earlier changes`} on this target ${count === 1 ? "is" : "are"} unresolved. Settle ${count === 1 ? "it" : "them"} under "Changes to the target" first. The rest of the scan goes on.`;

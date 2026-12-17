@@ -10,6 +10,7 @@
  *
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
+import { type ChangeCheck, changeId } from "./hold.ts";
 import { type FormToken, idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_READS_EACH, MOST_WRITES, MOST_WRITES_EACH, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordGone, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
 
 export interface WriteConfig {
@@ -46,6 +47,11 @@ export interface WriteNote {
   record?: string;
   /** It is a GraphQL mutation that the ledger judged. */
   mutation?: boolean;
+  /** Its entry in the ledger of changes. Made up when absent. */
+  id?: string;
+  marker?: string;
+  /** Part of removing a record of the scan. */
+  cleanup?: boolean;
 }
 
 export interface Canary {
@@ -294,14 +300,19 @@ export class CanaryWriter {
   private readonly refused: (ask: { op: string; method: string; url: string; as: string | null }, reason: string) => void;
   /** Header the proxy puts on an answer of its own. */
   private readonly ownAnswer: string;
+  /** Tells the ledger of changes what a second look showed. */
+  private readonly checked: (id: string, check: ChangeCheck) => void;
+  /** Between the first and the last request of a removal. One thing happens at a time, so this is never another request's. */
+  private cleaning = false;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(options: { ledger: WriteLedger | null; why?: string; door: CanaryWriter["door"]; refused: CanaryWriter["refused"]; ownAnswer: string }) {
+  constructor(options: { ledger: WriteLedger | null; why?: string; door: CanaryWriter["door"]; refused: CanaryWriter["refused"]; checked?: CanaryWriter["checked"]; ownAnswer: string }) {
     this.ledger = options.ledger;
     this.why = options.why ?? "this target is not marked disposable";
     this.door = options.door;
     this.refused = options.refused;
     this.ownAnswer = options.ownAnswer;
+    this.checked = options.checked ?? (() => {});
   }
 
   setOpen(on: boolean): Promise<void> {
@@ -317,7 +328,7 @@ export class CanaryWriter {
 
   /** The owner deletes the record and looks whether it is gone. */
   remove(marker: string): Promise<WriteResult> {
-    return this.inTurn(async () => {
+    return this.toCleanUp(async () => {
       const ledger = this.need();
       const canary = ledger.canary(marker);
       if (!canary) throw new WriteRefused("not a record this scan created");
@@ -341,7 +352,7 @@ export class CanaryWriter {
 
   /** After a crash: take a record on again, to delete it. Only when its marker is read back where it belongs. False: it is not there any more. */
   adopt(given: { recipe: string; marker: string; id: string; owner: string }): Promise<boolean> {
-    return this.inTurn(async () => {
+    return this.toCleanUp(async () => {
       const ledger = this.need();
       const recipe = ledger.recipe(given.recipe);
       if (!ledger.adopting) throw new WriteRefused("a record can be taken on again only to clean up");
@@ -368,6 +379,17 @@ export class CanaryWriter {
     return this.ledger;
   }
 
+  private toCleanUp<T>(run: () => Promise<T>): Promise<T> {
+    return this.inTurn(async () => {
+      this.cleaning = true;
+      try {
+        return await run();
+      } finally {
+        this.cleaning = false;
+      }
+    });
+  }
+
   private inTurn<T>(run: () => Promise<T>): Promise<T> {
     const next = this.queue.then(run);
     this.queue = next.catch(() => {});
@@ -380,12 +402,31 @@ export class CanaryWriter {
     if (!door) throw new WriteRefused("the identity that made the record is not signed in");
     const { path, post } = canary.recipe.read;
     const answer = post
-      ? await door.change("POST", this.need().origin + path, { accept: "application/json", "content-type": recipeType(post) }, idBody(post, canary.id), { op: "read", record: canary.id }, canary.recipe.formToken)
+      ? await door.change("POST", this.need().origin + path, { accept: "application/json", "content-type": recipeType(post) }, idBody(post, canary.id), { op: "read", record: canary.id, marker: canary.marker, ...(this.cleaning ? { cleanup: true } : {}) }, canary.recipe.formToken)
       : await door.ask(this.need().addressOf(canary), { accept: "application/json" });
     const own = answer.headers[this.ownAnswer];
     if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
     if (own !== undefined) throw new Error("the target did not answer when the record was read back");
     return answer;
+  }
+
+  /**
+   * After a change or a delete, its answer lost or not: the owner reads the record, and only that says
+   * what happened. What is not seen after a lost answer can still come, so that stays open.
+   */
+  private async look(id: string, ask: WriteAsk, canary: Canary, before: LedgerAnswer | null, lost: boolean): Promise<void> {
+    try {
+      const after = await this.readBack(canary);
+      const text = (answer: LedgerAnswer | null) => (answer && answer.status >= 200 && answer.status < 300 ? valueAt(parsed(answer.body), canary.recipe.read.field) : undefined);
+      const [was, is] = [text(before), text(after)];
+      if (await this.isGone(canary, after)) return this.checked(id, ask.op === "delete" ? { effect: "seen", detail: "The owner asked for the record again and it is gone." } : { effect: "unclear", detail: "The record was gone when its owner read it back." });
+      if (typeof is !== "string") return this.checked(id, { effect: "unclear", detail: `When its owner read the record back, the answer was ${after.status} and did not hold it.` });
+      if (is !== was) return this.checked(id, ask.op === "update" && (ask.body ?? "").includes(is) ? { effect: "seen", detail: "The owner read the new text back." } : { effect: "unclear", detail: "The owner read another text back than was sent." });
+      if (lost) return this.checked(id, { effect: "unclear", detail: "There was no answer. The owner read the record back unchanged, but the change can still arrive." });
+      this.checked(id, { effect: "not_seen", detail: "The owner read the record back unchanged." });
+    } catch {
+      this.checked(id, { effect: "unclear", detail: "The record could not be read back." });
+    }
   }
 
   private async send(ask: WriteAsk): Promise<WriteResult> {
@@ -403,21 +444,33 @@ export class CanaryWriter {
         : null;
       if (canary && now && !ledger.holds(canary.recipe, canary.marker, now)) throw new WriteRefused("the record no longer holds its marker, so it may be somebody else's");
       ledger.count(ask);
-      const answer = await door.change(ask.method, ask.url, ask.headers, ask.body, { op: ask.op, ...(ask.op !== "read" && ledger.recipe(ask.recipe)?.create.type === "graphql" ? { mutation: true } : {}), ...(canary ? { record: ask.missing ? "none" : canary.id } : {}) }, ledger.recipe(ask.recipe)?.formToken);
+      const id = changeId();
+      const answer = await door.change(ask.method, ask.url, ask.headers, ask.body, { id, op: ask.op, marker: ask.marker, ...(this.cleaning ? { cleanup: true } : {}), ...(ask.op !== "read" && ledger.recipe(ask.recipe)?.create.type === "graphql" ? { mutation: true } : {}), ...(canary ? { record: ask.missing ? "none" : canary.id } : {}) }, ledger.recipe(ask.recipe)?.formToken);
       const own = answer.headers[this.ownAnswer];
       if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
+      if (canary && (ask.op === "update" || ask.op === "delete")) await this.look(id, ask, canary, now, own !== undefined);
       if (own !== undefined) return { ...answer, problem: `The target did not answer${ask.op === "read" ? "." : ", so it is not known whether the change was made."}` };
       if (ask.op !== "create") return answer;
 
       const recipe = ledger.recipe(ask.recipe);
-      const id = ledger.createdId(ask.recipe, answer);
-      if (!recipe || id === null || ask.as === null) return { ...answer, problem: `The create answered ${answer.status} and did not say which record it made.` };
-      const made: Canary = { marker: ask.marker, recipe, owner: ask.as, id };
+      const unclear = (problem: string): WriteResult => {
+        this.checked(id, { effect: "unclear", detail: problem });
+        return { ...answer, problem };
+      };
+      const record = ledger.createdId(ask.recipe, answer);
+      if (!recipe || record === null || ask.as === null) {
+        const problem = `The create answered ${answer.status} and did not say which record it made.`;
+        // Refused by the target: its answer stands for itself, and no record is looked for.
+        return answer.status >= 400 && answer.status < 500 ? { ...answer, problem } : unclear(problem);
+      }
+      const made: Canary = { marker: ask.marker, recipe, owner: ask.as, id: record };
       // From here on it was sent, so nothing below may look like a refusal.
       const seen = await this.readBack(made).catch(() => null);
-      if (!seen || !ledger.holds(recipe, ask.marker, seen)) return { ...answer, problem: `The create answered ${answer.status} and named record ${id}, but reading that record back did not show the marker. It will not be changed.` };
+      if (!seen || !ledger.holds(recipe, ask.marker, seen)) return unclear(`The create answered ${answer.status} and named record ${record}, but reading that record back did not show the marker. It will not be changed.`);
       const problem = ledger.register(made);
-      return problem ? { ...answer, problem: `For record ${id}, ${problem}.` } : { ...answer, canary: id };
+      if (problem) return unclear(`For record ${record}, ${problem}.`);
+      this.checked(id, { effect: "seen", detail: `Its owner read record ${record} back with the marker.` });
+      return { ...answer, canary: record };
     } catch (error) {
       if (error instanceof WriteRefused) this.refused(ask, error.message);
       throw error;

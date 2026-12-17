@@ -8,6 +8,7 @@ import { latestSelfTest, listScans, openSeverityCounts, projectCounts } from "@/
 import { dockerHealth } from "@/lib/docker/client";
 import { formatCount } from "@/lib/format";
 import { currentProject } from "@/lib/project";
+import { countForPerson } from "@/lib/writes/changes";
 
 export const metadata = { title: "Dashboard" };
 
@@ -18,8 +19,10 @@ function attention(
   health: Awaited<ReturnType<typeof dockerHealth>>,
   selfTest: Awaited<ReturnType<typeof latestSelfTest>>,
   lastScan: { id: string; status: string; targetName: string } | undefined,
+  changes: number,
 ): Attention[] {
   const items: Attention[] = [];
+  if (changes > 0) items.push({ text: `${formatCount(changes)} change${changes === 1 ? "" : "s"} to a target need${changes === 1 ? "s" : ""} you.`, href: "/changes", action: "Open the changes" });
   if (health.state === "down") {
     items.push({ text: "Docker engine not reachable. Scans cannot run.", href: "/integrations", action: "See Docker status" });
   } else if (health.state === "images_missing") {
@@ -42,14 +45,15 @@ const SCAN_WORD = { queued: "Queued", running: "Running", done: "Done", failed: 
 export default async function DashboardPage() {
   const db = getDb();
   const project = await currentProject();
-  const [severity, counts, recent, selfTest, health] = await Promise.all([
+  const [severity, counts, recent, selfTest, health, changes] = await Promise.all([
     openSeverityCounts(db, project?.id ?? null),
     project ? projectCounts(db, project.id) : { targets: 0, scans: 0 },
     project ? listScans(db, project.id, 5) : [],
     latestSelfTest(db),
     dockerHealth(),
+    project ? countForPerson(db, { projectId: project.id }) : 0,
   ]);
-  const items = attention(health, selfTest, recent[0]);
+  const items = attention(health, selfTest, recent[0], changes);
 
   return (
     <>
@@ -128,6 +132,12 @@ export default async function DashboardPage() {
             <div className="flex gap-2">
               <dt className="text-ink-2">Scans</dt>
               <dd className="font-mono text-[13px] font-medium tabular-nums">{formatCount(counts.scans)}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="text-ink-2">Changes to targets</dt>
+              <dd>
+                <Link href="/changes">Open</Link>
+              </dd>
             </div>
             <div className="flex gap-2">
               <dt className="text-ink-2">Last self-test</dt>

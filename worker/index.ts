@@ -13,11 +13,12 @@ import { cleanupScan } from "@/lib/docker/run";
 import { removeLeftoverProfiles } from "@/lib/identities/browser";
 import { runHandSignIn } from "@/lib/scan/hand-sign-in";
 import { runIdentityCheck } from "@/lib/scan/identity-check";
-import { type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
+import { type ChangeCheckJob, type IdentityCheckJob, QUEUE_OPTIONS, QUEUES, type ScanJob, type SelfTestJob } from "@/lib/scan/queue";
 import { runScan } from "@/lib/scan/run-scan";
 import { runSelfTest } from "@/lib/scan/selftest";
 import { WorkerLease } from "@/lib/scan/worker-lease";
-import { recoverCanaries } from "@/lib/writes/canaries";
+import { checkChange, recoverCanaries } from "@/lib/writes/canaries";
+import { settleInterrupted } from "@/lib/writes/changes";
 
 const log = (message: string) => console.log(`[worker] ${message}`);
 
@@ -29,6 +30,9 @@ const log = (message: string) => console.log(`[worker] ${message}`);
 async function recoverFromCrash(): Promise<void> {
   const db = getDb();
   const clock = systemClock;
+  // First, and from the database alone: whatever else fails here, no change may look as if it were still under way.
+  const interrupted = await settleInterrupted(db, clock);
+  if (interrupted > 0) log(`${interrupted} change(s) without a known answer are now unresolved. They are not sent again.`);
   const orphaned = await db
     .update(scans)
     .set({ status: "failed", error: "The worker stopped while this scan was running.", finishedAt: clock.now() })
@@ -146,6 +150,10 @@ async function main() {
   await work<IdentityCheckJob>(QUEUES.handSignIn, async ({ identityId }) => {
     log(`sign-in by hand ${identityId} started`);
     await runHandSignIn({ db: getDb(), clock: systemClock, docker: getDocker() }, identityId);
+  });
+  await work<ChangeCheckJob>(QUEUES.changeCheck, async ({ changeId }) => {
+    log(`look at change ${changeId} started`);
+    await checkChange({ db: getDb(), clock: systemClock, docker: getDocker() }, changeId);
   });
   log(`Ready. Dashboard expected at ${webUrl}.`);
 }

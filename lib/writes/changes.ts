@@ -1,0 +1,265 @@
+import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
+import type { Db } from "@/db/client";
+import { changeAttempts, changeEvents, type ChangeState, type CleanupState, scans, targets, users } from "@/db/schema";
+import type { ActionResult } from "@/lib/action-result";
+import { logAction } from "@/lib/audit";
+import type { Clock } from "@/lib/clock";
+import type { ChangeCheck, ChangeEnd, HeldChange } from "@/scanner-images/egress-proxy/hold";
+import { needsPerson, unsettledReason } from "./change-words";
+
+/**
+ * The ledger of changes (Phase 3F). The proxy holds every request that can change the target until
+ * `save` has committed its row here. What became of it is added afterwards. A row that nobody could
+ * finish says so: it is unresolved, and it is never sent again by itself.
+ */
+
+export interface ChangeLedger {
+  /** Null once the entry is committed, and the request may go. Otherwise the reason why it may not. */
+  save(change: HeldChange): Promise<string | null>;
+  ended(id: string, end: ChangeEnd): void;
+  checked(id: string, check: ChangeCheck): void;
+  /** Resolves when everything told so far is stored. */
+  settled(): Promise<void>;
+  /** Take nothing more, wait for what is under way, and call the rest unresolved. */
+  finish(waitMs?: number): Promise<void>;
+}
+
+/** What a ledger belongs to. The name and the address are copied into every row. */
+export interface LedgerOwner {
+  projectId: string;
+  targetId: string;
+  scanId: string;
+  targetName: string;
+  baseUrl: string;
+}
+
+/** Longer than the proxy waits for an answer of the target. */
+const FINISH_MS = 35_000;
+
+type Standing = { state?: ChangeState; cleanup?: CleanupState; responseStatus?: number; artefact?: string; note?: string | null; reportedBy?: string; checkRequestedAt?: Date | null };
+
+/** Change the rows that `where` finds, and add to the history of each what happened, in one transaction. Returns how many. */
+async function move(db: Db, clock: Clock, where: SQL | undefined, to: Standing, detail: string, by?: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const now = clock.now();
+    const rows = await tx.update(changeAttempts).set({ ...to, updatedAt: now }).where(where).returning({ id: changeAttempts.id, state: changeAttempts.state, cleanup: changeAttempts.cleanup });
+    if (rows.length > 0) await tx.insert(changeEvents).values(rows.map((row) => ({ changeId: row.id, state: row.state, cleanup: row.cleanup, detail, by: by ?? null, at: now })));
+    return rows.length;
+  });
+}
+
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`.slice(0, 500);
+const originOf = (baseUrl: string) => new URL(baseUrl).origin;
+
+/** Nobody knows what came of it, and nobody has settled it. The same rule as `isUnsettled`. */
+const UNSETTLED = and(inArray(changeAttempts.state, ["attempted", "unresolved"]), notInArray(changeAttempts.cleanup, ["removed", "reported"]));
+/** The same rule as `needsPerson`. */
+const NEEDS_PERSON = or(and(eq(changeAttempts.state, "unresolved"), UNSETTLED), eq(changeAttempts.cleanup, "manual"));
+/** By address as well: a target that was removed and registered again is the same application. */
+const onTarget = (target: { targetId: string; baseUrl: string }) => or(eq(changeAttempts.targetId, target.targetId), eq(changeAttempts.origin, originOf(target.baseUrl)));
+
+export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLedger {
+  const { baseUrl, ...copied } = owner;
+  const origin = originOf(baseUrl);
+  /** One thing after the other for each entry: its end is never stored before its beginning. */
+  const chains = new Map<string, Promise<unknown>>();
+  const open = new Set<string>();
+  let closed = false;
+  const inTurn = <T>(id: string, run: () => Promise<T>): Promise<T> => {
+    const next = (chains.get(id) ?? Promise.resolve()).then(run);
+    const kept = next.catch((error: unknown) => console.error("[changes]", error)).finally(() => {
+      if (chains.get(id) === kept) chains.delete(id);
+    });
+    chains.set(id, kept);
+    return next;
+  };
+  const settled = async () => {
+    while (chains.size > 0) await Promise.all(chains.values());
+  };
+
+  return {
+    async save(change) {
+      if (closed) return "the scan has ended";
+      open.add(change.id);
+      try {
+        const refused = await inTurn(change.id, () =>
+          db.transaction(async (tx) => {
+            if (!change.cleanup) {
+              // Asked here and not remembered: a person may have cancelled a moment ago.
+              const [scan] = await tx.select({ cancelled: scans.cancelRequestedAt }).from(scans).where(eq(scans.id, owner.scanId)).limit(1);
+              if (!scan) return "the scan is no longer there";
+              if (scan.cancelled) return "the scan was cancelled";
+              const [before] = await tx.select({ id: changeAttempts.id }).from(changeAttempts).where(and(onTarget(owner), UNSETTLED, ne(changeAttempts.scanId, owner.scanId))).limit(1);
+              if (before) return "an earlier change on this target is unresolved";
+            }
+            const now = clock.now();
+            await tx.insert(changeAttempts).values({
+              ...copied,
+              origin,
+              id: change.id,
+              kind: change.kind,
+              op: change.op,
+              method: change.method,
+              url: change.url,
+              identityLabel: change.identity ?? null,
+              marker: change.marker ?? null,
+              bodyExcerpt: change.excerpt ?? null,
+              bodySha256: change.bodySha256 ?? null,
+              bodyBytes: change.bodyBytes ?? null,
+              state: "attempted",
+              createdAt: now,
+              updatedAt: now,
+            });
+            await tx.insert(changeEvents).values({ changeId: change.id, state: "attempted", cleanup: "none", detail: "Saved before it was sent.", at: now });
+            return null;
+          }),
+        );
+        if (refused !== null) open.delete(change.id);
+        return refused;
+      } catch {
+        // Whether the commit went through is not known. The request is not sent, and the proxy says so next.
+        return "its entry could not be saved";
+      }
+    },
+    ended(id, end) {
+      void inTurn(id, async () => {
+        const mine = and(eq(changeAttempts.id, id), eq(changeAttempts.state, "attempted"));
+        if (end.outcome === "answered") await move(db, clock, mine, { state: "response_received", responseStatus: end.status }, `The target answered ${end.status}. That says nothing about a change.`);
+        else if (end.outcome === "not_sent") await move(db, clock, mine, { state: "not_sent", note: sentence(end.reason) }, `Not sent: ${end.reason}`);
+        else await lose(db, clock, mine, `No answer came: ${end.reason}. The request may have arrived. It is not sent again.`);
+        open.delete(id);
+      }).catch(() => {});
+    },
+    checked(id, check) {
+      void inTurn(id, async () => {
+        const from = (states: ChangeState[]) => and(eq(changeAttempts.id, id), inArray(changeAttempts.state, states));
+        const note = sentence(check.detail);
+        if (check.effect === "seen") await move(db, clock, from(["response_received", "unresolved"]), { state: "effect_verified", note, ...MAYBE_THERE }, note);
+        else if (check.effect === "not_seen") await move(db, clock, from(["response_received"]), { state: "no_effect_verified", note }, note);
+        else await move(db, clock, from(["response_received", "unresolved"]), { state: "unresolved", note, ...MAYBE_THERE }, note);
+      }).catch(() => {});
+    },
+    settled,
+    async finish(waitMs = FINISH_MS) {
+      closed = true;
+      await settled();
+      for (let waited = 0; open.size > 0 && waited < waitMs; waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await settled();
+      }
+      const left = [...open];
+      if (left.length > 0) await lose(db, clock, and(inArray(changeAttempts.id, left), eq(changeAttempts.state, "attempted")), "The scan ended before an answer came. The request may have arrived. It is not sent again.");
+      open.clear();
+    },
+  };
+}
+
+/** A create may have left a record. Anything else leaves nothing of its own. What is settled already stays as it is. */
+const MAYBE_THERE = { cleanup: sql`case when ${changeAttempts.op} = 'create' and ${changeAttempts.cleanup} = 'none' then 'pending' else ${changeAttempts.cleanup} end` as unknown as CleanupState };
+
+const lose = (db: Db, clock: Clock, where: SQL | undefined, why: string) => move(db, clock, where, { state: "unresolved", note: why, ...MAYBE_THERE }, why);
+
+/**
+ * Called when a worker starts, before anything else and without Docker. Only while it holds the lease,
+ * so no other worker is waiting for an answer to one of these.
+ */
+export async function settleInterrupted(db: Db, clock: Clock): Promise<number> {
+  await db.update(changeAttempts).set({ checkRequestedAt: null }).where(lt(changeAttempts.checkRequestedAt, new Date(clock.now().getTime() - 5 * 60_000)));
+  return lose(db, clock, eq(changeAttempts.state, "attempted"), "Qaphela stopped before it knew the answer. The request may have arrived. It is not sent again.");
+}
+
+/** Why nothing may be changed on this target now, or null. Reading is not concerned. */
+export async function unsettledOn(db: Db, target: { targetId: string; baseUrl: string }): Promise<string | null> {
+  const rows = await db.select({ id: changeAttempts.id }).from(changeAttempts).where(and(onTarget(target), UNSETTLED));
+  return rows.length === 0 ? null : unsettledReason(rows.length);
+}
+
+/** What became of a test record, told by whoever settles it (canaries.ts). */
+export async function recordStands(db: Db, clock: Clock, marker: string, now: { is: "there" | "removed" | "left"; artefact?: string; note?: string | null }): Promise<void> {
+  const about = eq(changeAttempts.marker, marker);
+  const create = and(about, eq(changeAttempts.op, "create"));
+  if (now.is === "there") await move(db, clock, and(create, inArray(changeAttempts.cleanup, ["none", "pending"])), { cleanup: "pending", ...(now.artefact ? { artefact: now.artefact } : {}), ...(now.note ? { note: now.note } : {}) }, now.note ?? "The record is there and has to be removed.");
+  else if (now.is === "left") await move(db, clock, and(create, notInArray(changeAttempts.cleanup, ["reported", "manual"])), { cleanup: "manual", note: now.note ?? null }, now.note ?? "Qaphela could not remove it.");
+  else {
+    // With the record gone, whatever else was sent about it has nothing left to change.
+    const all = and(about, ne(changeAttempts.cleanup, "removed"), or(eq(changeAttempts.op, "create"), inArray(changeAttempts.state, ["attempted", "unresolved"])));
+    await move(db, clock, all, { cleanup: "removed", checkRequestedAt: null }, "Its owner asked for the record again and it is gone.");
+  }
+}
+
+/** Before a target is removed: nobody will clean up there any more, so a person has to. Run in the transaction of the removal. */
+export const leaveToPerson = (db: Db, clock: Clock, targetId: string) => {
+  const note = "The target was removed from Qaphela, so Qaphela will not try to remove this.";
+  return move(db, clock, and(eq(changeAttempts.targetId, targetId), eq(changeAttempts.cleanup, "pending")), { cleanup: "manual", note }, note);
+};
+
+/** Is a change under way on this target right now? */
+export async function changeUnderWay(db: Db, targetId: string): Promise<boolean> {
+  const [row] = await db.select({ id: changeAttempts.id }).from(changeAttempts).where(and(eq(changeAttempts.targetId, targetId), eq(changeAttempts.state, "attempted"))).limit(1);
+  return row !== undefined;
+}
+
+const NOTE_MOST = 500;
+
+/** A person says that it is settled. Kept as what they said, with their name, and never as something Qaphela checked. */
+export async function reportSettled(db: Db, clock: Clock, input: { id: string; userId: string; note: string }): Promise<ActionResult> {
+  const note = input.note.trim();
+  if (note === "") return { ok: false, error: "Say what you did or saw." };
+  if (note.length > NOTE_MOST) return { ok: false, error: `Use at most ${NOTE_MOST} characters.` };
+  const [[change], [user]] = await Promise.all([db.select().from(changeAttempts).where(eq(changeAttempts.id, input.id)).limit(1), db.select({ name: users.name }).from(users).where(eq(users.id, input.userId)).limit(1)]);
+  if (!change || !user) return { ok: false, error: "No such change." };
+  if (!needsPerson(change)) return { ok: false, error: "There is nothing to settle about this change any more." };
+  const done = await move(db, clock, and(eq(changeAttempts.id, change.id), NEEDS_PERSON), { cleanup: "reported", reportedBy: user.name, checkRequestedAt: null }, note, user.name);
+  if (done === 0) return { ok: false, error: "There is nothing to settle about this change any more." };
+  await logAction(db, clock, { action: "change.reported", subjectType: "change", subjectId: change.id, userId: input.userId, detail: { projectId: change.projectId, targetName: change.targetName, origin: change.origin, op: change.op, note } });
+  return { ok: true, value: undefined };
+}
+
+/** Can one read show whether it is still there? Then the record has an address, and its target is still registered. */
+const CHECKABLE = and(eq(changeAttempts.op, "create"), sql`${changeAttempts.artefact} is not null`, inArray(changeAttempts.cleanup, ["manual", "reported"]));
+
+/** Ask for that read. False: it cannot be made, or is asked for already. */
+export async function requestChangeCheck(db: Db, clock: Clock, id: string): Promise<boolean> {
+  const rows = await db.update(changeAttempts).set({ checkRequestedAt: clock.now() }).where(and(eq(changeAttempts.id, id), CHECKABLE, isNull(changeAttempts.checkRequestedAt), sql`exists (select 1 from ${targets} where ${targets.id} = ${changeAttempts.targetId})`)).returning({ id: changeAttempts.id });
+  return rows.length > 0;
+}
+
+/** The read was made or could not be, and the record is not known to be gone. */
+export const noteCheck = (db: Db, clock: Clock, id: string, detail: string) => move(db, clock, eq(changeAttempts.id, id), { checkRequestedAt: null, note: sentence(detail) }, sentence(detail));
+
+export interface ChangeView {
+  change: typeof changeAttempts.$inferSelect;
+  events: (typeof changeEvents.$inferSelect)[];
+  /** The target and the scan are still in Qaphela. */
+  targetThere: boolean;
+  scanThere: boolean;
+  checkable: boolean;
+}
+
+/** More than one scan can make. */
+const MOST_SHOWN = 1000;
+
+async function view(db: Db, where: SQL | undefined): Promise<ChangeView[]> {
+  const rows = await db
+    .select({ change: changeAttempts, target: targets.id, scan: scans.id, checkable: sql<boolean>`(${CHECKABLE})` })
+    .from(changeAttempts)
+    .leftJoin(targets, eq(targets.id, changeAttempts.targetId))
+    .leftJoin(scans, eq(scans.id, changeAttempts.scanId))
+    .where(where)
+    // Cut from the end, so what needs a person has to come first.
+    .orderBy(desc(sql`(${NEEDS_PERSON})`), desc(changeAttempts.createdAt))
+    .limit(MOST_SHOWN);
+  if (rows.length === 0) return [];
+  const events = await db.select().from(changeEvents).where(inArray(changeEvents.changeId, rows.map((row) => row.change.id))).orderBy(asc(changeEvents.id));
+  return rows.map(({ change, target, scan, checkable }) => ({ change, events: events.filter((one) => one.changeId === change.id), targetThere: target !== null, scanThere: scan !== null, checkable: checkable && target !== null }));
+}
+
+export const changesOfScan = (db: Db, scanId: string) => view(db, eq(changeAttempts.scanId, scanId));
+/** What needs a person in a project, of targets that were removed as well. */
+export const changesForPerson = (db: Db, projectId: string) => view(db, and(eq(changeAttempts.projectId, projectId), NEEDS_PERSON));
+/** The history of targets that are no longer in Qaphela. */
+export const changesOfRemoved = (db: Db, projectId: string) => view(db, and(eq(changeAttempts.projectId, projectId), isNull(targets.id), sql`not (${NEEDS_PERSON})`));
+
+export async function countForPerson(db: Db, of: { projectId: string } | { targetId: string; baseUrl: string }): Promise<number> {
+  return db.$count(changeAttempts, and("projectId" in of ? eq(changeAttempts.projectId, of.projectId) : onTarget(of), NEEDS_PERSON));
+}

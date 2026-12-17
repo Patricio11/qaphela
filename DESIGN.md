@@ -252,7 +252,8 @@ does not nag once Docker is back.
   scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
 
 - **Scanner probes that change something (Phase 3F).** *Built: the nuclei step says how many reviewed templates ran and how many of the profile did not, and is skipped with that reason when none is reviewed. The scan's log names the templates in quarantine that
-  the profile would have run, and says that the target was not checked for them. Everything else here is approved and
+  the profile would have run, and says that the target was not checked for them. "Changes to the target", its clean-up
+  and what needs a person are built for the write tests and the account recovery. Everything else here is approved and
   not built, and no screen may suggest otherwise.*
   - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not
     checked". The first never colours or ticks the second. A local or private address says nothing about either.
@@ -274,12 +275,13 @@ does not nag once Docker is back.
       minutes in the queue.
     - The scan page keeps "Containment: not verified" and who approved it, and when.
   - **Changes to the target,** a panel on the scan page, unresolved first. One row per attempt with a word, never colour
-    alone: Attempted, Response received, Effect verified, No effect verified, Unresolved. "Response received" is never
-    worded or coloured as a change or as a success.
+    alone: Attempted, Not sent, Response received, Effect verified, No effect verified, Unresolved. "Response received" is never
+    worded or coloured as a change or as a success. What needs nothing from a person is folded, with its number.
   - **Clean-up has its own word:** Pending, Removal checked, Needs a person, Removed according to (name). The last one
     is never shown like the second.
   - **What needs a person** says where to look, what to remove and how to check it. The target's page and the Dashboard
-    count these and link to them.
+    count these and link to `/changes`, which lists them for the project, also for targets that were removed. "Check again"
+    is there only when one read can show something. "I removed it" needs a note. Where nothing was made, it is "I settled it".
   - **Blocked** names the rule, such as "Not run: containment is not verified", and the next step. Scanning that only
     reads stays available.
 

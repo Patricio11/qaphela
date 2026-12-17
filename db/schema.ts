@@ -34,6 +34,7 @@ import type {
 import type { RoleReport } from "@/lib/engine/roles";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
+import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 
@@ -436,6 +437,76 @@ export const writeCanaries = pgTable(
     updatedAt: at("updated_at").notNull(),
   },
   (t) => [uniqueIndex("write_canaries_marker_idx").on(t.marker), index("write_canaries_scan_idx").on(t.scanId), index("write_canaries_target_state_idx").on(t.targetId, t.state)],
+);
+
+/**
+ * What is known about one request that could change the target. attempted: saved before it was sent, so
+ * it may have arrived. not_sent: it was held back, or no connection was opened. response_received: an
+ * answer came, which says nothing about a change. effect_verified and no_effect_verified: a second,
+ * independent request showed it. unresolved: it cannot be established.
+ */
+export type ChangeState = "attempted" | "not_sent" | "response_received" | "effect_verified" | "no_effect_verified" | "unresolved";
+
+/**
+ * What became of the thing a change left behind. none: there is nothing to remove. pending: Qaphela will
+ * try. removed: Qaphela looked, and it is gone. manual: a person has to do it. reported: a person says it
+ * is done, and Qaphela did not check that.
+ */
+export type CleanupState = "none" | "pending" | "removed" | "manual" | "reported";
+
+/**
+ * The ledger of changes (Phase 3F): one row for every request that could change a target, saved before it
+ * is sent. The ids of the project, the target and the scan are plain values and no references, so a row
+ * stays when they are deleted, and says with its own copy what it was about.
+ */
+export const changeAttempts = pgTable(
+  "change_attempts",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id").notNull(),
+    targetId: uuid("target_id").notNull(),
+    scanId: uuid("scan_id").notNull(),
+    targetName: text("target_name").notNull(),
+    origin: text("origin").notNull(),
+    kind: text("kind").$type<HeldChange["kind"]>().notNull(),
+    op: text("op").$type<HeldChange["op"]>().notNull(),
+    method: text("method").notNull(),
+    url: text("url").notNull(),
+    identityLabel: text("identity_label"),
+    /** How a person finds the record. Not a secret. */
+    marker: text("marker"),
+    /** Where the record is, once that is known. */
+    artefact: text("artefact"),
+    bodyExcerpt: text("body_excerpt"),
+    bodySha256: text("body_sha256"),
+    bodyBytes: integer("body_bytes"),
+    state: text("state").$type<ChangeState>().notNull(),
+    responseStatus: integer("response_status"),
+    cleanup: text("cleanup").$type<CleanupState>().notNull().default("none"),
+    note: text("note"),
+    /** Who said that it is settled, and only then. */
+    reportedBy: text("reported_by"),
+    checkRequestedAt: at("check_requested_at"),
+    createdAt: at("created_at").notNull(),
+    updatedAt: at("updated_at").notNull(),
+  },
+  (t) => [index("change_attempts_scan_idx").on(t.scanId), index("change_attempts_target_idx").on(t.targetId), index("change_attempts_origin_idx").on(t.origin), index("change_attempts_marker_idx").on(t.marker)],
+);
+
+/** Everything that happened to an entry of the ledger, in order. The database refuses to change or delete a row (migration 0010). */
+export const changeEvents = pgTable(
+  "change_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    changeId: uuid("change_id").notNull().references(() => changeAttempts.id),
+    state: text("state").$type<ChangeState>().notNull(),
+    cleanup: text("cleanup").$type<CleanupState>().notNull(),
+    detail: text("detail").notNull(),
+    /** A person, when it was one. */
+    by: text("by"),
+    at: at("at").notNull(),
+  },
+  (t) => [index("change_events_change_idx").on(t.changeId)],
 );
 
 /** The access table of one scan: a route, and what each reader got there. */

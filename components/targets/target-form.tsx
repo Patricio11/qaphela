@@ -168,7 +168,7 @@ export function RemoveTargetDialog({ id, name }: { id: string; name: string }) {
           Remove
         </Button>
       </DialogTrigger>
-      <DialogContent title={`Remove ${name}?`} description="This also deletes the target's scans and findings. It cannot be undone.">
+      <DialogContent title={`Remove ${name}?`} description="This also deletes the target's scans and findings. The history of changes to it stays. It cannot be undone.">
         <div className="flex justify-end gap-2">
           <Button onClick={() => setOpen(false)}>Keep it</Button>
           <Button variant="primary" onClick={remove} disabled={pending}>

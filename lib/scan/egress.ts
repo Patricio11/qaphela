@@ -8,8 +8,10 @@ import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 import type { RoleFact } from "@/scanner-images/egress-proxy/roles";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
+import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import type { AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import type { ChangeLedger } from "@/lib/writes/changes";
 import { localNames } from "./local-names";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
@@ -114,13 +116,15 @@ const REPLY_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 300_000;
 /** Some sixty requests, and every message may take twenty seconds to arrive. */
 const RECOVERY_TIMEOUT_MS = 600_000;
+/** Four times as often as the proxy needs to hear it (hold.ts). */
+const ALIVE_MS = 5_000;
 
 /**
  * Start the egress proxy for a scan: on the scan network under the name `egress`, and on Docker's
  * default bridge so it (and only it) can reach out. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const sourceChanges = fitChanges(options.sourceChanges ?? []);
@@ -129,6 +133,15 @@ export async function startEgressProxy(
   const exchanges: RecordedExchange[] = [];
   const waiting = new Map<string, (reply: ProxyReply) => void>();
   const labels = new Map<string, string>();
+  const { changes } = options;
+  const answerChange = async (change: HeldChange) => {
+    const reason = changes ? await changes.save(change) : "this run keeps no ledger of changes";
+    try {
+      command({ cmd: "change", id: change.id, ok: reason === null, ...(reason === null ? {} : { reason }) });
+    } catch {
+      // The proxy has stopped, so it was not sent. The ledger calls it unresolved when the scan ends, because nobody can say so for certain.
+    }
+  };
   const service = await startService(
     {
       scanId: options.scanId,
@@ -153,12 +166,24 @@ export async function startEgressProxy(
             // Holds a whole response body. It goes to the recorded exchanges, redacted, and never to the step log.
             exchanges.push(parsed);
             return;
+          case "change":
+            void answerChange(parsed.change);
+            return;
+          case "change-end":
+            changes?.ended(parsed.id, parsed.end);
+            return;
+          case "change-checked":
+            changes?.checked(parsed.id, parsed.check);
+            return;
+          case "recovery-facts":
+          case "written":
+            // What was told about its changes is stored first, so that whoever goes on from here finds it.
+            void (changes?.settled() ?? Promise.resolve()).then(() => waiting.get(`${parsed.event}:${parsed.id}`)?.(parsed));
+            return;
           case "answer":
           case "session-facts":
-          case "recovery-facts":
           case "relay":
           case "methods":
-          case "written":
           case "identity":
           case "verified":
           case "token-roles":
@@ -178,6 +203,7 @@ export async function startEgressProxy(
     },
     docker,
   );
+  const command = (value: ProxyCommand) => service.send(JSON.stringify(value));
   let ip: string | null = null;
   let relayPorts: number[] = [];
   let ca = "";
@@ -193,7 +219,14 @@ export async function startEgressProxy(
     throw error;
   }
 
-  const command = (value: ProxyCommand) => service.send(JSON.stringify(value));
+  const alive = setInterval(() => {
+    try {
+      command({ cmd: "alive" });
+    } catch {
+      clearInterval(alive);
+    }
+  }, ALIVE_MS);
+  alive.unref();
   const ask = (key: string, value: ProxyCommand, timeoutMs = REPLY_TIMEOUT_MS) =>
     new Promise<ProxyReply>((resolve, reject) => {
       const timer = setTimeout(() => {

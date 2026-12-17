@@ -64,6 +64,8 @@ export interface ReceivedResponse {
   status: number;
   headers: http.IncomingHttpHeaders;
   body: string;
+  /** The entry in the ledger of changes, when it has one. */
+  change?: string;
 }
 /** Sends one request to the identity's origin, scope-checked and logged by the proxy. Throws a plain sentence when it cannot. */
 export type Send = (request: SentRequest) => Promise<ReceivedResponse>;

@@ -18,7 +18,20 @@ export async function query<T extends Record<string, unknown>>(sql: string, para
   }
 }
 
-export const removeProject = (name: string) => query("delete from projects where name = $1", [name]);
+/** The ledger of changes outlives its project, and the database refuses to delete from it. A test clears its own rows by switching that off for one connection. */
+export async function removeProject(name: string): Promise<void> {
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query("set session_replication_role = replica");
+    await db.query("delete from change_events where change_id in (select c.id from change_attempts c join projects p on p.id = c.project_id where p.name = $1)", [name]);
+    await db.query("delete from change_attempts where project_id in (select id from projects where name = $1)", [name]);
+    await db.query("set session_replication_role = origin");
+    await db.query("delete from projects where name = $1", [name]);
+  } finally {
+    await db.end();
+  }
+}
 
 /**
  * Every test gets a new browser context, so the cookie that says which project is current is

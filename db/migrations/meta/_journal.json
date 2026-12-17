@@ -71,6 +71,13 @@
       "when": 1797450447088,
       "tag": "0009_guard_allowances",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797493921875,
+      "tag": "0010_change_ledger",
+      "breakpoints": true
     }
   ]
 }

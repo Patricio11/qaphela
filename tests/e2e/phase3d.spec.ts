@@ -15,6 +15,7 @@ import { signIn } from "@/lib/identities/sign-in";
 import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
 import { createScan, runScan } from "@/lib/scan/run-scan";
 import { canaryStore, cleanUpCanaries, createCanary } from "@/lib/writes/canaries";
+import { changeLedger } from "@/lib/writes/changes";
 import { writePermission } from "@/lib/writes/permission";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { createProject, leftovers, query, removeProject, useProject } from "./helpers";
@@ -257,7 +258,7 @@ test.describe("with a real proxy, database and worker", () => {
   async function proxyFor(made: Awaited<ReturnType<typeof setup>>): Promise<EgressProxy> {
     const permission = writePermission({ snapshot: made.snapshot, config: made.scan.config }, { target: made.target, confirmed: [made.recipe] });
     const network = await createScanNetwork(made.scanId, docker);
-    const proxy = await startEgressProxy({ scanId: made.scanId, network, scope: made.target.scope, ...(permission.ok ? { writes: permission.writes } : {}) }, docker);
+    const proxy = await startEgressProxy({ scanId: made.scanId, network, scope: made.target.scope, ...(permission.ok ? { writes: permission.writes } : {}), changes: changeLedger(db, systemClock, { projectId, targetId: made.target.id, scanId: made.scanId, targetName: made.target.name, baseUrl: made.target.baseUrl }) }, docker);
     await signIn(db, systemClock, proxy, made.identity.id, made.target.baseUrl);
     return proxy;
   }

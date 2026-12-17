@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { FindingList } from "@/components/findings/finding-list";
 import { CanaryList } from "@/components/scans/canary-list";
+import { ChangeList } from "@/components/scans/change-list";
 import { ScanLive } from "@/components/scans/scan-live";
 import { RecoveryResults, WriteResults } from "@/components/scans/write-results";
 import { SiteMap } from "@/components/scans/site-map";
@@ -19,6 +20,7 @@ import { allowancesOf } from "@/lib/scan/allowances";
 import { sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
+import { changesOfScan } from "@/lib/writes/changes";
 
 export const metadata = { title: "Scan" };
 
@@ -42,6 +44,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
   const snapshot = scan.targetSnapshot;
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
+  const changes = snapshot?.disposable ? await changesOfScan(db, id) : [];
   const made = canaries.filter((one) => one.state !== "not_made");
   const removed = canaries.filter((one) => one.state === "removed").length;
   const source = scan.summary?.source;
@@ -77,6 +80,12 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
           </Panel>
         ) : null}
 
+        {changes.length > 0 ? (
+          <Panel aria-label="Changes to the target">
+            <PanelHeader title="Changes to the target" note="Every request of the write tests and the account recovery that could change something. Each was saved here before it was sent. An answer of the target never counts as proof of a change." />
+            <ChangeList changes={changes} />
+          </Panel>
+        ) : null}
         {scan.summary?.writeTests?.length ? <WriteResults rows={scan.summary.writeTests} /> : null}
         {canaries.length > 0 ? <CanaryList canaries={canaries} /> : null}
         {scan.summary?.recovery ? <RecoveryResults facts={scan.summary.recovery} /> : null}

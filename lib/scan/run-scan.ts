@@ -11,6 +11,7 @@ import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import { cleanUpCanaries } from "@/lib/writes/canaries";
+import { changeLedger } from "@/lib/writes/changes";
 import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
 import { confirmedRecovery, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
@@ -286,6 +287,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   const turns: { from: number; probes: boolean }[] = [];
   let source: SourceSummary | undefined;
   let running: EgressProxy | undefined;
+  let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." } };
   const keepExchanges = async () => {
@@ -331,7 +333,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).`);
       for (const one of source.letThrough ?? []) proxyStep.logger.system(`Let through: ${one.write} (${sayPlaces(one)}).`);
       for (const one of source.allowed ?? []) proxyStep.logger.system(`Allowed by a person: ${one.place}. Reason: ${one.reason}`);
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, onLog: proxyStep.logger.sink }, docker);
+      // Only a scan that may change something has a ledger. Without one the proxy sends no change at all.
+      if (now && (permission?.ok || state.recoveryCheck.recovery)) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: now.name, baseUrl });
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, changes, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
@@ -396,6 +400,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       return null;
     });
     if (cleaned && cleaned.removed + cleaned.left > 0) proxyStep.logger.system(`Test records: ${cleaned.removed} removed, ${cleaned.left} left. The scan page lists them.`);
+    // Before the proxy is stopped: what was sent may still get its answer.
+    await changes?.finish().catch((e) => console.error("[scan] changes", e));
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;

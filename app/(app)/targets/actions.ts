@@ -12,6 +12,7 @@ import { systemClock } from "@/lib/clock";
 import { currentProject } from "@/lib/project";
 import { type TargetInput, validateTarget } from "@/lib/targets/validate";
 import { makingRecords } from "@/lib/writes/canaries";
+import { changeUnderWay, leaveToPerson } from "@/lib/writes/changes";
 
 const Id = z.uuid();
 
@@ -96,7 +97,11 @@ export async function removeTargetAction(id: string): Promise<ActionResult> {
     if (!Id.safeParse(id).success) return { ok: false, error: "No such target." };
     const db = getDb();
     if (await makingRecords(db, id)) return { ok: false, error: "A scan has made test records on this target and is still running. Cancel it first, so they are removed." };
-    const [removed] = await db.delete(targets).where(eq(targets.id, id)).returning();
+    if (await changeUnderWay(db, id)) return { ok: false, error: "A scan is changing something on this target right now. Cancel it first, or wait until it ends." };
+    const [removed] = await db.transaction(async (tx) => {
+      await leaveToPerson(tx, systemClock, id);
+      return tx.delete(targets).where(eq(targets.id, id)).returning();
+    });
     if (!removed) return { ok: false, error: "No such target." };
     await logAction(db, systemClock, {
       action: "target.removed",

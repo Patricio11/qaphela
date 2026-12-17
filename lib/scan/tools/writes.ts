@@ -3,6 +3,7 @@ import { accessRules, scanIdentities, scans } from "@/db/schema";
 import type { Subject } from "@/lib/engine/access";
 import { testWrites, type WriteRow } from "@/lib/engine/write-tests";
 import { canariesOf, canaryStore, cleanUpCanaries, createCanary } from "@/lib/writes/canaries";
+import { unsettledOn } from "@/lib/writes/changes";
 import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
 import { StepError, StepSkip } from "../steps";
@@ -17,6 +18,8 @@ export const writesStep: ToolStep = async (env) => {
   const { db, clock } = env.ctx;
   const { recipes, refused } = env.state.writes;
   if (refused) throw new StepSkip(`Not run: ${refused}`);
+  const unsettled = await unsettledOn(db, { targetId: env.targetId, baseUrl: env.baseUrl });
+  if (unsettled) throw new StepSkip(`Not run: ${unsettled}`);
   const ids = [...env.state.sessions.keys()];
   if (ids.length === 0) throw new StepSkip("Not run: no identity is signed in, so there is nobody to make a record.");
 

@@ -491,7 +491,22 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       - **5,600 templates are to be read one by one,** 660 of them on Standard. Most on Deep send POST. Until then the
         scan does not look for what they find, and says how many there are.
 - [ ] **3. The ledger,** save before send, and crash recovery. The write tests and the account recovery of 3D are
-      moved onto it.
+      moved onto it. *(Built and approved 2026-12-17.)*
+      - **The gate** (`hold.ts` in the proxy) holds each request at the last point before the target, until the worker
+        says that its row is committed (`lib/writes/changes.ts`). No answer within 15 seconds, a "no", a worker that was
+        silent for 20 seconds, or no ledger: it is not sent. The proxy never sends one of these twice.
+      - **Covered:** every request of the write tests that is no GET, reads by POST included, and every POST of the
+        account recovery, its sign-ins included. Of those bodies only the field names and the account are kept.
+      - **Not covered yet, and to follow before step 4:** the POST requests that scanners send on Deep, and the sign-in of an
+        ordinary identity. They change something too, or can.
+      - **What an answer says** is kept apart from what a second request showed. After a change or a delete the owner
+        reads the record once more, so a scan sends a few more reads than before.
+      - **One more state, "Not sent",** for what was held back or never had a connection.
+      - **An unresolved change** stops the write tests and the recovery check on that target, and on any other target
+        with the same address. Cleaning up its own records goes on.
+      - **History:** the database refuses to change or delete it. Rows hold a copy of the target's name and address and
+        no reference to it. Test records from before, and not known to be gone, were taken over.
+      - **"Check again"** is one look at a record with a known address. It deletes nothing.
 - [ ] **4. Verified containment** and the confirmation for one scan.
 - [ ] **5. Additive templates** on a verified contained target, in a step and on a proxy port of their own.
 - [ ] **6. State-modifying templates** on a verified contained target.

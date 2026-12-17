@@ -28,6 +28,8 @@ export interface RecoveryTools {
   mail: (account: string) => Promise<Mail[]>;
   /** Called with every secret before it is used, so the log can strike it out. */
   hide: (secret: string) => void;
+  /** A request of this check did what it was sent for, as something else than its own answer showed. */
+  seen?: (change: string, detail: string) => void;
   now: () => number;
   wait: (ms: number) => Promise<void>;
 }
@@ -151,7 +153,9 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   /** Ask for a reset of the throwaway account, and take the token out of the message. */
   const askToken = async (account = config.email) => {
     const answer = await ask(account);
-    const found = tokenIn(await nextMail(account), config.token);
+    const mail = await nextMail(account);
+    if (answer.change !== undefined) tools.seen?.(answer.change, "A message for the account arrived in the test mailbox.");
+    const found = tokenIn(mail, config.token);
     if (!found) throw new Unclear("A message arrived, but no token was found where the settings say it is.");
     tools.hide(found.token);
     tools.hide(encodeURIComponent(found.token));
@@ -193,8 +197,9 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   const takes = async (token: string, link: URL | null = null, refusable = false): Promise<boolean> => {
     const password = newPassword();
     tools.hide(password);
-    await reset(token, password, link, config.email, refusable ? "errors" : "nothing");
+    const answer = await reset(token, password, link, config.email, refusable ? "errors" : "nothing");
     if (!(await signIn(password))) return false;
+    if (answer.change !== undefined) tools.seen?.(answer.change, "The new password signed in to the throwaway account.");
     current = password;
     waiting.length = 0;
     return true;
@@ -204,8 +209,10 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   const takesFor = async (account: string, token: string, link: URL | null, refusable = false): Promise<boolean> => {
     const password = newPassword();
     tools.hide(password);
-    await reset(token, password, link, account, refusable ? "errors" : "nothing");
-    return (await signIn(password, account)) !== null;
+    const answer = await reset(token, password, link, account, refusable ? "errors" : "nothing");
+    if (!(await signIn(password, account))) return false;
+    if (answer.change !== undefined) tools.seen?.(answer.change, "The new password signed in to the second throwaway account.");
+    return true;
   };
 
   let first: Awaited<ReturnType<typeof askToken>>;

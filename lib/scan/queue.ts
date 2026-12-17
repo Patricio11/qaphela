@@ -6,6 +6,7 @@ export const QUEUES = {
   scan: "scan",
   identityCheck: "identity-check",
   handSignIn: "hand-sign-in",
+  changeCheck: "change-check",
 } as const;
 
 export interface SelfTestJob {
@@ -19,6 +20,11 @@ export interface ScanJob {
 /** An id only. A credential never travels through the queue. */
 export interface IdentityCheckJob {
   identityId: string;
+}
+
+/** One more look at a record that was left behind. */
+export interface ChangeCheckJob {
+  changeId: string;
 }
 
 /**

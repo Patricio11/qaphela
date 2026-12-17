@@ -18,6 +18,7 @@ import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/valida
 import { allowancesOf } from "@/lib/scan/allowances";
 import { isLive } from "@/lib/scan/progress";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
+import { countForPerson } from "@/lib/writes/changes";
 import { NO_KEY, vaultReady } from "@/lib/vault";
 
 export const metadata = { title: "Target" };
@@ -53,6 +54,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   if (!detail) notFound();
   const { target, identities, imports, lastScan } = detail;
   const allowances = await allowancesOf(getDb(), id);
+  const waiting = await countForPerson(getDb(), { targetId: id, baseUrl: target.baseUrl });
   const ready = vaultReady();
   const inClear = sendsInClear(target.baseUrl);
 
@@ -91,6 +93,17 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
                 <span className="text-ink-2">Off. This target is not marked as disposable.</span>
               )}
             </dd>
+            {waiting > 0 ? (
+              <>
+                <dt className="text-ink-3">Changes</dt>
+                <dd>
+                  <span className="font-medium text-sev-high">
+                    {formatCount(waiting)} change{waiting === 1 ? " needs" : "s need"} you.
+                  </span>{" "}
+                  <Link href="/changes">Open the changes</Link>
+                </dd>
+              </>
+            ) : null}
           </dl>
         </Panel>
 

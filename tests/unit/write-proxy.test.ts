@@ -5,6 +5,7 @@ import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-pr
 import type { WriteAsk } from "@/scanner-images/egress-proxy/ledger";
 import { createEgressProxy, createSender, createWriter, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { recipeBody, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { testLedger } from "./write-setup";
 
 /**
  * The write step through the real proxy code, over real sockets, against an application that does
@@ -102,16 +103,18 @@ async function setup(options: Setup = {}) {
   };
   const log: ProxyLogEntry[] = [];
   const write = (entry: ProxyLogEntry) => void log.push(entry);
-  const doors = new Map<string | null, EgressServer>([[null, createEgressProxy(config, write)]]);
+  const ledger = testLedger();
+  const { gate } = ledger;
+  const doors = new Map<string | null, EgressServer>([[null, createEgressProxy(config, write, undefined, { gate })]]);
   for (const name of ["alice", "bob"]) {
     const identity: IdentityConfig = { id: name, label: `user ${name}`, origin, kind: "header", headerName: "X-Api-Key", checkPath: "/me", secret: `key-of-${name}`, avoidPaths: options.avoidPaths };
     const session = new IdentitySession(identity, createSender(config, identity, () => {}), () => 0);
     await session.start();
-    doors.set(name, createEgressProxy(config, write, undefined, { session }));
+    doors.set(name, createEgressProxy(config, write, undefined, { session, gate }));
   }
   const ports = new Map<string | null, number>();
   for (const [name, door] of doors) ports.set(name, await listen(door));
-  const writer = createWriter(config, (as) => doors.get(as), write, (as) => `user ${as}`);
+  const writer = createWriter(config, (as) => doors.get(as), write, (as) => `user ${as}`, undefined, gate);
 
   const create = (marker: string, recipe = notes, change: Partial<WriteAsk> = {}): WriteAsk => ({
     recipe: recipe.id,
@@ -134,7 +137,7 @@ async function setup(options: Setup = {}) {
       req.on("error", reject);
       req.end(body);
     });
-  return { writer, changes, records, log, origin, create, update, remove, scanner, loseAnswers: (on: boolean) => void (drop = on) };
+  return { ledger, writer, changes, records, log, origin, create, update, remove, scanner, loseAnswers: (on: boolean) => void (drop = on) };
 }
 
 describe("a target that is not disposable", () => {

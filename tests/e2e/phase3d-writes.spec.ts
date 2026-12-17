@@ -106,10 +106,15 @@ const canariesOf = (id: string) => query<{ record_id: string | null; state: stri
 async function onlyOwnRecords(id: string) {
   const own = new Set((await canariesOf(id)).map((one) => one.record_id));
   const rows = await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and l.line like '{%\"event\":\"request\"%'", [id]);
-  const entries = rows.map((row) => JSON.parse(row.line) as { kind: string; method: string; decision: string; op?: string; record?: string });
+  const entries = rows.map((row) => JSON.parse(row.line) as { kind: string; method: string; decision: string; op?: string; record?: string; change?: string });
   const sent = entries.filter((entry) => entry.kind === "write" && entry.decision === "allow");
   expect(sent.length).toBeGreaterThan(0);
   for (const entry of sent) expect(entry.op === "create" || entry.record === "none" || own.has(entry.record ?? ""), JSON.stringify(entry)).toBe(true);
+  // Every change and every POST of the recovery check was saved before it was sent, and nobody has to look after any.
+  const saved = await query<{ id: string; state: string; cleanup: string }>("select id, state, cleanup from change_attempts where scan_id = $1", [id]);
+  const held = entries.filter((entry) => entry.decision === "allow" && (entry.kind === "write" || (entry.kind === "recovery" && entry.method !== "GET")));
+  expect(held.map((entry) => entry.change).sort()).toEqual(saved.filter((row) => row.state !== "not_sent").map((row) => row.id).sort());
+  expect(saved.filter((row) => row.state === "attempted" || (row.state === "unresolved" && row.cleanup !== "removed"))).toEqual([]);
   // Nothing but reads outside the ledger, the sign-ins and the recovery of the throwaway account.
   expect(entries.filter((entry) => entry.decision === "allow" && !["GET", "HEAD", "OPTIONS", "CONNECT"].includes(entry.method) && !["write", "login", "recovery"].includes(entry.kind))).toEqual([]);
 }
@@ -117,7 +122,7 @@ async function onlyOwnRecords(id: string) {
 /** Everything stored about the project, as text. */
 async function noSecrets(name: Copy) {
   const { project } = await targetOf(name);
-  const tables = ["scans", "scan_steps", "scan_step_logs", "exchanges", "observations", "findings", "write_canaries", "write_recipes", "recovery_checks", "audit_log"];
+  const tables = ["scans", "scan_steps", "scan_step_logs", "exchanges", "observations", "findings", "write_canaries", "change_attempts", "write_recipes", "recovery_checks", "audit_log"];
   const held = (await query<{ t: string }>("select table_name as t from information_schema.columns where table_schema = 'public' and column_name in ('project_id', 'scan_id') group by 1")).map((row) => row.t);
   let text = "";
   for (const table of held) {
@@ -246,6 +251,9 @@ test("the vulnerable copy: every planted flaw is proven, and only the scan's own
   await expect(page.getByRole("region", { name: "Account recovery" }).getByText("Weak").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Test records" })).toContainText("0 not removed");
   await expect(page.getByText(/\d+ test records made, \d+ removed, 0 left/)).toBeVisible();
+  // One recipe answers 403 and changes the record all the same. The ledger goes by what the owner read.
+  expect((await query("select id from change_attempts where scan_id = $1 and response_status = 403 and state = 'effect_verified'", [ids[0]])).length).toBeGreaterThan(0);
+  await expect(page.getByRole("region", { name: "Changes to the target" })).toContainText("need nothing from you");
   await page.screenshot({ path: `${SHOTS}/p3d2-scan.png`, fullPage: true });
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

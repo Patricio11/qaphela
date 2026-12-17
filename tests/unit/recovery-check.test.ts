@@ -7,6 +7,8 @@ import { type Mail, tokenIn } from "@/scanner-images/egress-proxy/recovery-check
 import { isNobodysAddress, RECOVERY_CHECKS, type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
 import { createWriteApp, type FixtureMail, RECOVERY_WEAK, SECOND_THROWAWAY, THROWAWAY } from "../fixtures/write-app.mjs";
 
+import { testLedger } from "./write-setup";
+
 /** The recovery check through the real proxy code, over real sockets, against the known-answer app and a small stand-in for Mailpit. */
 
 const open: http.Server[] = [];
@@ -66,8 +68,9 @@ async function run(options: { fixed?: boolean; weak?: string[]; codes?: boolean;
     methods: ["GET", "HEAD", "OPTIONS"],
     recovery: { ...settings, mailbox: `http://localhost:${boxPort}`, origin, mailboxVia: "127.0.0.1", ...over },
   };
-  const facts = await recoveryOf(config, (entry) => void log.push(entry), async (ms) => void (ms >= 60_000 && (late += ms)));
-  return { app, box, log, facts, origin };
+  const ledger = testLedger();
+  const facts = await recoveryOf(config, (entry) => void log.push(entry), ledger.gate, async (ms) => void (ms >= 60_000 && (late += ms)));
+  return { app, box, log, facts, origin, ledger };
 }
 const outcomes = (facts: Awaited<ReturnType<typeof run>>["facts"]) => Object.fromEntries(facts.results.map((one) => [one.check, one.outcome]));
 /** The fixture sends a link, so a limit on wrong codes is not for it. */
@@ -178,7 +181,7 @@ describe("the recovery check", () => {
   });
   it("is refused by the proxy itself where it may not run", async () => {
     const config = (over: Partial<ProxyConfig>, recovery: Partial<RecoveryConfig & { origin: string }> = {}): ProxyConfig => ({ allow: [{ host: "localhost", port: 1 }], hostMap: {}, recovery: { ...settings, origin: "http://localhost:1", ...recovery }, ...over });
-    const refused = (one: ProxyConfig) => recoveryOf(one, () => {}, async () => {});
+    const refused = (one: ProxyConfig) => recoveryOf(one, () => {}, testLedger().gate, async () => {});
     await expect(refused(config({ recovery: undefined }))).rejects.toThrow("not set up");
     await expect(refused(config({ allow: [{ host: "shop.example.org", port: 443 }] }))).rejects.toThrow("only on this computer");
     await expect(refused(config({}, { origin: "https://shop.example.org" }))).rejects.toThrow("only on this computer");
