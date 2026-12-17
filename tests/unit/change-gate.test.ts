@@ -2,8 +2,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { CHANGE_WORD, cleanupWord, isUnsettled, needsPerson, whatToDo, type Change } from "@/lib/writes/change-words";
+import { scannerText } from "@/lib/writes/changes";
 import { type ChangeEvent, ChangeGate, describeBody, type HeldChange, namesOnly } from "@/scanner-images/egress-proxy/hold";
-import { createEgressProxy, type ProxyConfig, type ProxyLogEntry, recoveryOf } from "@/scanner-images/egress-proxy/proxy";
+import { IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { createEgressProxy, createSender, type ProxyConfig, type ProxyLogEntry, recoveryOf, signInWay } from "@/scanner-images/egress-proxy/proxy";
 import { createWriteApp, type FixtureMail, SECOND_THROWAWAY, THROWAWAY } from "../fixtures/write-app.mjs";
 import { files, memos } from "../fixtures/write-recipes";
 import { closeAll, setup, testLedger } from "./write-setup";
@@ -106,8 +108,9 @@ describe("the write tests", () => {
     expect(ids.size).toBe(1);
     const sent = log.filter((entry) => entry.kind === "write" && entry.decision === "allow");
     expect(sent.length).toBeGreaterThan(1);
-    expect(sent.map((entry) => entry.change).sort()).toEqual([...ledger.saved.keys()].sort());
-    const [create] = [...ledger.saved.values()];
+    const about = [...ledger.saved.values()].filter((one) => one.kind === "write");
+    expect(sent.map((entry) => entry.change).sort()).toEqual(about.map((one) => one.id).sort());
+    const [create] = about;
     const remove = [...ledger.saved.values()].find((one) => one.op === "delete");
     expect(create).toMatchObject({ op: "create", marker: made.marker, identity: "alice" });
     expect(create?.cleanup).toBeUndefined();
@@ -116,7 +119,7 @@ describe("the write tests", () => {
     expect([...ledger.checks.values()].map((one) => one.effect)).toEqual(["seen", "seen"]);
   });
   it("send nothing when the entry cannot be saved", async () => {
-    const ledger = testLedger(() => "its entry could not be saved");
+    const ledger = testLedger((one) => (one.kind === "write" ? "its entry could not be saved" : null));
     const { input, app, log } = await setup([files], { ledger });
     const made = await input.create(files, { id: "alice", label: "alice" });
     expect(made).toMatchObject({ state: "not_made", id: null });
@@ -150,6 +153,80 @@ describe("the write tests", () => {
     const proxy = createEgressProxy({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, () => {}, undefined, { gate: ledger.gate });
     await proxy.change("POST", `http://localhost:${port}/notes`, {}, "x", { op: "create" });
     expect([...ledger.ends.values()]).toMatchObject([{ outcome: "not_sent" }]);
+  });
+});
+
+describe("what scanners send", () => {
+  const through = (port: number, to: string, method: string, body = "", headers: http.OutgoingHttpHeaders = {}) =>
+    new Promise<number>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, method, path: to, agent: false, headers: { host: new URL(to).host, ...headers, ...(body ? { "content-length": Buffer.byteLength(body) } : {}) } }, (res) => res.resume().on("end", () => resolve(res.statusCode ?? 0)));
+      req.on("error", reject);
+      req.end(body);
+    });
+  async function deep(ledger?: ReturnType<typeof testLedger>) {
+    const arrived: string[] = [];
+    const port = await listen(http.createServer((req, res) => void (arrived.push(`${req.method} ${req.url}`), req.url === "/drop" ? req.socket.destroy() : res.end("ok"))));
+    const proxy = createEgressProxy({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS", "POST"] }, () => {}, undefined, ledger ? { gate: ledger.gate } : {});
+    return { arrived, at: await listen(proxy), origin: `http://localhost:${port}` };
+  }
+  it("waits for its entry when it is a POST, and not when it reads", async () => {
+    const ledger = testLedger();
+    const { arrived, at, origin } = await deep(ledger);
+    expect(await through(at, `${origin}/a?x=1`, "POST", "q=1")).toBe(200);
+    expect(await through(at, `${origin}/a`, "GET")).toBe(200);
+    expect(await through(at, `${origin}/drop`, "POST", "\0")).toBe(502);
+    expect(arrived).toEqual(["POST /a?x=1", "GET /a", "POST /drop"]);
+    expect([...ledger.saved.values()]).toMatchObject([{ kind: "scan", op: "probe", url: `${origin}/a?x=1`, excerpt: "q=1" }, { kind: "scan", excerpt: "\uFFFD" }]);
+    expect([...ledger.ends.values()].map((one) => one.outcome)).toEqual(["answered", "lost"]);
+  });
+  it("is not sent when nothing can be saved, or without a ledger", async () => {
+    for (const ledger of [testLedger(() => "the database is gone"), undefined]) {
+      const { arrived, at, origin } = await deep(ledger);
+      expect(await through(at, `${origin}/a`, "POST", "q=1")).toBe(403);
+      expect(await through(at, `${origin}/a`, "GET")).toBe(200);
+      expect(arrived).toEqual(["GET /a"]);
+    }
+  });
+  it("is kept without the values that have the name of a secret", () => {
+    const kept = (excerpt: string, url = "http://localhost/a?token=hunter22&q=1") => scannerText({ url, excerpt, bodySha256: "h", bodyBytes: excerpt.length });
+    for (const body of ["user=x&password=hunter22&_csrf=hunter22", '{"user":"x","password":"hunter22","n":{"token": "hunter22"}}', '--b\r\nContent-Disposition: form-data; name="password"\r\n\r\nhunter22\r\n--b--']) {
+      expect(JSON.stringify(kept(body)), body).not.toContain("hunter22");
+      expect(kept(body).bodySha256).toBeNull();
+    }
+    expect(kept("q=1&name=x")).toMatchObject({ bodyExcerpt: "q=1&name=x", bodySha256: "h" });
+  });
+});
+
+describe("the sign-in of an identity", () => {
+  const identity = { id: "alice", label: "alice", kind: "json" as const, loginPath: "/api/login", usernameField: "email", passwordField: "password", username: "alice", checkPath: "/me", secret: "hunter22-hunter22" };
+  async function attempt(ledger?: ReturnType<typeof testLedger>, cleaning?: () => boolean) {
+    const arrived: string[] = [];
+    const port = await listen(http.createServer((req, res) => void (arrived.push(`${req.method} ${req.url}`), res.writeHead(req.method === "POST" || req.headers.cookie ? 200 : 401, req.method === "POST" ? { "set-cookie": "sid=abcdefgh" } : {}).end("{}"))));
+    const full = { ...identity, origin: `http://localhost:${port}` };
+    const config: ProxyConfig = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } };
+    const session = new IdentitySession(full, createSender(config, full, () => {}, undefined, ledger ? signInWay(full, ledger.gate, cleaning) : null), () => 0);
+    return { arrived, done: session.start() };
+  }
+  it("has an entry with the names of its fields, and no password or name", async () => {
+    const ledger = testLedger();
+    const { arrived, done } = await attempt(ledger);
+    await done;
+    expect(arrived.filter((one) => one.startsWith("POST"))).toEqual(["POST /api/login"]);
+    expect([...ledger.saved.values()]).toMatchObject([{ kind: "login", op: "sign-in", identity: "alice", excerpt: '{"email":"****","password":"****"}' }]);
+  });
+  it("says that it is for cleaning up, and only then", async () => {
+    for (const cleaning of [true, false]) {
+      const ledger = testLedger();
+      await (await attempt(ledger, () => cleaning)).done;
+      expect([...ledger.saved.values()].map((one) => one.cleanup)).toEqual([cleaning ? true : undefined]);
+    }
+  });
+  it("is not sent without one", async () => {
+    for (const ledger of [testLedger(() => "the database is gone"), undefined]) {
+      const { arrived, done } = await attempt(ledger);
+      await expect(done).rejects.toThrow("was not sent");
+      expect(arrived.filter((one) => one.startsWith("POST"))).toEqual([]);
+    }
   });
 });
 
@@ -227,6 +304,10 @@ describe("what a person is told", () => {
     for (const cleanup of ["removed", "reported"] as const) expect([isUnsettled(row({ cleanup })), needsPerson(row({ cleanup }))]).toEqual([false, false]);
     expect([isUnsettled(row({ state: "effect_verified" })), needsPerson(row({ state: "effect_verified" }))]).toEqual([false, true]);
     expect(needsPerson(row({ state: "response_received", cleanup: "none" }))).toBe(false);
+  });
+  it("a lost request of a scanner or a sign-in is unresolved, and stops nothing", () => {
+    for (const kind of ["scan", "login"] as const) expect([isUnsettled(row({ kind, cleanup: "none" })), needsPerson(row({ kind, cleanup: "none" }))]).toEqual([false, false]);
+    expect(isUnsettled(row({ kind: "recovery", cleanup: "none" }))).toBe(true);
   });
   it("says where to look", () => {
     expect(whatToDo(row({}))).toContain("qaphela-1");

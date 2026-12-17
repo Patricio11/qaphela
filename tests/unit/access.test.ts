@@ -6,7 +6,8 @@ import { isElevated } from "@/lib/engine/roles";
 import { identifiers, markersIn, maskedBody, missingRequest, namedApart, ownIds, routeOf, similarity, variantsOf } from "@/lib/engine/access-parts";
 import { looksLikeAction, matchesTemplate, nextBasePath, nextRoutes, type SourceRoute } from "@/lib/engine/routes";
 import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { createEgressProxy, createSender, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
 import { ACCESS_SOURCE, ACCESS_USERS, createAccessApp, STRANGER } from "../fixtures/access-app.mjs";
 
 const SOURCE = nextRoutes(Object.entries(ACCESS_SOURCE).map(([path, text]) => ({ path, text })));
@@ -32,7 +33,7 @@ async function setup(options: { fixed?: boolean } = {}) {
   const subjects: Subject[] = [{ id: null, label: "Signed out", role: "", markers: [] }];
   for (const [name, user] of Object.entries(ACCESS_USERS)) {
     const identity: IdentityConfig = { id: name, label: `user ${name}`, origin: base, kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password", username: name, checkPath: "/me", secret: user.password };
-    const session = new IdentitySession(identity, createSender(config, identity, () => {}), () => 0);
+    const session = new IdentitySession(identity, createSender(config, identity, () => {}, undefined, signInWay(identity, testLedger().gate)), () => 0);
     await session.start();
     doors.set(name, createEgressProxy(config, (entry) => log.push(entry), undefined, { session }));
     subjects.push({ id: name, label: identity.label, role: user.role, markers: [user.note], username: name, checkUrl: `${base}/me` });

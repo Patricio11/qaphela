@@ -4,7 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { INTRUSIVE_METHODS, proxyConfigFor, READ_METHODS } from "@/lib/scan/egress";
 import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
 import { BODY_LIMIT, bodyRefusal, type RouteRules } from "@/scanner-images/egress-proxy/routing";
-import { createEgressProxy, createSender, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
 import { createPlantedApp, PLANTED_USERS } from "../fixtures/planted-app.mjs";
 
 /**
@@ -45,7 +46,7 @@ beforeAll(async () => {
   port = await listen(target);
   const origins = [{ host: "localhost", port }];
   const start = async (config: ProxyConfig, session?: IdentitySession) => {
-    const proxy = createEgressProxy(config, (entry) => log.push(entry), undefined, { session });
+    const proxy = createEgressProxy(config, (entry) => log.push(entry), undefined, { session, gate: testLedger().gate });
     open.push(proxy);
     return { proxy, port: await listen(proxy) };
   };
@@ -57,7 +58,7 @@ beforeAll(async () => {
   ports.deep = (await start(deep)).port;
   ports.narrow = (await start(narrow)).port;
   ports.own = (await start(local(proxyConfigFor({ origins, pathPrefixes: ["/app"], overrideNames: ["X-Acme-Do", "go"] }, true)))).port;
-  const session = new IdentitySession(identity(), createSender(standard, identity(), (entry) => log.push(entry)), () => 0);
+  const session = new IdentitySession(identity(), createSender(standard, identity(), (entry) => log.push(entry), undefined, signInWay(identity(), testLedger().gate)), () => 0);
   await session.start();
   const signedIn = await start({ ...deep, methods: READ_METHODS }, session);
   ports.signedIn = signedIn.port;
@@ -306,7 +307,7 @@ describe("the other ways out", () => {
   it("an identity cannot sign in with a header that decides where a request goes, and the reason does not show its value", async () => {
     for (const headerName of ["X-Original-URL", "X-Forwarded-Host", "x_http_method_override"]) {
       const config = identity({ kind: "header", headerName, secret: "a-secret-value" });
-      const session = new IdentitySession(config, createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry)), () => 0);
+      const session = new IdentitySession(config, createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry), undefined, signInWay(config, testLedger().gate)), () => 0);
       const error = await session.start().then(() => null, (e: Error) => e);
       expect(error?.message, headerName).toContain("decides where a request goes");
       expect(error?.message).not.toContain("a-secret-value");
@@ -316,14 +317,14 @@ describe("the other ways out", () => {
 
   it("a session kept from a browser is used without such headers", async () => {
     const config = identity({ kind: "browser", secret: JSON.stringify({ cookies: "sid=GOODSESSION", headers: { "X-Api-Key": "key-12345", "X-Original-URL": "/logout" } }) });
-    await new IdentitySession(config, createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry)), () => 0).start();
+    await new IdentitySession(config, createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry), undefined, signInWay(config, testLedger().gate)), () => 0).start();
     expect(got.at(-1)?.headers["x-api-key"]).toBe("key-12345");
     expect(got.at(-1)?.headers["x-original-url"]).toBeUndefined();
   });
 
   it("a sign-in form cannot make the proxy send a DELETE", async () => {
     const config = identity();
-    const sender = createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry));
+    const sender = createSender({ allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" } }, config, (entry) => log.push(entry), undefined, signInWay(config, testLedger().gate));
     await expect(sender({ method: "POST", path: "/login", headers: FORM, body: "user=a&_method=DELETE" })).rejects.toThrow(/_method/);
     expect(got).toEqual([]);
     expect((await sender({ method: "POST", path: "/login", headers: FORM, body: "user=a&_method=POST" })).status).toBe(200);
@@ -370,7 +371,7 @@ describe("the planted app, signed in", () => {
     const base = `http://localhost:${appPort}`;
     const config = local({ ...proxyConfigFor({ origins: [{ host: "localhost", port: appPort }], pathPrefixes: ["/"] }) });
     const alice: IdentityConfig = { id: "alice", label: "alice", origin: base, kind: "form", loginPath: "/login", usernameField: "email", passwordField: "pass", username: "alice", secret: PLANTED_USERS.alice, checkPath: "/account" };
-    const session = new IdentitySession(alice, createSender(config, alice, () => {}), () => 0);
+    const session = new IdentitySession(alice, createSender(config, alice, () => {}, undefined, signInWay(alice, testLedger().gate)), () => 0);
     await session.start();
     const proxy = createEgressProxy(config, () => {}, undefined, { session });
     open.push(proxy);

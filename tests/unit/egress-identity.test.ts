@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
 import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { createEgressProxy, createSender, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
 
 /** The proxy inside TLS and signed in. Real sockets, no Docker. */
 
@@ -174,7 +175,7 @@ describe("a signed-in identity", () => {
   const states: string[] = [];
   const open = (over?: Partial<IdentityConfig>) => {
     const full = identity(over);
-    return new IdentitySession(full, createSender(config, full, (entry) => log.push(entry)), () => clock, (state, detail) => states.push(`${state}: ${detail}`));
+    return new IdentitySession(full, createSender(config, full, (entry) => log.push(entry), undefined, signInWay(full, testLedger().gate)), () => clock, (state, detail) => states.push(`${state}: ${detail}`));
   };
   beforeAll(async () => {
     port = await listen(app);
@@ -283,7 +284,7 @@ describe("a signed-in identity", () => {
     const securePort = await listen(secure);
     const remote: ProxyConfig = { allow: [{ host: "staging.test", port: securePort }], hostMap: { "staging.test": "127.0.0.1" } };
     const full = identity({ origin: `https://staging.test:${securePort}` });
-    const session = new IdentitySession(full, createSender(remote, full, () => {}), () => 0);
+    const session = new IdentitySession(full, createSender(remote, full, () => {}, undefined, signInWay(full, testLedger().gate)), () => 0);
     await expect(session.start()).rejects.toThrow("The target's certificate is not trusted, so no credential was sent to it.");
     expect(reached).toBe(0);
     secure.close();

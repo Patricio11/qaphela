@@ -13,9 +13,9 @@ import { createHash, randomUUID } from "node:crypto";
 /** One request that can change the target, as the ledger keeps it. Holds no secret: whoever makes it strikes them out. */
 export interface HeldChange {
   id: string;
-  /** `write`: of the write tests, on a record of their own. `recovery`: of the account recovery check, for a throwaway account. */
-  kind: "write" | "recovery";
-  op: "create" | "update" | "delete" | "read" | "reset-request" | "reset" | "sign-in";
+  /** `write`: of the write tests, on a record of their own. `recovery`: of the account recovery check, for a throwaway account. `login`: signs an identity in or out. `scan`: of a scanner, which made it up. */
+  kind: "write" | "recovery" | "login" | "scan";
+  op: "create" | "update" | "delete" | "read" | "reset-request" | "reset" | "sign-in" | "sign-out" | "probe";
   method: string;
   url: string;
   /** Who it is sent as. Absent: nobody. */
@@ -23,7 +23,7 @@ export interface HeldChange {
   /** The marker of the record it is about. */
   marker?: string;
   record?: string;
-  /** It removes what a scan made. It is the one kind that a cancelled scan may still send. */
+  /** Part of removing what a scan made, the sign-in for it included. A cancelled scan may still send it. */
   cleanup?: boolean;
   /** The start of the body, without secrets. */
   excerpt?: string;
@@ -50,7 +50,8 @@ const EXCERPT = 600;
 
 export function describeBody(body: string | undefined): Pick<HeldChange, "excerpt" | "bodySha256" | "bodyBytes"> {
   if (body === undefined || body === "") return {};
-  return { excerpt: body.slice(0, EXCERPT), bodySha256: createHash("sha256").update(body).digest("hex"), bodyBytes: Buffer.byteLength(body) };
+  // Postgres keeps no text with a zero byte, and a scanner sends those on purpose.
+  return { excerpt: body.slice(0, EXCERPT).replaceAll("\0", "\uFFFD"), bodySha256: createHash("sha256").update(body).digest("hex"), bodyBytes: Buffer.byteLength(body) };
 }
 
 /** A body with its field names, and only the values that `keep` names. For a request whose values are secrets. */

@@ -379,6 +379,10 @@ export class CanaryWriter {
     return this.ledger;
   }
 
+  get busyCleaning(): boolean {
+    return this.cleaning;
+  }
+
   private toCleanUp<T>(run: () => Promise<T>): Promise<T> {
     return this.inTurn(async () => {
       this.cleaning = true;

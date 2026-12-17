@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { scanIdentities, targets } from "@/db/schema";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn, SignInError } from "@/lib/identities/sign-in";
+import { changeLedger } from "@/lib/writes/changes";
 import { startEgressProxy } from "./egress";
 import type { ScanDeps } from "./run-scan";
 import { StepError } from "./steps";
@@ -16,10 +17,12 @@ export async function runIdentityCheck({ db, clock, docker }: ScanDeps, identity
   const [row] = await db.select({ target: targets }).from(scanIdentities).innerJoin(targets, eq(targets.id, scanIdentities.targetId)).where(eq(scanIdentities.id, identityId)).limit(1);
   if (!row) return;
   const runId = randomUUID();
+  const { target } = row;
+  const changes = changeLedger(db, clock, { projectId: target.projectId, targetId: target.id, scanId: runId, targetName: target.name, baseUrl: target.baseUrl, withoutScan: true });
   try {
     const network = await createScanNetwork(runId, docker);
-    const proxy = await startEgressProxy({ scanId: runId, network, scope: row.target.scope }, docker);
-    await signIn(db, clock, proxy, identityId, row.target.baseUrl);
+    const proxy = await startEgressProxy({ scanId: runId, network, scope: target.scope, changes }, docker);
+    await signIn(db, clock, proxy, identityId, target.baseUrl);
   } catch (error) {
     // A failed sign-in has recorded its own reason. Anything else is ours: say that, and not that the credential is wrong.
     if (!(error instanceof SignInError)) {
@@ -30,6 +33,7 @@ export async function runIdentityCheck({ db, clock, docker }: ScanDeps, identity
         .where(eq(scanIdentities.id, identityId));
     }
   } finally {
+    await changes.finish().catch((e) => console.error("[identity-check] changes", e));
     await cleanupScan(runId, docker).catch((e) => console.error("[identity-check] cleanup", e));
   }
 }

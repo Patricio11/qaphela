@@ -14,9 +14,10 @@ import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn } from "@/lib/identities/sign-in";
 import { saveIdentity } from "@/lib/identities/store";
 import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
+import { runIdentityCheck } from "@/lib/scan/identity-check";
 import { createScan, requestCancel, runScan } from "@/lib/scan/run-scan";
 import { canaryStore, checkChange, cleanUpCanaries, createCanary } from "@/lib/writes/canaries";
-import { changeLedger, changesForPerson, changesOfRemoved, leaveToPerson, reportSettled, requestChangeCheck, settleInterrupted, unsettledOn } from "@/lib/writes/changes";
+import { changeLedger, changesForPerson, changesOfRemoved, leaveToPerson, reportSettled, requestsOfScan, requestChangeCheck, settleInterrupted, unsettledOn } from "@/lib/writes/changes";
 import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { createProject, leftovers, query, registerTarget, removeProject, useProject } from "./helpers";
@@ -48,9 +49,18 @@ const app = http.createServer((req, res) => {
   req.on("end", () => {
     const reply = (status: number, value: unknown = {}) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
     const [, kind, id = ""] = new URL(req.url ?? "/", BASE).pathname.split("/");
-    if (kind === "" && req.method === "GET") return void res.writeHead(200, { "content-type": "text/html" }).end("<title>Notes</title><p>Notes</p>");
+    if (kind === "" && req.method === "GET") return void res.writeHead(200, { "content-type": "text/html" }).end('<title>Notes</title><p>Notes</p><form method="post" action="/search"><input name="q" value="milk"><input name="password" value="planted-secret-1"><button>Go</button></form>' + Array.from({ length: 25 }, (_, n) => `<a href="/page/${n}">Page</a>`).join(""));
+    if (kind === "search" && req.method === "GET") return reply(200);
+    if (kind === "page" && req.method === "GET") return void res.writeHead(200, { "content-type": "text/html" }).end(`<title>Page ${id}</title>`);
     // Also what is refused below: it was received.
     if (req.method !== "GET" && req.method !== "HEAD") arrived.push(`${req.method} ${req.url}`);
+    if (kind === "login" && req.method === "POST") return void res.writeHead(200, { "content-type": "application/json", "set-cookie": "sid=session-of-alice; Path=/" }).end("{}");
+    if (kind === "search" || kind === "page") {
+      // Now and then one gets no answer.
+      if (arrived.length % 25 === 0) return void req.socket.destroy();
+      return void res.writeHead(200, { "content-type": "text/html" }).end("<p>Nothing found</p>");
+    }
+    if (kind === "me" && req.headers.cookie?.includes("sid=session-of-alice")) return reply(200, { ok: true });
     if (req.headers["x-api-key"] !== KEY) return reply(401);
     if (kind === "me") return reply(200, { ok: true });
     if (req.method === "GET") return notes.has(id) ? reply(200, { id, title: notes.get(id) }) : reply(404);
@@ -143,6 +153,78 @@ test("a whole scan: every change that arrived has an entry, and its record is ch
   const create = all.find((row) => row.op === "create");
   expect(await historyOf(create?.id ?? "")).toEqual(["attempted", "response_received", "effect_verified", "effect_verified", "effect_verified"]);
   expect(leftovers()).toBe("");
+});
+
+test("a Deep scan: every POST of a scanner and every sign-in that arrived has an entry, and a lost one stops nothing", async () => {
+  test.setTimeout(30 * 60_000);
+  const made = await setup("Deep scan");
+  await db.update(schema.scans).set({ status: "done" }).where(eq(schema.scans.id, made.scanId));
+  await db.update(schema.targets).set({ profile: "deep", disposableConfirmedAt: null }).where(eq(schema.targets.id, made.target.id));
+  await db.delete(schema.scanIdentities).where(eq(schema.scanIdentities.targetId, made.target.id));
+  const blank = { tokenField: "", otp: false, otpSecret: "", otpField: "", otpPath: "", headerName: "", checkText: "", avoidPaths: "", logoutPath: "", logoutMethod: "", markers: "" };
+  const saved = await saveIdentity(db, systemClock, { targetId: made.target.id, userId: LOCAL_USER_ID, input: { ...blank, label: "bob", role: "user", kind: "json", username: "bob", loginPath: "/login", usernameField: "email", passwordField: "password", secret: "password-of-bob-91", checkPath: "/me", enabled: true, testAccount: true } });
+  expect(saved.ok, JSON.stringify(saved)).toBe(true);
+  // The check of a sign-in by itself has entries too.
+  await runIdentityCheck({ db, clock: systemClock, docker }, saved.ok ? saved.value.id : "");
+  const scanId = await createScan(db, systemClock, { targetId: made.target.id, userId: LOCAL_USER_ID });
+  const started = performance.now();
+  await runScan({ db, clock: systemClock, docker, workerStartedAt: systemClock.now() }, scanId);
+  const all = await rows(made);
+  console.log(`${all.length} entries, ${all.filter((row) => row.state === "unresolved").length} unresolved, ${Math.round((performance.now() - started) / 1000)} s`);
+  const of = (list: string[]) => Object.fromEntries([...new Set(list)].sort().map((one) => [one, list.filter((other) => other === one).length]));
+  const path = (address: string) => address.split("?")[0] ?? "";
+  expect(of(all.filter((row) => row.state !== "not_sent").map((row) => `${row.method} ${new URL(row.url).pathname}`))).toEqual(of(arrived.map(path)));
+  expect(all.filter((row) => row.kind === "scan").length).toBeGreaterThan(50);
+  expect(all.filter((row) => row.kind === "login" && row.scanId !== scanId).length).toBeGreaterThan(0);
+  expect(all.filter((row) => row.kind === "login" && row.scanId === scanId).length).toBeGreaterThan(0);
+  expect(all.filter((row) => row.state === "attempted")).toEqual([]);
+  expect(all.filter((row) => row.kind === "scan" && row.state === "unresolved").length).toBeGreaterThan(0);
+  expect(await unsettledOn(db, { targetId: made.target.id, baseUrl: made.target.baseUrl })).toBeNull();
+  expect(await changesForPerson(db, made.projectId)).toEqual([]);
+  const text = JSON.stringify(all);
+  for (const secret of ["password-of-bob-91", "planted-secret-1", "session-of-alice"]) expect(text).not.toContain(secret);
+  const groups = await requestsOfScan(db, scanId);
+  expect(groups.reduce((sum, one) => sum + one.sent, 0)).toBe(all.filter((row) => row.scanId === scanId && row.state !== "not_sent").length);
+  const [scan] = await db.select({ status: schema.scans.status, error: schema.scans.error }).from(schema.scans).where(eq(schema.scans.id, scanId));
+  expect(scan).toEqual({ status: "done", error: null });
+  expect(leftovers()).toBe("");
+});
+
+test("thousands at a time are saved in batches, each before its answer", async () => {
+  const made = await setup("Many");
+  const ledger = changeLedger(db, systemClock, made.owner);
+  const many = Array.from({ length: 3000 }, () => held({ kind: "scan", op: "probe", marker: undefined }));
+  const started = performance.now();
+  await Promise.all(
+    many.map(async (one) => {
+      expect(await ledger.save(one)).toBeNull();
+      ledger.ended(one.id, { outcome: "answered", status: 200 });
+    }),
+  );
+  await ledger.settled();
+  const ms = performance.now() - started;
+  console.log(`3000 entries and their ends in ${Math.round(ms)} ms`);
+  // The proxy sends at most 150 a second, so this has to be far quicker than 20 seconds.
+  expect(ms).toBeLessThan(10_000);
+  const all = await rows(made);
+  expect([all.length, all.every((row) => row.state === "response_received")]).toEqual([3000, true]);
+  // When the save fails, every one that waited for it is told no.
+  await pool.query("alter table change_events rename to change_events_away");
+  const refused = await Promise.all(Array.from({ length: 20 }, () => ledger.save(held({ kind: "scan", op: "probe", marker: undefined }))));
+  await pool.query("alter table change_events_away rename to change_events");
+  expect(new Set(refused)).toEqual(new Set(["its entry could not be saved"]));
+  expect((await rows(made)).length).toBe(3000);
+  // What has the name of a secret is masked in the row itself.
+  const secret = held({ kind: "scan", op: "probe", marker: undefined, url: `${BASE}/a?token=planted-secret-2`, excerpt: '{"password":"planted-secret-2"}', bodySha256: "h", bodyBytes: 31 });
+  expect(await ledger.save(secret)).toBeNull();
+  const [row] = await db.select().from(schema.changeAttempts).where(eq(schema.changeAttempts.id, secret.id));
+  expect(row).toMatchObject({ bodyExcerpt: '{"password":"****"}', bodySha256: null });
+  expect(JSON.stringify(row)).not.toContain("planted-secret-2");
+  await db.update(schema.scans).set({ cancelRequestedAt: systemClock.now() }).where(eq(schema.scans.id, made.scanId));
+  expect(await ledger.save(held({ kind: "scan", op: "probe" }))).toBe("the scan was cancelled");
+  // A sign-in for cleaning up still may.
+  expect(await ledger.save(held({ kind: "login", op: "sign-in" }))).toBe("the scan was cancelled");
+  expect(await ledger.save(held({ kind: "login", op: "sign-in", cleanup: true }))).toBeNull();
 });
 
 test("nothing is sent when the entry cannot be saved, or when the run keeps no ledger", async () => {
@@ -376,6 +458,9 @@ test.describe("in the interface", () => {
       [id, target?.project, target?.id, randomUUID(), BASE, `${BASE}/notes`, now],
     );
     await query("insert into change_events (change_id, state, cleanup, detail, at) values ($1,'attempted','none','Saved before it was sent.',$2)", [id, now]);
+    // Sign-ins and what a scanner sent: one lost, and it asks nothing of anybody.
+    for (const [kind, op, path, state] of [["login", "sign-in", "/login", "response_received"], ["login", "sign-in", "/login", "unresolved"], ["scan", "probe", "/page/1?a=1", "response_received"], ["scan", "probe", "/page/1?a=2", "not_sent"]])
+      await query("insert into change_attempts (id, project_id, target_id, scan_id, target_name, origin, kind, op, method, url, state, created_at, updated_at) values ($1,$2,$3,$4,'Ledger notes',$5,$6,$7,'POST',$8,$9,$10,$10)", [randomUUID(), target?.project, target?.id, randomUUID(), BASE, kind, op, BASE + path, state, now]);
 
     await page.goto(`/targets/${target?.id}`);
     await expect(page.getByText("1 change needs you.")).toBeVisible();
@@ -388,6 +473,9 @@ test.describe("in the interface", () => {
     await expect(row).toContainText("Search the application and its database for qaphela-cccccccccccccccccccccccc");
     // It has no address, so one read could not show anything.
     await expect(row.getByRole("button", { name: /Check again/ })).toHaveCount(0);
+    const signIns = page.getByRole("region", { name: "Sign-in checks" });
+    await signIns.getByText("2 requests of scanners and sign-ins that could change something, 1 without an answer").click();
+    await expect(signIns.getByRole("row", { name: `Sign in POST ${BASE}/login 2 1 0` })).toBeVisible();
     await page.screenshot({ path: "screenshots/phase-3/p3f-changes.png", fullPage: true });
     await page.setViewportSize({ width: 360, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -413,6 +501,8 @@ test.describe("in the interface", () => {
     await page.goto("/changes");
     const removed = page.getByRole("region", { name: "Targets that were removed" });
     await removed.getByText(/need.* nothing from you/).click();
+    await removed.getByText(/3 requests of scanners and sign-ins/).click();
+    await expect(removed.getByRole("row", { name: `Request of a scanner POST ${BASE}/page/1 1 0 1` })).toBeVisible();
     await expect(removed).toContainText(`Removed according to ${stored?.reported_by}`);
     await expect(removed).toContainText("The target was removed from Qaphela");
     await page.screenshot({ path: "screenshots/phase-3/p3f-changes-removed.png", fullPage: true });

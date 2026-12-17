@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { LocalTime } from "@/components/ui/local-time";
+import { Table, Td, Th } from "@/components/ui/table";
+import { formatCount } from "@/lib/format";
 import { CHANGE_WORD, cleanupWord, needsPerson, opWord, whatToDo } from "@/lib/writes/change-words";
-import type { ChangeView } from "@/lib/writes/changes";
+import type { ChangeView, RequestGroup } from "@/lib/writes/changes";
 import { CheckAgainButton, ReportSettledDialog } from "./change-actions";
 
 /** One entry of the ledger: what was sent, what is known about it, and what a person has to do. `named`: say which target and scan. */
@@ -89,5 +91,50 @@ export function ChangeList({ changes, named = false }: { changes: ChangeView[]; 
         </details>
       ) : null}
     </>
+  );
+}
+
+const MOST_GROUPS = 100;
+
+/** What scanners sent and the sign-ins, by address. One by one they would be thousands, and nobody has to settle them. */
+export function RequestGroups({ groups }: { groups: RequestGroup[] }) {
+  if (groups.length === 0) return null;
+  const total = (of: "sent" | "unresolved" | "notSent") => groups.reduce((sum, group) => sum + group[of], 0);
+  const unresolved = total("unresolved");
+  return (
+    <details className="border-t border-rule first:border-t-0">
+      <summary className="cursor-pointer px-5 py-3 text-ink-2">
+        {formatCount(total("sent"))} request{total("sent") === 1 ? "" : "s"} of scanners and sign-ins that could change something
+        {unresolved > 0 ? <span className="text-ink">, {formatCount(unresolved)} without an answer</span> : null}
+      </summary>
+      <p className="px-5 pb-3 text-[13px] text-ink-2">
+        An answer does not say whether something was changed. Without an answer, the request may have arrived all the same. It was not sent again.
+      </p>
+      <Table>
+        <thead>
+          <tr>
+            <Th>What</Th>
+            <Th>Address</Th>
+            <Th>Sent</Th>
+            <Th>Without an answer</Th>
+            <Th>Held back</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.slice(0, MOST_GROUPS).map((group) => (
+            <tr key={`${group.op} ${group.method} ${group.address}`}>
+              <Td className="whitespace-nowrap">{opWord(group)}</Td>
+              <Td className="min-w-48 font-mono text-[13px] break-all">
+                {group.method} {group.address}
+              </Td>
+              <Td>{formatCount(group.sent)}</Td>
+              <Td>{formatCount(group.unresolved)}</Td>
+              <Td>{formatCount(group.notSent)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      {groups.length > MOST_GROUPS ? <p className="px-5 py-3 text-ink-2">And {formatCount(groups.length - MOST_GROUPS)} more addresses.</p> : null}
+    </details>
   );
 }

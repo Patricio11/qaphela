@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, inArray, isNull, lt, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { changeAttempts, changeEvents, type ChangeState, type CleanupState, scans, targets, users } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
+import { redactSecrets } from "@/lib/engine/redact";
+import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import type { ChangeCheck, ChangeEnd, HeldChange } from "@/scanner-images/egress-proxy/hold";
-import { needsPerson, unsettledReason } from "./change-words";
+import { needsPerson, SETTLED_BY_PERSON, unsettledReason } from "./change-words";
 
 /**
  * The ledger of changes (Phase 3F). The proxy holds every request that can change the target until
@@ -31,6 +33,8 @@ export interface LedgerOwner {
   scanId: string;
   targetName: string;
   baseUrl: string;
+  /** For a run of its own, such as a check of a sign-in: there is no scan that could be cancelled. */
+  withoutScan?: boolean;
 }
 
 /** Longer than the proxy waits for an answer of the target. */
@@ -52,14 +56,14 @@ const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(
 const originOf = (baseUrl: string) => new URL(baseUrl).origin;
 
 /** Nobody knows what came of it, and nobody has settled it. The same rule as `isUnsettled`. */
-const UNSETTLED = and(inArray(changeAttempts.state, ["attempted", "unresolved"]), notInArray(changeAttempts.cleanup, ["removed", "reported"]));
+const UNSETTLED = and(inArray(changeAttempts.kind, SETTLED_BY_PERSON), inArray(changeAttempts.state, ["attempted", "unresolved"]), notInArray(changeAttempts.cleanup, ["removed", "reported"]));
 /** The same rule as `needsPerson`. */
 const NEEDS_PERSON = or(and(eq(changeAttempts.state, "unresolved"), UNSETTLED), eq(changeAttempts.cleanup, "manual"));
 /** By address as well: a target that was removed and registered again is the same application. */
 const onTarget = (target: { targetId: string; baseUrl: string }) => or(eq(changeAttempts.targetId, target.targetId), eq(changeAttempts.origin, originOf(target.baseUrl)));
 
 export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLedger {
-  const { baseUrl, ...copied } = owner;
+  const { baseUrl, withoutScan = false, ...copied } = owner;
   const origin = originOf(baseUrl);
   /** One thing after the other for each entry: its end is never stored before its beginning. */
   const chains = new Map<string, Promise<unknown>>();
@@ -77,40 +81,118 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
     while (chains.size > 0) await Promise.all(chains.values());
   };
 
+  const rowOf = (change: HeldChange, now: Date): typeof changeAttempts.$inferInsert => ({
+    ...copied,
+    origin,
+    id: change.id,
+    kind: change.kind,
+    op: change.op,
+    method: change.method,
+    ...(change.kind === "scan" ? scannerText(change) : { url: change.url, bodyExcerpt: change.excerpt ?? null, bodySha256: change.bodySha256 ?? null }),
+    identityLabel: change.identity ?? null,
+    marker: change.marker ?? null,
+    bodyBytes: change.bodyBytes ?? null,
+    state: "attempted",
+    createdAt: now,
+    updatedAt: now,
+  });
+  const begun = (id: string, now: Date) => ({ changeId: id, state: "attempted" as const, cleanup: "none" as const, detail: "Saved before it was sent.", at: now });
+  /** Asked in the transaction and not remembered: a person may have cancelled a moment ago. */
+  const scanProblem = async (tx: Pick<Db, "select">): Promise<string | null> => {
+    if (withoutScan) return null;
+    const [scan] = await tx.select({ cancelled: scans.cancelRequestedAt }).from(scans).where(eq(scans.id, owner.scanId)).limit(1);
+    return !scan ? "the scan is no longer there" : scan.cancelled ? "the scan was cancelled" : null;
+  };
+
+  /**
+   * A scanner sends many at a time. What came in while the last commit ran goes into the next one, so each
+   * still waits for its own entry to be committed, and the disk is asked once for all of them.
+   */
+  const queue: ({ change: HeldChange; answer: (no: string | null) => void } | { id: string; end: ChangeEnd })[] = [];
+  let draining: Promise<void> | null = null;
+  const probes = new Set<string>();
+  const drain = async () => {
+    while (queue.length > 0) {
+      const batch = queue.splice(0, 500);
+      const saves = batch.flatMap((one) => ("change" in one ? [one] : []));
+      if (saves.length > 0) {
+        let no: string | null;
+        try {
+          no = await db.transaction(async (tx) => {
+            const problem = await scanProblem(tx);
+            if (problem) return problem;
+            const now = clock.now();
+            await tx.insert(changeAttempts).values(saves.map((one) => rowOf(one.change, now)));
+            await tx.insert(changeEvents).values(saves.map((one) => begun(one.change.id, now)));
+            return null;
+          });
+        } catch (error) {
+          console.error("[changes]", error);
+          no = "its entry could not be saved";
+        }
+        for (const one of saves) one.answer(no);
+      }
+      // The same end for many is one statement.
+      const ends = new Map<string, { end: ChangeEnd; ids: string[] }>();
+      for (const one of batch) {
+        if (!("id" in one)) continue;
+        const key = JSON.stringify(one.end);
+        const same = ends.get(key) ?? { end: one.end, ids: [] };
+        same.ids.push(one.id);
+        ends.set(key, same);
+      }
+      for (const { end, ids } of ends.values()) {
+        try {
+          await store(inArray(changeAttempts.id, ids), end);
+          for (const id of ids) open.delete(id);
+        } catch (error) {
+          // They stay open, and are called unresolved when the scan ends.
+          console.error("[changes]", error);
+        }
+      }
+    }
+    // In the same breath as the last look at the queue, so nothing can come in between and be left there.
+    draining = null;
+    chains.delete("batch");
+  };
+  const enqueue = (item: (typeof queue)[number]) => {
+    queue.push(item);
+    if (draining) return;
+    draining = drain();
+    chains.set("batch", draining);
+  };
+  const store = async (which: SQL | undefined, end: ChangeEnd) => {
+    const mine = and(which, eq(changeAttempts.state, "attempted"));
+    if (end.outcome === "answered") await move(db, clock, mine, { state: "response_received", responseStatus: end.status }, `The target answered ${end.status}. That says nothing about a change.`);
+    else if (end.outcome === "not_sent") await move(db, clock, mine, { state: "not_sent", note: sentence(end.reason) }, `Not sent: ${end.reason}`);
+    else await lose(db, clock, mine, `No answer came: ${end.reason}. The request may have arrived. It is not sent again.`);
+  };
+
   return {
     async save(change) {
       if (closed) return "the scan has ended";
       open.add(change.id);
+      if (change.kind === "scan") {
+        probes.add(change.id);
+        const no = await new Promise<string | null>((answer) => enqueue({ change, answer }));
+        // After a failed commit nobody knows whether the row is there. The proxy says next that it was not sent.
+        if (no !== null && no !== "its entry could not be saved") open.delete(change.id);
+        return no;
+      }
       try {
         const refused = await inTurn(change.id, () =>
           db.transaction(async (tx) => {
             if (!change.cleanup) {
-              // Asked here and not remembered: a person may have cancelled a moment ago.
-              const [scan] = await tx.select({ cancelled: scans.cancelRequestedAt }).from(scans).where(eq(scans.id, owner.scanId)).limit(1);
-              if (!scan) return "the scan is no longer there";
-              if (scan.cancelled) return "the scan was cancelled";
+              const problem = await scanProblem(tx);
+              if (problem) return problem;
+            }
+            if (!change.cleanup && SETTLED_BY_PERSON.includes(change.kind)) {
               const [before] = await tx.select({ id: changeAttempts.id }).from(changeAttempts).where(and(onTarget(owner), UNSETTLED, ne(changeAttempts.scanId, owner.scanId))).limit(1);
               if (before) return "an earlier change on this target is unresolved";
             }
             const now = clock.now();
-            await tx.insert(changeAttempts).values({
-              ...copied,
-              origin,
-              id: change.id,
-              kind: change.kind,
-              op: change.op,
-              method: change.method,
-              url: change.url,
-              identityLabel: change.identity ?? null,
-              marker: change.marker ?? null,
-              bodyExcerpt: change.excerpt ?? null,
-              bodySha256: change.bodySha256 ?? null,
-              bodyBytes: change.bodyBytes ?? null,
-              state: "attempted",
-              createdAt: now,
-              updatedAt: now,
-            });
-            await tx.insert(changeEvents).values({ changeId: change.id, state: "attempted", cleanup: "none", detail: "Saved before it was sent.", at: now });
+            await tx.insert(changeAttempts).values(rowOf(change, now));
+            await tx.insert(changeEvents).values(begun(change.id, now));
             return null;
           }),
         );
@@ -122,11 +204,9 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
       }
     },
     ended(id, end) {
+      if (probes.delete(id)) return enqueue({ id, end });
       void inTurn(id, async () => {
-        const mine = and(eq(changeAttempts.id, id), eq(changeAttempts.state, "attempted"));
-        if (end.outcome === "answered") await move(db, clock, mine, { state: "response_received", responseStatus: end.status }, `The target answered ${end.status}. That says nothing about a change.`);
-        else if (end.outcome === "not_sent") await move(db, clock, mine, { state: "not_sent", note: sentence(end.reason) }, `Not sent: ${end.reason}`);
-        else await lose(db, clock, mine, `No answer came: ${end.reason}. The request may have arrived. It is not sent again.`);
+        await store(eq(changeAttempts.id, id), end);
         open.delete(id);
       }).catch(() => {});
     },
@@ -152,6 +232,21 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
       open.clear();
     },
   };
+}
+
+/** What a scanner sent was taken from the target's own pages, so a value with the name of a secret is masked. Then its hash would give it away, and is not kept. */
+export function scannerText(change: Pick<HeldChange, "url" | "excerpt" | "bodySha256" | "bodyBytes">): { url: string; bodyExcerpt: string | null; bodySha256: string | null } {
+  const { excerpt } = change;
+  const url = (URL.canParse(change.url) ? cleanUrl(change.url) : redactSecrets(change.url)).slice(0, 2000);
+  if (excerpt === undefined) return { url, bodyExcerpt: null, bodySha256: null };
+  const masked = redactSecrets(
+    excerpt
+      .replace(/(^|[&?\s])([^=&\s]{1,80})=([^&\r\n]*)/g, (all: string, before: string, name: string) => (isSecretName(name) ? `${before}${name}=****` : all))
+      .replace(/"([^"\\]{1,80})"(\s*:\s*)(?:"(?:[^"\\]|\\.)*"?|[^,{}[\]\s"]+)/g, (all: string, name: string, colon: string) => (isSecretName(name) ? `"${name}"${colon}"****"` : all))
+      .replace(/(name="?([^"\r\n;]{1,80})"?[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n)([^\r\n]*)/gi, (all: string, head: string, name: string) => (isSecretName(name) ? `${head}****` : all)),
+  );
+  // Only of a body that is shown whole and unmasked.
+  return { url, bodyExcerpt: masked, bodySha256: masked === excerpt && (change.bodyBytes ?? Infinity) <= excerpt.length ? (change.bodySha256 ?? null) : null };
 }
 
 /** A create may have left a record. Anything else leaves nothing of its own. What is settled already stays as it is. */
@@ -195,7 +290,7 @@ export const leaveToPerson = (db: Db, clock: Clock, targetId: string) => {
 
 /** Is a change under way on this target right now? */
 export async function changeUnderWay(db: Db, targetId: string): Promise<boolean> {
-  const [row] = await db.select({ id: changeAttempts.id }).from(changeAttempts).where(and(eq(changeAttempts.targetId, targetId), eq(changeAttempts.state, "attempted"))).limit(1);
+  const [row] = await db.select({ id: changeAttempts.id }).from(changeAttempts).where(and(eq(changeAttempts.targetId, targetId), eq(changeAttempts.state, "attempted"), UNSETTLED)).limit(1);
   return row !== undefined;
 }
 
@@ -254,11 +349,44 @@ async function view(db: Db, where: SQL | undefined): Promise<ChangeView[]> {
   return rows.map(({ change, target, scan, checkable }) => ({ change, events: events.filter((one) => one.changeId === change.id), targetThere: target !== null, scanThere: scan !== null, checkable: checkable && target !== null }));
 }
 
-export const changesOfScan = (db: Db, scanId: string) => view(db, eq(changeAttempts.scanId, scanId));
+const ONE_BY_ONE = inArray(changeAttempts.kind, SETTLED_BY_PERSON);
+
+export const changesOfScan = (db: Db, scanId: string) => view(db, and(eq(changeAttempts.scanId, scanId), ONE_BY_ONE));
+
+/** Many requests to one address, as one line. */
+export interface RequestGroup {
+  op: HeldChange["op"];
+  method: string;
+  address: string;
+  sent: number;
+  /** Sent, and nobody knows what came of them. */
+  unresolved: number;
+  notSent: number;
+}
+
+async function grouped(db: Db, where: SQL | undefined): Promise<RequestGroup[]> {
+  const address = sql<string>`split_part(${changeAttempts.url}, '?', 1)`;
+  const unresolved = sql<number>`count(*) filter (where ${changeAttempts.state} in ('attempted', 'unresolved'))`.mapWith(Number);
+  return db
+    .select({ op: changeAttempts.op, method: changeAttempts.method, address, sent: sql<number>`count(*) filter (where ${changeAttempts.state} <> 'not_sent')`.mapWith(Number), unresolved, notSent: sql<number>`count(*) filter (where ${changeAttempts.state} = 'not_sent')`.mapWith(Number) })
+    .from(changeAttempts)
+    .leftJoin(targets, eq(targets.id, changeAttempts.targetId))
+    .leftJoin(scans, eq(scans.id, changeAttempts.scanId))
+    .where(and(notInArray(changeAttempts.kind, SETTLED_BY_PERSON), where))
+    .groupBy(changeAttempts.op, changeAttempts.method, address)
+    .orderBy(desc(unresolved), desc(count()), address);
+}
+
+/** What scanners sent and the sign-ins, of one scan. */
+export const requestsOfScan = (db: Db, scanId: string) => grouped(db, eq(changeAttempts.scanId, scanId));
+/** The same of targets that are no longer in Qaphela. */
+export const requestsOfRemoved = (db: Db, projectId: string) => grouped(db, and(eq(changeAttempts.projectId, projectId), isNull(targets.id)));
+/** Sign-ins that were only tried, from the page of a target. */
+export const signInChecks = (db: Db, projectId: string) => grouped(db, and(eq(changeAttempts.projectId, projectId), eq(changeAttempts.kind, "login"), isNull(scans.id), sql`${targets.id} is not null`));
 /** What needs a person in a project, of targets that were removed as well. */
 export const changesForPerson = (db: Db, projectId: string) => view(db, and(eq(changeAttempts.projectId, projectId), NEEDS_PERSON));
 /** The history of targets that are no longer in Qaphela. */
-export const changesOfRemoved = (db: Db, projectId: string) => view(db, and(eq(changeAttempts.projectId, projectId), isNull(targets.id), sql`not (${NEEDS_PERSON})`));
+export const changesOfRemoved = (db: Db, projectId: string) => view(db, and(eq(changeAttempts.projectId, projectId), ONE_BY_ONE, isNull(targets.id), sql`not (${NEEDS_PERSON})`));
 
 export async function countForPerson(db: Db, of: { projectId: string } | { targetId: string; baseUrl: string }): Promise<number> {
   return db.$count(changeAttempts, and("projectId" in of ? eq(changeAttempts.projectId, of.projectId) : onTarget(of), NEEDS_PERSON));

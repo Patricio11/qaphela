@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
 import type { WriteAsk } from "@/scanner-images/egress-proxy/ledger";
-import { createEgressProxy, createSender, createWriter, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, createWriter, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { recipeBody, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { testLedger } from "./write-setup";
 
@@ -108,7 +108,7 @@ async function setup(options: Setup = {}) {
   const doors = new Map<string | null, EgressServer>([[null, createEgressProxy(config, write, undefined, { gate })]]);
   for (const name of ["alice", "bob"]) {
     const identity: IdentityConfig = { id: name, label: `user ${name}`, origin, kind: "header", headerName: "X-Api-Key", checkPath: "/me", secret: `key-of-${name}`, avoidPaths: options.avoidPaths };
-    const session = new IdentitySession(identity, createSender(config, identity, () => {}), () => 0);
+    const session = new IdentitySession(identity, createSender(config, identity, () => {}, undefined, signInWay(identity, gate)), () => 0);
     await session.start();
     doors.set(name, createEgressProxy(config, write, undefined, { session, gate }));
   }

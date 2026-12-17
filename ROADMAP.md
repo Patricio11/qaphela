@@ -497,8 +497,17 @@ held, not thrown away, and it runs only under controls that fit what it does.*
         silent for 20 seconds, or no ledger: it is not sent. The proxy never sends one of these twice.
       - **Covered:** every request of the write tests that is no GET, reads by POST included, and every POST of the
         account recovery, its sign-ins included. Of those bodies only the field names and the account are kept.
-      - **Not covered yet, and to follow before step 4:** the POST requests that scanners send on Deep, and the sign-in of an
-        ordinary identity. They change something too, or can.
+      - **Added after that** *(built and approved 2026-12-17)*: every request of a scanner that is not GET, HEAD or
+        OPTIONS, and every sign-in and sign-out that the proxy sends for an identity, also from "Check sign-in". So every
+        scan has a ledger now. Those of scanners are saved many at a time, and each still waits for its own commit.
+      - **What is kept of those:** of a sign-in only the names of its fields. Of a scanner's request the address and the
+        start of the body, with the values masked that have the name of a secret.
+      - **A lost one of those stops nothing.** It is unresolved like any other and the scan page counts it, but it does not
+        block the next change and nobody has to settle it. Nobody could say where to look, and on Deep some are always
+        lost. This is an exception to the rule below, for `scan` and `login` only (`SETTLED_BY_PERSON`).
+      - **Not covered:** a GET that changes something, because the ledger goes by the method (the guard and the template
+        reviews are there for that). A sign-in by hand in a person's own browser. What testssl sends through the raw TLS
+        relay, which the proxy cannot read.
       - **What an answer says** is kept apart from what a second request showed. After a change or a delete the owner
         reads the record once more, so a scan sends a few more reads than before.
       - **One more state, "Not sent",** for what was held back or never had a connection.
@@ -557,7 +566,8 @@ from production, and a tick does not prove it. So what may run there is kept sma
 - The ledger, save before send and the block after an unresolved change hold here as everywhere.
 - First to be reviewed for it: CVE-2026-4631, CVE-2026-39808, CVE-2026-13001 and `raisecom-rce`. None is approved.
 
-An unresolved change blocks the next change step on that target. It does not block scanning that only reads.
+An unresolved change blocks the next change step on that target. It does not block scanning that only reads. The one
+exception is in step 3: an ordinary scanner request on Deep and a sign-in. The templates of steps 5 to 7 are not excepted.
 
 **Disposable is what a person says. Contained is what Qaphela checked.** A local address, a private address or the
 disposable setting is never proof: an application on this computer can be connected to a production database.

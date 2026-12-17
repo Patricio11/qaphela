@@ -445,6 +445,8 @@ export function createEgressProxy(
   /** Check one request against the profile and the scope, then forward it. The one way out for every request, plain or from inside a tunnel. */
   const handle = (target: Target, req: http.IncomingMessage, res: http.ServerResponse) => {
     const method = req.method ?? "GET";
+    /** Its entry in the ledger of changes. One that only reads has none. */
+    const entry = target.write?.id ?? changeId();
     const base = {
       event: "request" as const,
       at: now().toISOString(),
@@ -455,7 +457,8 @@ export function createEgressProxy(
       path: target.path,
       ...(target.secure ? { secure: true } : {}),
       ...(session ? { identity: session.config.label } : {}),
-      ...(target.write ? { op: target.write.op, ...(target.write.record === undefined ? {} : { record: target.write.record }), change: target.write.id } : {}),
+      ...(target.write ? { op: target.write.op, ...(target.write.record === undefined ? {} : { record: target.write.record }) } : {}),
+      ...(target.write || !READ_ONLY.has(method.toUpperCase()) ? { change: entry } : {}),
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
@@ -518,7 +521,7 @@ export function createEgressProxy(
     const hasBody = req.headers["content-length"] !== undefined || req.headers["transfer-encoding"] !== undefined;
     const repeatable = READ_ONLY.has(method.toUpperCase()) && !hasBody;
     /** Told to the ledger once, whatever happens first. Without a change there is nobody to tell. */
-    const ended = (end: ChangeEnd) => target.write && extras.gate?.ended(target.write.id, end);
+    const ended = (end: ChangeEnd) => extras.gate?.ended(entry, end);
     const send = (retried: boolean, body?: Buffer) => {
       let upstream: http.ClientRequest;
       try {
@@ -615,19 +618,19 @@ export function createEgressProxy(
     const leave = (body?: Buffer) =>
       paced(() => {
         const { write } = target;
-        if (!write) return send(false, body);
+        if (!write && READ_ONLY.has(method.toUpperCase())) return send(false, body);
         if (!extras.gate) return refuse(`${WRITE_REFUSED} there is no ledger to write it down in`);
-        const text = (write.hide ?? []).reduce((out, secret) => (secret === "" ? out : out.split(secret).join("****")), body?.toString("utf8") ?? "");
+        const text = (write?.hide ?? []).reduce((out, secret) => (secret === "" ? out : out.split(secret).join("****")), body?.toString("utf8") ?? "");
         const held: HeldChange = {
-          id: write.id,
-          kind: "write",
-          op: write.op,
+          id: entry,
+          kind: write ? "write" : "scan",
+          op: write?.op ?? "probe",
           method,
           url: originOf(target) + target.path,
           ...(session ? { identity: session.config.label } : {}),
-          ...(write.marker === undefined ? {} : { marker: write.marker }),
-          ...(write.record === undefined ? {} : { record: write.record }),
-          ...(write.cleanup ? { cleanup: true } : {}),
+          ...(write?.marker === undefined ? {} : { marker: write.marker }),
+          ...(write?.record === undefined ? {} : { record: write.record }),
+          ...(write?.cleanup ? { cleanup: true } : {}),
           ...describeBody(text),
         };
         extras.gate.hold(held).then(
@@ -904,10 +907,25 @@ function collect(res: http.IncomingMessage, done: (body: string | null, bytes: n
 
 const SIGN_IN_METHODS = [...READ_ONLY, "POST"];
 
-/** For the recovery check: every request of it that is no GET waits at the gate. */
-export interface RecoveryWay {
+/** Where the proxy's own requests wait. Every one of them that is no GET does. Without a gate none of those is sent. */
+export interface OwnWay {
+  kind: "recovery" | "login";
   gate: ChangeGate | undefined;
-  describe: (request: SentRequest) => Pick<HeldChange, "op" | "excerpt" | "bodySha256" | "bodyBytes"> & { path: string };
+  describe: (request: SentRequest) => Pick<HeldChange, "op" | "excerpt" | "bodySha256" | "bodyBytes" | "cleanup"> & { path: string };
+}
+
+/** The way of an identity's sign-in. Only the names of the fields are kept. `cleaning`: is it for removing records? */
+export function signInWay(identity: Pick<IdentityConfig, "label" | "logoutPath">, gate: ChangeGate | undefined, cleaning: () => boolean = () => false): OwnWay {
+  return {
+    kind: "login",
+    gate,
+    describe: (request) => ({
+      op: request.path === identity.logoutPath ? "sign-out" : "sign-in",
+      path: request.path.split("?")[0] ?? "",
+      ...(cleaning() ? { cleanup: true } : {}),
+      ...describeBody(namesOnly(request.body, request.headers["content-type"] ?? "", [])),
+    }),
+  };
 }
 
 /**
@@ -916,7 +934,8 @@ export interface RecoveryWay {
  * gave Qaphela the account to sign in with, and it goes only to the address they configured. A form that
  * asks for another method in a hidden field is not sent: no profile sends those.
  */
-export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig, "origin" | "label"> & Partial<IdentityConfig>, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date(), recovery: RecoveryWay | null = null) {
+export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig, "origin" | "label"> & Partial<IdentityConfig>, log: (entry: ProxyLogEntry) => void, now: () => Date = () => new Date(), way: OwnWay | null = null) {
+  const recovery = way?.kind === "recovery";
   const origin = new URL(identity.origin);
   const secure = origin.protocol === "https:";
   return (request: SentRequest): Promise<ReceivedResponse> =>
@@ -930,7 +949,7 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
         reject(new Error(`${logPath} is outside the target's scope.`));
         return;
       }
-      const rules = routeRules({ ...config, methods: SIGN_IN_METHODS }, { ...target, probe: recovery !== null });
+      const rules = routeRules({ ...config, methods: SIGN_IN_METHODS }, { ...target, probe: recovery });
       const rerouted = queryRefusal(request.path, rules) ?? headerRefusal(request.headers, rules) ?? bodyRefusal(Buffer.from(request.body ?? ""), undefined, rules);
       if (rerouted) {
         log({ ...base, decision: "deny", reason: routeReason(rerouted) });
@@ -942,8 +961,8 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
       // Credentials never go over a connection that could be anyone's. A local address is exempt: there a self-signed certificate is normal.
       const options = { host: decision.upstreamHost, port: target.port, method: request.method, path: target.path, headers, agent: false as const };
       const local = isHere(target.host, decision.upstreamHost);
-      const change = recovery && request.method !== "GET" ? changeId() : null;
-      const gate = recovery?.gate;
+      const change = request.method !== "GET" ? changeId() : null;
+      const gate = way?.gate;
       const ended = (end: ChangeEnd) => change !== null && gate?.ended(change, end);
       const attempt = (retried: boolean) => {
         const outgoing = secure ? https.request({ ...options, rejectUnauthorized: !local, ...(net.isIP(target.host) ? {} : { servername: target.host }) }) : http.request(options);
@@ -981,14 +1000,14 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
         });
         outgoing.end(request.body);
       };
-      if (!recovery || change === null) return attempt(false);
+      if (change === null) return attempt(false);
       const refused = (reason: string) => {
         log({ ...base, decision: "deny", reason: `${WRITE_REFUSED} ${reason}` });
         reject(new Error(`The request to ${logPath} was not sent: ${reason}.`));
       };
-      if (!gate) return refused("there is no ledger to write it down in");
-      const { path, ...described } = recovery.describe(request);
-      gate.hold({ id: change, kind: "recovery", method: request.method, url: origin.origin + path, identity: identity.label, ...described }).then(
+      if (!way || !gate) return refused("there is no ledger to write it down in");
+      const { path, ...described } = way.describe(request);
+      gate.hold({ id: change, kind: way.kind, method: request.method, url: origin.origin + path, identity: identity.label, ...described }).then(
         () => attempt(false),
         (error: unknown) => refused(error instanceof Error ? error.message : "it could not be written down"),
       );
@@ -1063,13 +1082,13 @@ export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) =>
   const log = (entry: ProxyLogEntry) => write({ ...entry, ...(entry.path === undefined ? {} : { path: strike(entry.path) }), ...(entry.reason === undefined ? {} : { reason: strike(entry.reason) }) });
   const accounts = [recovery.email, ...(recovery.second === undefined ? [] : [recovery.second])];
   // Of a body only the names of its fields and the account. Every other value is a token, a password or a hidden field.
-  const describe: RecoveryWay["describe"] = (request) => ({
+  const describe: OwnWay["describe"] = (request) => ({
     op: request.path === recovery.signIn.loginPath ? "sign-in" : request.path === recovery.request.path ? "reset-request" : "reset",
     path: strike(request.path.split("?")[0] ?? ""),
     ...describeBody(namesOnly(request.body, request.headers["content-type"] ?? "", accounts)),
   });
   return checkRecovery(recovery, {
-    send: createSender(config, { origin: recovery.origin, label: "the throwaway account" }, log, undefined, { gate, describe }),
+    send: createSender(config, { origin: recovery.origin, label: "the throwaway account" }, log, undefined, { kind: "recovery", gate, describe }),
     seen: (change, detail) => gate?.checked(change, { effect: "seen", detail }),
     mail: createMailReader(recovery, log),
     hide: (secret) => {
@@ -1316,11 +1335,13 @@ if (rawConfig) {
   };
   let relaying = Promise.resolve();
 
+  // A proxy that may only clean up signs in for nothing else.
+  const way = (identity: IdentityConfig) => signInWay(identity, gate, () => config.writes?.cleanupOnly === true || writer.busyCleaning);
   const sessions = new Map<string, IdentitySession>();
   const listeners = new Map<string, EgressServer>();
   const addIdentity = async (identity: IdentityConfig) => {
     try {
-      const session = new IdentitySession(identity, createSender(config, identity, write), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
+      const session = new IdentitySession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
       await session.start();
       // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
       const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, learned, gate });
@@ -1371,7 +1392,7 @@ if (rawConfig) {
     } else if (command.cmd === "session-check") {
       const { id } = command;
       const identity = sessions.get(id)?.config;
-      const facts = identity ? checkSession(identity, createSender(config, identity, write), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));
+      const facts = identity ? checkSession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));
       facts.then(
         (got) => write({ event: "session-facts", id, ok: true, facts: got }),
         (error: unknown) => write({ event: "session-facts", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),

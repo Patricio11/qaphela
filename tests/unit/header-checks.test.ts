@@ -6,7 +6,8 @@ import { checkHeaders, fromCache, type HeaderAnswer, type HeaderResult } from "@
 import { sessionDrafts } from "@/lib/engine/session-findings";
 import { proxyConfigFor } from "@/lib/scan/egress";
 import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { createEgressProxy, createSender, DENIED_HEADER, type EgressServer, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, DENIED_HEADER, type EgressServer, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
 import { checkSession, readJwt, type SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 import { createHeaderApp, HEADER_USERS } from "../fixtures/header-app.mjs";
 
@@ -42,7 +43,7 @@ async function setup(options: { fixed?: boolean; cacheIgnoresQuery?: boolean } =
   const log: ProxyLogEntry[] = [];
   const carol: IdentityConfig = { id: "carol", label: "carol", origin: base, kind: "form", loginPath: "/login", usernameField: "email", passwordField: "password", username: "carol", secret: HEADER_USERS.carol, checkPath: "/account", checkText: "Signed in as carol", logoutPath: "/leave", logoutMethod: "POST" };
   const dave: IdentityConfig = { id: "dave", label: "dave", origin: base, kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password", username: "dave", secret: HEADER_USERS.dave, checkPath: "/api/me" };
-  const sender = (identity: IdentityConfig) => createSender(config, identity, (entry) => log.push(entry));
+  const sender = (identity: IdentityConfig) => createSender(config, identity, (entry) => log.push(entry), undefined, signInWay(identity, testLedger().gate));
   const session = new IdentitySession(carol, sender(carol), () => NOW);
   await session.start();
   const visitor = createEgressProxy(config, (entry) => log.push(entry));

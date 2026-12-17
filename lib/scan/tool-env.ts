@@ -144,6 +144,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
   const overrides = of("override").length;
   const guarded = new Set(of("signed-in").map((e) => e.path)).size;
   const lost = of("session").length;
+  const held = of("write").length;
   return (
     (refused.length > 0 ? ` The proxy refused ${refused.length} request(s) to ${hosts.size} address(es) outside the scope.` : "") +
     (paths > 0 ? ` It refused ${paths} request(s) to paths outside the scope.` : "") +
@@ -151,6 +152,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
     (hostHeader > 0 ? ` It refused ${hostHeader} request(s) whose Host header names another site.` : "") +
     (overrides > 0 ? ` It refused ${overrides} request(s) in which a header, the query or the body asked for another method, path or site, or that could not be checked for it.` : "") +
     (guarded > 0 ? ` It did not open ${guarded} address(es) that look like they sign out or change something.` : "") +
+    (held > 0 ? ` It held back ${held} request(s) that could change something and could not be written down first.` : "") +
     (lost > 0 ? ` The session was lost during this step: ${lost} request(s) were not sent.` : "")
   );
 }

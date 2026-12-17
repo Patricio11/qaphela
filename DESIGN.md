@@ -277,6 +277,9 @@ does not nag once Docker is back.
   - **Changes to the target,** a panel on the scan page, unresolved first. One row per attempt with a word, never colour
     alone: Attempted, Not sent, Response received, Effect verified, No effect verified, Unresolved. "Response received" is never
     worded or coloured as a change or as a success. What needs nothing from a person is folded, with its number.
+  - **Requests of scanners and sign-ins** are in the same panel, folded under one line with their number and how many had no
+    answer. Inside, one row per address: sent, without an answer, held back. Nothing there asks for a person.
+    `/changes` has "Sign-in checks" for sign-ins that were tried outside a scan.
   - **Clean-up has its own word:** Pending, Removal checked, Needs a person, Removed according to (name). The last one
     is never shown like the second.
   - **What needs a person** says where to look, what to remove and how to check it. The target's page and the Dashboard

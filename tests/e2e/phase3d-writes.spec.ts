@@ -112,7 +112,7 @@ async function onlyOwnRecords(id: string) {
   for (const entry of sent) expect(entry.op === "create" || entry.record === "none" || own.has(entry.record ?? ""), JSON.stringify(entry)).toBe(true);
   // Every change and every POST of the recovery check was saved before it was sent, and nobody has to look after any.
   const saved = await query<{ id: string; state: string; cleanup: string }>("select id, state, cleanup from change_attempts where scan_id = $1", [id]);
-  const held = entries.filter((entry) => entry.decision === "allow" && (entry.kind === "write" || (entry.kind === "recovery" && entry.method !== "GET")));
+  const held = entries.filter((entry) => entry.decision === "allow" && (entry.kind === "write" || ((entry.kind === "recovery" || entry.kind === "login") && entry.method !== "GET")));
   expect(held.map((entry) => entry.change).sort()).toEqual(saved.filter((row) => row.state !== "not_sent").map((row) => row.id).sort());
   expect(saved.filter((row) => row.state === "attempted" || (row.state === "unresolved" && row.cleanup !== "removed"))).toEqual([]);
   // Nothing but reads outside the ledger, the sign-ins and the recovery of the throwaway account.

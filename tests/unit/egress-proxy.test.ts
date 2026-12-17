@@ -4,7 +4,8 @@ import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { proxyConfigFor } from "@/lib/scan/egress";
-import { createEgressProxy, createPacer, createSender, createTcpRelay, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry, hostHeaderAllowed, narrowed, relayPlan } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createPacer, createSender, signInWay, createTcpRelay, decide, DENIED_HEADER, type ProxyConfig, type ProxyLogEntry, hostHeaderAllowed, narrowed, relayPlan } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
 
 /**
  * The off-scope test at the proxy (Rule 1). Real sockets, no Docker: an in-scope upstream, an
@@ -479,7 +480,7 @@ describe("a connection that never opens", () => {
         } else res.end("welcome");
       });
     });
-    const send = createSender(config, { id: "1", label: "user A", origin: `http://slow.test:${port}`, kind: "json", checkPath: "/me", secret: "s" }, (entry) => log.push(entry));
+    const send = createSender(config, { id: "1", label: "user A", origin: `http://slow.test:${port}`, kind: "json", checkPath: "/me", secret: "s" }, (entry) => log.push(entry), undefined, signInWay({ label: "user A" }, testLedger().gate));
     const once = swallow(1);
     expect(await send({ method: "POST", path: "/login", headers: {}, body: "name=a" })).toMatchObject({ status: 200, body: "welcome" });
     expect(once()).toBe(2);
@@ -535,7 +536,15 @@ describe("fewer methods for one step", () => {
     const config = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "POST"] };
     const child = spawn(process.execPath, ["scanner-images/egress-proxy/proxy.ts"], { env: { ...process.env, QAPHELA_PROXY_CONFIG: JSON.stringify(config), QAPHELA_PROXY_PORT: String(own) } });
     let out = "";
-    child.stdout.on("data", (chunk) => (out += chunk));
+    const answered = new Set<string>();
+    // As the worker does: each POST is held until its entry is saved.
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+      for (const [, id = ""] of out.matchAll(/"event":"change","change":\{"id":"([^"]+)"/g)) if (!answered.has(id)) {
+        answered.add(id);
+        child.stdin.write(`${JSON.stringify({ cmd: "change", id, ok: true })}\n`);
+      }
+    });
     const says = (event: string, times: number) => vi.waitFor(() => expect(out.split(`"event":"${event}"`).length - 1).toBe(times), { timeout: 10_000 });
     const post = async () => (await viaProxy(own, `http://localhost:${port}/`, "POST", { "content-length": "0" })).status;
     try {
@@ -550,6 +559,7 @@ describe("fewer methods for one step", () => {
       await says("methods", 2);
       expect(await post()).toBe(200);
       expect(reached).toEqual(["POST", "GET", "POST"]);
+      expect(answered.size).toBe(2);
     } finally {
       child.kill();
       await close(upstream);

@@ -4,7 +4,7 @@ import type { Subject } from "@/lib/engine/access";
 import type { WriteInput } from "@/lib/engine/write-tests";
 import { createCanary } from "@/lib/writes/canaries";
 import { IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { createEgressProxy, createSender, createWriter, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, createSender, signInWay, createWriter, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type ChangeCheck, type ChangeEnd, ChangeGate, type HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { createWriteApp, WRITE_USERS } from "../fixtures/write-app.mjs";
@@ -60,7 +60,7 @@ export async function setup(recipes: WriteRecipe[], options: { fixed?: boolean; 
   const names = Object.keys(WRITE_USERS) as Name[];
   for (const name of names) {
     const identity = { id: name, label: name, origin, kind: "json" as const, loginPath: "/api/login", usernameField: "email", passwordField: "password", username: name, checkPath: "/me", secret: WRITE_USERS[name].password };
-    const session = new IdentitySession(identity, createSender(config, identity, write), () => 0);
+    const session = new IdentitySession(identity, createSender(config, identity, write, undefined, signInWay(identity, gate)), () => 0);
     await session.start();
     doors.set(name, createEgressProxy(config, write, undefined, { session, gate }));
   }

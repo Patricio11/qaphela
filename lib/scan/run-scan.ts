@@ -333,8 +333,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).`);
       for (const one of source.letThrough ?? []) proxyStep.logger.system(`Let through: ${one.write} (${sayPlaces(one)}).`);
       for (const one of source.allowed ?? []) proxyStep.logger.system(`Allowed by a person: ${one.place}. Reason: ${one.reason}`);
-      // Only a scan that may change something has a ledger. Without one the proxy sends no change at all.
-      if (now && (permission?.ok || state.recoveryCheck.recovery)) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: now.name, baseUrl });
+      // Every scan has a ledger: a sign-in is written down too, and what the scanners send on Deep. Without one the proxy sends nothing but reads.
+      const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
+      if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl });
       const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), sourceChanges: state.source?.changes, changes, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
