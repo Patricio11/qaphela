@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { IMAGES } from "@/lib/docker/images";
 import { normaliseNuclei } from "@/lib/engine/normalisers/nuclei";
 import { normaliseSchemathesis } from "@/lib/engine/normalisers/schemathesis";
 import { normaliseTestssl, testsslProblems } from "@/lib/engine/normalisers/testssl";
 import { normaliseZap } from "@/lib/engine/normalisers/zap";
 import { katanaCommand, parseKatanaOutput } from "@/lib/runners/katana";
-import { NUCLEI_NEVER_TAGS, nucleiCommand, parseNucleiOutput } from "@/lib/runners/nuclei";
+import { leftOut, needsRawRun, NUCLEI_NEVER_TAGS, nucleiCommand, parseNucleiOutput } from "@/lib/runners/nuclei";
+import { LEFT_OUT_FOR, NUCLEI_RAW_POSTS } from "@/lib/runners/nuclei-left-out";
+import { addressesOf, heldRequests } from "@/lib/runners/nuclei-templates";
 import { parseSchemathesisOutput, schemathesisCommand } from "@/lib/runners/schemathesis";
 import { parseTestsslOutput, testsslCommand } from "@/lib/runners/testssl";
 import { parseZapReport, ZAP_DISABLED_ACTIVE_RULES, zapCommand, zapEnv, zapIncludePaths, zapPlan } from "@/lib/runners/zap";
@@ -101,6 +105,70 @@ describe("nuclei runner", () => {
     // The list files are written at image build: Standard holds only GET, HEAD and OPTIONS templates, Deep adds POST, neither holds PUT or DELETE.
     expect(valueAfter(standard, "-templates")).toBe("/opt/nuclei-templates/standard.txt");
     expect(valueAfter(deep, "-templates")).toBe("/opt/nuclei-templates/deep.txt");
+    // Or nuclei drops every template that reads a helper file, and says nothing about it.
+    for (const cmd of [standard, deep]) expect(valueAfter(cmd, "-update-template-dir")).toBe("/opt/nuclei-templates");
+  });
+
+  it("gives the raw templates the port in writing, in a run of their own, and takes the usual one out of the results again", () => {
+    const command = (raw: boolean, intrusive = false) => nucleiCommand({ urls: ["https://shop.test/"], proxyUrl: "http://egress:8080", intrusive, raw });
+    expect(valueAfter(command(false), "-u")).toBe("https://shop.test/");
+    expect(["https://shop.test/", "http://shop.test:80/", "http://localhost:3000/"].map(needsRawRun)).toEqual([true, true, false]);
+    const templates = (intrusive: boolean) => valueAfter(command(true, intrusive), "-templates")?.split(",") ?? [];
+    expect(templates(false)).toContain("/opt/nuclei-templates/http/cves/2021/CVE-2021-43798.yaml");
+    expect(templates(true).length).toBeGreaterThan(templates(false).length);
+    // The raw ones that POST are in neither run.
+    for (const raw of [true, false]) expect(valueAfter(command(raw, true), "-exclude-id")?.split(",")).toEqual(expect.arrayContaining(NUCLEI_RAW_POSTS));
+    expect(NUCLEI_RAW_POSTS).toContain("CVE-2021-30118"); // uploads a file
+    expect(valueAfter(command(true), "-exclude-tags")).toBe(valueAfter(command(false), "-exclude-tags"));
+    const given = (url: string) => valueAfter(nucleiCommand({ urls: [url], proxyUrl: "http://egress:8080", intrusive: false, raw: true }), "-u");
+    expect(given("https://shop.test/app/")).toBe("https://shop.test:443/app/");
+    expect(given("http://shop.test/")).toBe("http://shop.test:80/");
+    expect(given("http://localhost:4393/")).toBe("http://localhost:4393/");
+    expect(given("http://[::1]/")).toBe("http://[::1]:80/");
+    const read = (url: string) => parseNucleiOutput(JSON.stringify({ "template-id": "x", "matched-at": `${url}a?to=http://b.test:80/`, url }))[0];
+    expect(read("https://shop.test:443/")).toMatchObject({ url: "https://shop.test/", matchedAt: "https://shop.test/a?to=http://b.test:80/" });
+    expect(read("http://[::1]:80/")?.url).toBe("http://[::1]/");
+    for (const url of ["http://shop.test:443/", "https://shop.test:80/", "http://shop.test:8080/", "http://shop.test:4393/"]) expect(read(url)?.url).toBe(url);
+  });
+
+  it("leaves out a template whole when the guard would refuse a part of it", () => {
+    const command = (intrusive: boolean) => valueAfter(nucleiCommand({ urls: ["http://localhost:4393/"], proxyUrl: "http://egress:8080", intrusive }), "-exclude-id")?.split(",");
+    // Each of these makes something on the target first. Its last request, which takes that away again, is one the guard refuses.
+    for (const id of ["CVE-2025-57819", "CVE-2024-3848", "CVE-2026-116692", "gradio-ssrf"]) for (const intrusive of [true, false]) expect(command(intrusive), id).toContain(id);
+    expect(leftOut(false).map((one) => one.id)).toContain("CVE-2018-1000861");
+    expect(leftOut(false).length).toBeLessThan(leftOut(true).length);
+    // Probes that the guard lets through are not on the list.
+    for (const id of ["top-xss-params", "yishaadmin-lfi", "wordpress-disable-comments", "CVE-2021-43778", "CVE-2023-1892"]) expect(command(true), id).not.toContain(id);
+  });
+
+  it("has a list that belongs to this image and these words of the guard", () => {
+    const guard = createHash("sha256").update(readFileSync("scanner-images/egress-proxy/guard.ts", "utf8").replace(/\r/g, "")).digest("hex");
+    expect(LEFT_OUT_FOR, "run npm run nuclei:left-out").toEqual({ image: IMAGES.nuclei.ref, guard });
+  });
+
+  it("reads the addresses of a template in both forms", () => {
+    const template = `id: x
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/a/delete?x=1"
+      - '{{RootURL}}/b'
+      - http://{{Hostname}}/c
+      - "{{Scheme}}://{{Hostname}}/h"
+  - raw:
+      - |
+        POST /d/remove HTTP/1.1
+        Host: {{Hostname}}
+
+        POST is a word, {"name": "/e/delete"}
+      - |
+        GET {{BaseURL}}/f
+    matchers:
+      - type: word
+        words:
+          - "/g/delete"`;
+    expect(addressesOf(template)).toEqual(["/a/delete?x=1", "/b", "/c", "/h", "/d/remove", "/f"]);
+    expect(heldRequests(template)).toEqual(["/a/delete?x=1", "/d/remove"]);
   });
 });
 

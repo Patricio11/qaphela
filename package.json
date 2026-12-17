@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=.env db/migrate.ts",
     "db:reset": "tsx --env-file=.env db/reset.ts",
-    "images:build": "tsx scanner-images/build.ts"
+    "images:build": "tsx scanner-images/build.ts",
+    "nuclei:left-out": "tsx scripts/nuclei-left-out.ts"
   },
   "dependencies": {
     "dockerode": "^5.0.1",

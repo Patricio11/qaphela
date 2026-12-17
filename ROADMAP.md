@@ -443,8 +443,15 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       the source reader refuses, by name and with a reason, and it is audited. Never one that deletes, pays,
       sends a message or changes another system (Rule 7).
       *Built and reviewed 2026-12-16.*
-- [ ] **Scanner probes that the guard holds back**, about 50 of nuclei's on one Deep scan. Find the ones
+- [x] **Scanner probes that the guard holds back**, about 50 of nuclei's on one Deep scan. Find the ones
       that are false alarms. The guard is not loosened to win coverage.
+      *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
+      a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
+      not send without saying so now run.*
+- [ ] **Deep sends probes that write (found 2026-12-17, to be decided).** About 200 of nuclei's templates upload
+      a file or make an account on a target that has the flaw, and most do not take it away again. That does
+      not fit "writes only on a target marked disposable", and the Deep confirmation does not say it. 14 raw
+      templates with a POST are held back until this is decided.
 - [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
       keeping the scan worker waiting.
 - [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.

@@ -11,7 +11,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import type http from "node:http";
-import { actionLabel, decodedPath, readings, saysChange, saysEnd, withoutPasswordReset } from "./guard.ts";
+import { actionLabel, decodedPath, harmlessProbe, readings, saysChange, saysEnd, withoutPasswordReset } from "./guard.ts";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
 import { decidesRoute } from "./routing-names.ts";
 
@@ -216,6 +216,7 @@ export function guardReason(path: string, avoid: string[] = []): string | null {
  * works for everybody. A visitor has no session to end, and the page to reset a password is theirs to see.
  */
 export function visitorGuardReason(path: string): string | null {
+  if (harmlessProbe(path)) return null;
   return guardReason(withoutPasswordReset(path)) === CHANGES_REASON ? CHANGES_REASON : null;
 }
 

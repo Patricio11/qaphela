@@ -469,6 +469,8 @@ export function createEgressProxy(
 
     const upstreamHost = decision.upstreamHost;
     const headers = forwardHeaders(req.headers);
+    // Some tools have to be given the usual port in writing. A browser leaves it out, so the target is asked as by a browser.
+    if (typeof headers.host === "string") headers.host = headers.host.replace(target.secure ? /:443$/ : /:80$/, "");
     const toolHeaders = { ...headers };
     session?.apply(headers);
     // Judged as they will be sent, the session's own headers included.
@@ -662,7 +664,8 @@ export function createEgressProxy(
       return;
     }
 
-    client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    // A client has to ignore a length here (RFC 9110, 9.3.6). The raw sender of nuclei does not: without one it waits for a body until the tunnel closes, and sends nothing.
+    client.write("HTTP/1.1 200 Connection Established\r\ncontent-length: 0\r\n\r\n");
     const name = normaliseHost(host);
     client.setTimeout(idleMs, () => client.destroy());
     // The first byte says what the tunnel carries: 0x16 opens a TLS handshake, a letter opens an HTTP request. Nothing else goes out.

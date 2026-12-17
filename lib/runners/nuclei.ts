@@ -7,6 +7,10 @@
  *   - anything that is not plain HTTP (it could not go through the egress proxy)
  *   - interactsh, the hosted out-of-band service (`-no-interactsh`)
  *
+ *   - any template with a request that the egress proxy's guard refuses (nuclei-left-out.ts). Refusing
+ *     only that one request cut such a probe in half: it made its record, and could not remove it again
+ *   - raw templates that POST. They never worked behind the proxy before, and some upload a file. Whether
+ *     Deep may do that at all is an open question (ROADMAP, 3F)
  *   - any template that sends PUT, DELETE, PATCH or another method that overwrites or deletes
  *
  * Which templates a profile runs is a list file written when the image is built, where every
@@ -18,6 +22,8 @@
  *   Deep      the whole HTTP set, `intrusive` included, limited to GET, HEAD, OPTIONS and POST
  */
 
+import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
+
 const TEMPLATES = "/opt/nuclei-templates";
 
 export const NUCLEI_NEVER_TAGS = ["dos", "fuzz", "bruteforce", "default-login", "osint", "local"];
@@ -25,11 +31,18 @@ export const NUCLEI_NEVER_TAGS = ["dos", "fuzz", "bruteforce", "default-login", 
 /** Written when the image is built. See the Dockerfile for what each holds. */
 export const NUCLEI_TEMPLATE_LISTS = { standard: `${TEMPLATES}/standard.txt`, deep: `${TEMPLATES}/deep.txt` };
 
+/** Makes the target's server fetch from a hosted out-of-band service that is written into the template. */
+const THIRD_PARTY = ["gradio-ssrf"];
+
+export const leftOut = (intrusive: boolean) => NUCLEI_LEFT_OUT.filter((one) => intrusive || one.standard);
+
 export interface NucleiOptions {
   urls: string[];
   proxyUrl: string;
   /** True on the Deep profile: the whole HTTP template set, intrusive templates included. */
   intrusive: boolean;
+  /** Only the templates that write their requests byte by byte, with the port in writing. See `needsRawRun`. */
+  raw?: boolean;
   rateLimit?: number;
 }
 
@@ -38,7 +51,14 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-proxy",
     options.proxyUrl,
     "-templates",
-    options.intrusive ? NUCLEI_TEMPLATE_LISTS.deep : NUCLEI_TEMPLATE_LISTS.standard,
+    options.raw
+      ? NUCLEI_RAW.filter((one) => options.intrusive || one.standard).map((one) => one.path).join(",")
+      : options.intrusive ? NUCLEI_TEMPLATE_LISTS.deep : NUCLEI_TEMPLATE_LISTS.standard,
+    // Without this nuclei does not take the folder for its own, refuses to read the helper files in it, and drops every template that has one.
+    "-update-template-dir",
+    TEMPLATES,
+    "-exclude-id",
+    [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...NUCLEI_RAW_POSTS].join(","),
     "-type",
     "http",
     "-exclude-tags",
@@ -61,9 +81,24 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-max-host-error",
     "100000",
   ];
-  for (const url of options.urls) args.push("-u", url);
+  for (const url of options.urls) args.push("-u", options.raw ? withPort(url) : url);
   return args;
 }
+
+/**
+ * When an address has no port, nuclei makes an empty one for its raw templates, such as the one for
+ * CVE-2021-43798, and sends nothing. So they get a run of their own, with the port in writing. The others do
+ * not: they would look for a file called `shop.test:443.zip`.
+ */
+export const needsRawRun = (url: string): boolean => new URL(url).port === "";
+
+function withPort(url: string): string {
+  const { protocol, hostname, port, pathname, search } = new URL(url);
+  return `${protocol}//${hostname}:${port || (protocol === "https:" ? 443 : 80)}${pathname}${search}`;
+}
+
+/** The address as everybody else writes it, so that a finding stays the same finding. */
+const withoutPort = (url: string) => url.replace(/^(http:\/\/[^/?#]*):80(?=[/?#]|$)|^(https:\/\/[^/?#]*):443(?=[/?#]|$)/i, "$1$2");
 
 export interface NucleiResult {
   templateId: string;
@@ -120,8 +155,8 @@ export function parseNucleiOutput(stdout: string): NucleiResult[] {
       cvssVector: str(classification["cvss-metrics"]),
       matcherName: str(row["matcher-name"]),
       extracted: strings(row["extracted-results"]),
-      matchedAt,
-      url: str(row.url) ?? matchedAt,
+      matchedAt: withoutPort(matchedAt),
+      url: withoutPort(str(row.url) ?? matchedAt),
       request: str(row.request),
       response: str(row.response),
     });

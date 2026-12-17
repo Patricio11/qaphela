@@ -101,6 +101,24 @@ export function visitorLabel(label: string): boolean {
   return !newPassword(words) && !(saysEnd(words) && !saysChange(label, true));
 }
 
+/**
+ * Probes of nuclei that the words above would refuse, though they change nothing on any application,
+ * whatever it is. Letter by letter as nuclei sends them, so that no other address gets through with them.
+ * Not here, on purpose: one that is only harmless on the product it was written for.
+ */
+const HARMLESS_PROBES = new Set([
+  // The front page with eight odd parameters, to see whether one comes back unescaped.
+  `/?${list("month page_id password terms token type unsubscribe_token year").map((name) => `${name}=%27%3E%22%3Csvg%2Fonload=confirm%28%27${name}%27%29%3E`).join("&")}`,
+  // Each reads one file. `delete=0` says to leave it where it is.
+  "/glpi/plugins/barcode/front/send.php?file=../../../../../../../../etc/passwd",
+  "/admin/File/DownloadFile?filePath=wwwroot/..././/..././/..././/..././/..././/..././/..././/..././etc/passwd&delete=0",
+  // The statistics of a job that is called PurgeJob.
+  "/metrics/ActiveStorage::PurgeJob?period=%22%3E%3Cimg/src/onerror=alert(document.domain)%3E",
+]);
+/** The text file that comes with a WordPress plugin, such as `disable-comments`. It tells the version. */
+const PLUGIN_README = /^\/wp-content\/plugins\/[a-z0-9-]+\/readme\.txt$/;
+export const harmlessProbe = (path: string): boolean => HARMLESS_PROBES.has(path) || PLUGIN_README.test(path);
+
 /** A route as the source has it. `rest`: its last part takes any number of segments, with `any` also none. */
 export interface RoutePattern {
   route: string;

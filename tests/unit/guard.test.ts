@@ -50,6 +50,25 @@ describe("what a link says", () => {
   });
 });
 
+describe("scanner probes that change nothing on any application", () => {
+  const month = `/?${["month", "page_id", "password", "terms", "token", "type", "unsubscribe_token", "year"].map((name) => `${name}=%27%3E%22%3Csvg%2Fonload=confirm%28%27${name}%27%29%3E`).join("&")}`;
+  const file = "/admin/File/DownloadFile?filePath=wwwroot/..././/..././/..././/..././/..././/..././/..././/..././etc/passwd&delete=0";
+  const probes = [month, file, "/glpi/plugins/barcode/front/send.php?file=../../../../../../../../etc/passwd", "/metrics/ActiveStorage::PurgeJob?period=%22%3E%3Cimg/src/onerror=alert(document.domain)%3E", "/wp-content/plugins/disable-comments/readme.txt"];
+  it("are let through for a visitor, and never while signed in", () => {
+    for (const address of probes) {
+      expect(visitorGuardReason(address), address).toBeNull();
+      expect(guardReason(address), address).not.toBeNull();
+    }
+  });
+  it("and nothing that only looks like them", () => {
+    for (const address of [
+      file.replace("delete=0", "delete=1"), `${file}&delete=1`, `${month}&action=delete`, "/?unsubscribe_token=7", "/glpi/plugins/barcode/front/send.php", "/send.php?file=../../../../../../../../etc/passwd",
+      "/metrics/ActiveStorage::PurgeJob", "/wp-content/plugins/disable-comments/", "/wp-content/plugins/disable-comments/readme.txt?x=1", "/wp-content/plugins/disable-comments/readme.txt/", "/wp-content/plugins/a/delete/readme.txt",
+      "/wp-content/plugins/whizz/plugins/delete-plugin.php", "/delete/readme.txt", "/x/wp-content/plugins/disable-comments/readme.txt",
+    ]) expect(visitorGuardReason(address), address).not.toBeNull();
+  });
+});
+
 describe("routes that the source says change something", () => {
   const changes: SourceChange[] = [
     { route: "/offers/{id}", why: "db.insert(trials) in lib/offers.ts", except: [{ route: "/offers/list" }] },
@@ -116,6 +135,12 @@ describe("the guard in front of a real application, for a visitor", () => {
     expect(log.filter((entry) => entry.decision === "deny").map((entry) => entry.reason)).toEqual([expect.stringContaining("db.insert(trials) in lib/offers.ts"), expect.stringContaining("Delete this note"), expect.stringContaining("Notiz löschen")]);
 
     expect([...encodings]).toEqual(["identity"]);
+
+    // What the source says goes before the probes that are let through by their address.
+    const probe = "/wp-content/plugins/disable-comments/readme.txt";
+    const strict = await listen(createEgressProxy({ allow: [{ host: "127.0.0.1", port }], sourceChanges: [{ route: "/wp-content/{rest}", rest: "some", why: "x" }] }, () => {}));
+    expect(await open(proxy, port, probe)).toBe(200);
+    expect(await open(strict, port, probe)).toBe(403);
 
     // Without the source, the one with the harmless name is opened. That is the limit the scan page states.
     const blind = await listen(createEgressProxy({ allow: [{ host: "127.0.0.1", port }] }, () => {}, undefined, { learned: new Map() }));

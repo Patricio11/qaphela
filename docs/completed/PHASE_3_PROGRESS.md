@@ -716,3 +716,34 @@ are refused.
 - **A POST to another system does not count,** as with Next.js, because many only read that way.
 - **Volt and Folio pages** are only read as templates, or not at all.
 - **Other frameworks,** such as Symfony, Yii, Django and Rails, are not read. The scan page says so.
+
+## 3F: nuclei's probes that the guard held back (built 2026-12-17, reviewed)
+
+All addresses of the 10,422 templates of Deep were put through the guard, and both profiles were run in full
+against a server that writes down what arrives, on a network without a way out.
+
+- **What was held back:** 85 addresses in 76 templates. Most rightly so: they delete, reset a site, or send a
+  text message to a real number.
+- **False alarms, now let through** by their exact address, for a visitor only: the `readme.txt` of a WordPress
+  plugin, one request with odd parameters for the front page, two that read a file, and the statistics page of a
+  job called PurgeJob. The rule: harmless on any application, and not only on the product it is meant for.
+- **Probes cut in half:** 39 templates had a part refused and a part sent. One put a cron job into FreePBX, and
+  the guard then refused the request that takes it out. So 68 templates with a refused part are now left out
+  whole. `lib/runners/nuclei-left-out.ts` lists them, and `npm run nuclei:left-out` writes that list again. A test
+  fails when the image or the guard's words change without it. The step says how many were left out.
+- **Templates that never ran, without a word:**
+  - 251 were dropped, because nuclei would not read its own helper files. Among them were 237 version checks of
+    WordPress plugins and the check for CVE-2021-43798 (Grafana).
+  - About 60 raw templates were never sent. nuclei waited for a body after the proxy's answer to `CONNECT`, and
+    for a target without a port in its address it made an empty one. The proxy now gives a length, and these
+    templates get a short run of their own with the port in writing.
+- **On Deep the guard now refuses 5 requests** where it was 48. All five ask for the front page with many odd
+  parameters, one of them called `delete`, `remove`, `cancel` or `reset`. They stay refused.
+
+### What it still cannot do
+
+- **Deep sends probes that write.** About 200 templates upload a file or make an account where the flaw is there.
+  This was so before. It waits for a decision (ROADMAP, 3F), and so do 14 raw templates with a POST.
+- **The 68 that are left out are not checked by nuclei,** among them CVE-2018-1000861 (Jenkins) and CVE-2025-10035
+  (GoAnywhere) on Standard. The scan's log names them.
+- **Templates that need a sign-in or an outside listener** are still not sent, as nuclei has neither here.

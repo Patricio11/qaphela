@@ -161,6 +161,20 @@ describe("egress proxy", () => {
     expect(log.slice(-2).map((e) => e.reason)).toEqual(["the tunnel carries neither TLS nor HTTP", "absolute URL inside a tunnel"]);
   });
 
+  it("answers CONNECT with a length, or the raw sender of nuclei waits for a body and sends nothing", async () => {
+    const socket = net.connect(proxyPort, "127.0.0.1", () => socket.write(`CONNECT target.test:${inScopePort} HTTP/1.1\r\n\r\n`));
+    const head = await new Promise<string>((resolve) => socket.once("data", (chunk) => resolve(chunk.toString())));
+    socket.destroy();
+    expect(head).toBe("HTTP/1.1 200 Connection Established\r\ncontent-length: 0\r\n\r\n");
+  });
+
+  it("leaves the usual port out of the Host header, as a browser does, and no other port", async () => {
+    for (const [sent, seen] of [["target.test:80", "target.test"], ["target.test:443", "target.test:443"], ["target.test:8080", "target.test:8080"]] as const) {
+      expect((await viaProxy(proxyPort, `http://target.test:${inScopePort}/host`, "GET", { host: sent })).status).toBe(200);
+      expect(seenInScope.at(-1)).toMatchObject({ url: "/host", host: seen });
+    }
+  });
+
   it("refuses a Host header for a site that is not registered, plain and in a tunnel, and lets a reserved name through", async () => {
     const before = seenInScope.length;
     const reply = await viaProxy(proxyPort, `http://target.test:${inScopePort}/`, "GET", { host: "neighbour.example" });
