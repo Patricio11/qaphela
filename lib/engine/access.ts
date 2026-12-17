@@ -36,6 +36,8 @@ export interface Subject {
   markers: string[];
   username?: string;
   checkUrl?: string;
+  /** It signs in with a password and no second step. */
+  passwordOnly?: boolean;
 }
 
 /** An address that answered somebody during the crawl. */
@@ -113,6 +115,8 @@ export interface AccessResult {
   recordsCompared: number;
   /** Private texts that reached an account without a role, so that only a person can say whether it may. */
   waiting: number;
+  /** Addresses that gave an account its own private text. For the test of the second sign-in step. Held in memory only. */
+  holding: { owner: string; url: string; texts: string[] }[];
   /** Plain sentences about what could not be judged. */
   notes: string[];
 }
@@ -198,7 +202,12 @@ class Comparison {
     if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
     if (this.requests >= MAX_REQUESTS) notes.push(`This step stops at ${MAX_REQUESTS} requests and reached that. What was not asked is marked Not tested.`);
     if (ended.size > 0) notes.push(`${this.identities.filter((s) => ended.has(s.id)).map((s) => s.label).join(", ")} lost its session on the way. What was not asked after that is marked Not tested.`);
-    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, notes };
+    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
+  }
+
+  /** Plain addresses only: one that needs a header of its own says nothing without it. */
+  private holding(): AccessResult["holding"] {
+    return [...this.candidates.values()].filter((one) => Object.keys(one.headers).length === 0).flatMap((one) => [...one.owners].map(([owner, texts]) => ({ owner, url: one.url, texts })));
   }
 
   // ---------------------------------------------------------------- asking

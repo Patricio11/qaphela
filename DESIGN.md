@@ -337,6 +337,10 @@ does not nag once Docker is back.
   proven. Open questions say "Needs a decision". Order: not expected, then records that more than
   their owner can open, then other questions, then the rest. "Not expected" opens the finding. It scrolls inside itself at 360px.
 
+- **The second sign-in step (Phase 3E).** Nothing new to fill in. It is tested with the session of an identity that has
+  two-factor codes, and the step says what was tested. On the access table, an administrator's account that signs in with
+  a password alone gets a sentence that asks a person to decide. It is never shown as a finding.
+
 - **Attack path (Phase 5).** A numbered list of steps, each linking to its finding and evidence, with
   the link to the next step marked Proven, Supported or Unproven in words. A drawing of the same
   steps sits beside it and is never the only way to read it. The parts' own severities are always

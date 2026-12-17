@@ -412,21 +412,21 @@ not create; and no credential is in any log, exchange or finding.
 
 *Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
 listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
-3E and the rest of 3F are open. The Laravel route inventory is built and reviewed.*
+The rest of 3F is open. 3E is built and approved. The Laravel route inventory is built and reviewed.*
 
 *What is left of 3F (2026-12-17): frameworks other than Next.js and Laravel, the review of nuclei's templates by a
 person, and step 7 (UAT), which waits for a decision on Rule 7. The last three items that waited for nothing,
 installed packages, recovery and write tests, are built and approved.*
 
 ### 3E. The second sign-in step (added 2026-12-16)
-*Small, and on its own: 3A to 3D do not wait for it.*
-- [ ] **Can it be skipped?** For an identity with two-factor codes: after the password and before the
+*Small, and on its own: 3A to 3D do not wait for it.* *Built and approved 2026-12-18.*
+- [x] **Can it be skipped?** For an identity with two-factor codes: after the password and before the
       code, does the session already open a signed-in page, or an address the access table knows? The
       proof is the identity's private text in the answer, with the full sign-in as the control.
-- [ ] **Does a code work twice**, and does one from an earlier time step still work after a newer one?
-- [ ] An identity whose role is elevated and that signs in without a second step is listed for a person
+- [x] **Does a code work twice**, and does one from an earlier time step still work after a newer one?
+- [x] An identity whose role is elevated and that signs in without a second step is listed for a person
       to judge. It is not a finding by itself.
-- [ ] Both copies of the planted app get the cases. The fixed copy stays silent.
+- [x] Both copies of the planted app get the cases. The fixed copy stays silent.
 
 ### 3F. Closing the limits of 3D (added 2026-12-16)
 *What 3D left open, so that it is not lost. The first item is built for Next.js and Laravel.*

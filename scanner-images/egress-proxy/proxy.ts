@@ -33,6 +33,7 @@ import { checkRecovery, type Mail } from "./recovery-check.ts";
 import { type LeftToken, type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
 import { type FormToken, isLocalHost, isUpload, withPart } from "./recipes.ts";
 import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
+import { checkSecondStep, type PrivatePage, type SecondStepFacts } from "./second-step.ts";
 import { checkSession, type SessionFacts } from "./session-check.ts";
 
 export interface AllowedOrigin {
@@ -1343,6 +1344,8 @@ export type ProxyCommand =
   | { cmd: "probe"; id: string; as: string | null; url: string; headers?: Record<string, string>; key?: string }
   /** Sign the identity in once more and test that session, its end included. */
   | { cmd: "session-check"; id: string }
+  /** Test its second sign-in step: can it be skipped, and does a code work twice. `pages`: where its private texts were seen. */
+  | { cmd: "second-step"; id: string; pages: PrivatePage[] }
   /** Test the recovery of the throwaway account this proxy was started with. */
   | { cmd: "recovery-check" }
   /** Open the raw TCP relays for the step that needs them, or close them. */
@@ -1373,6 +1376,8 @@ export type ProxyReply =
   | ({ event: "answer"; id: string; ok: true; key?: string } & AskAnswer)
   | { event: "session-facts"; id: string; ok: true; facts: SessionFacts }
   | { event: "session-facts"; id: string; ok: false; reason: string }
+  | { event: "second-step"; id: string; ok: true; facts: SecondStepFacts }
+  | { event: "second-step"; id: string; ok: false; reason: string }
   | { event: "recovery-facts"; id: "recovery"; ok: true; facts: RecoveryFacts }
   | { event: "recovery-facts"; id: "recovery"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
@@ -1500,6 +1505,14 @@ if (rawConfig) {
       facts.then(
         (got) => write({ event: "session-facts", id, ok: true, facts: got }),
         (error: unknown) => write({ event: "session-facts", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),
+      );
+    } else if (command.cmd === "second-step") {
+      const { id, pages } = command;
+      const identity = sessions.get(id)?.config;
+      const facts = identity ? checkSecondStep(identity, pages, createSender(config, identity, write, undefined, way(identity)), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));
+      facts.then(
+        (got) => write({ event: "second-step", id, ok: true, facts: got }),
+        (error: unknown) => write({ event: "second-step", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),
       );
     } else if (command.cmd === "ask" || command.cmd === "probe") {
       const { id, as, url, headers } = command;

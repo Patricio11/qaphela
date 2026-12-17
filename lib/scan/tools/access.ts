@@ -16,7 +16,7 @@ export const accessStep: ToolStep = async (env) => {
   if (ids.length === 0) throw new StepSkip("Not run: no identity is signed in, so there is nobody to compare.");
 
   const [identities, rules] = await Promise.all([
-    db.select({ id: scanIdentities.id, label: scanIdentities.label, role: scanIdentities.role, settings: scanIdentities.settings }).from(scanIdentities).where(and(eq(scanIdentities.targetId, env.targetId), inArray(scanIdentities.id, ids))).orderBy(scanIdentities.createdAt),
+    db.select({ id: scanIdentities.id, label: scanIdentities.label, role: scanIdentities.role, kind: scanIdentities.kind, settings: scanIdentities.settings }).from(scanIdentities).where(and(eq(scanIdentities.targetId, env.targetId), inArray(scanIdentities.id, ids))).orderBy(scanIdentities.createdAt),
     db.select().from(accessRules).where(eq(accessRules.targetId, env.targetId)),
   ]);
   const origin = new URL(env.baseUrl).origin;
@@ -25,7 +25,7 @@ export const accessStep: ToolStep = async (env) => {
 
   const subjects = await withRoles(env, [
     { id: null, label: "Signed out", role: "", markers: [] },
-    ...identities.map((i) => ({ id: i.id, label: i.label, role: i.role, markers: i.settings.markers ?? [], username: i.settings.username, checkUrl: origin + i.settings.checkPath })),
+    ...identities.map((i) => ({ id: i.id, label: i.label, role: i.role, markers: i.settings.markers ?? [], username: i.settings.username, checkUrl: origin + i.settings.checkPath, passwordOnly: (i.kind === "form" || i.kind === "json") && !i.settings.otpField })),
   ] satisfies Subject[]);
   for (const { label, evidence } of env.state.roles.values()) for (const sentence of evidence) env.log.system(`${label}: ${sentence}`);
 
@@ -45,6 +45,7 @@ export const accessStep: ToolStep = async (env) => {
   });
   if (env.signal.aborted) throw new StepError("Cancelled.");
 
+  env.state.holding = result.holding;
   for (const note of new Set(result.notes)) env.log.system(note);
   const written = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && entry.kind !== "login" && entry.method !== "GET");
   // It cannot happen: the proxy makes every one of these a GET. If it ever does, the scan must say so.

@@ -86,7 +86,7 @@ const numbered = (whole: string, hex: string | undefined, dec: string | undefine
   const code = hex ? parseInt(hex, 16) : Number(dec);
   return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
 };
-const decodeEntities = (text: string) =>
+export const decodeEntities = (text: string) =>
   text.replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, numbered).replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/gi, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 function attribute(tag: string, name: string): string | null {
@@ -269,6 +269,12 @@ function carried(value: unknown, depth = 0): Record<string, string> {
   return Object.fromEntries(Object.entries(value).flatMap(([name, v]) => (typeof v === "string" ? (CARRIED.test(name) ? [[name, v]] : []) : Object.entries(carried(v, depth + 1)))));
 }
 
+/** What makes a request signed in. Inside the proxy only. */
+interface Carrying {
+  cookies: Record<string, string>;
+  headers: Record<string, string>;
+}
+
 /** The code was not taken. It may have been used a moment ago, by a check or by the scan before, so one more try with the next code is fair. */
 class CodeRefused extends Error {}
 
@@ -289,6 +295,11 @@ export class IdentitySession {
   /** For the session check: what was in the jar before the password was sent, and the attributes of each cookie the target set. */
   private before: Record<string, string> = {};
   private readonly issued = new Map<string, string[]>();
+  /** For the test of the second step: send this code and no other, or stop after the password. */
+  private trial: { code: string } | "password" | null = null;
+  /** What the answer to the password held that could be a token. */
+  private halfTokens: string[] = [];
+  private lastStatus = 0;
   private logins = 0;
   private lastCheck = 0;
   private checking: Promise<boolean> | null = null;
@@ -346,6 +357,7 @@ export class IdentitySession {
     const headers: http.OutgoingHttpHeaders = { ...request.headers };
     if (signedIn) this.apply(headers);
     const response = await this.send({ ...request, headers: headers as Record<string, string> });
+    this.lastStatus = response.status;
     if (signedIn) {
       this.jar.absorb(response.headers["set-cookie"], this.now());
       for (const line of response.headers["set-cookie"] ?? []) {
@@ -376,6 +388,47 @@ export class IdentitySession {
   async opensWith({ cookies, headers }: { cookies: Record<string, string>; headers: Record<string, string> }): Promise<boolean> {
     const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
     return this.looksSignedIn(await this.send({ method: "GET", path: this.config.checkPath, headers: { accept: "*/*", ...headers, ...(cookie ? { cookie } : {}) } }));
+  }
+
+  /** One address with exactly these credentials. Nothing the answer sets is kept. */
+  open(path: string, { cookies, headers }: Carrying): Promise<ReceivedResponse> {
+    const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+    return this.send({ method: "GET", path, headers: { accept: "*/*", ...headers, ...(cookie ? { cookie } : {}) } });
+  }
+
+  /**
+   * Sign in with this code, once. False: it was refused. Throws where that cannot be told, as when the
+   * application asks to wait or is out of order.
+   */
+  async signInWith(code: string): Promise<boolean> {
+    this.trial = { code };
+    const unclear = () => this.lastStatus === 429 || this.lastStatus >= 500;
+    try {
+      await this.signInOnce();
+      const opened = this.looksSignedIn(await this.check(true));
+      if (!opened && unclear()) throw new Error(`the application answered ${this.lastStatus}`);
+      return opened;
+    } catch (error) {
+      if (error instanceof CodeRefused && !unclear()) return false;
+      throw error;
+    } finally {
+      this.trial = null;
+    }
+  }
+
+  /** Send the password and no code. Returns what that gave to carry on with: cookies, and each text of the answer that could be a token. */
+  async passwordOnly(): Promise<Carrying[]> {
+    this.trial = "password";
+    this.halfTokens = [];
+    try {
+      await this.signInOnce();
+    } catch {
+      return []; // The password alone gave nothing. Whether it is right is told by the sign-in with a code.
+    } finally {
+      this.trial = null;
+    }
+    const cookies = this.jar.all();
+    return [...(Object.keys(cookies).length > 0 ? [{ cookies, headers: {} }] : []), ...[...new Set(this.halfTokens)].slice(0, 4).map((token) => ({ cookies, headers: { authorization: `Bearer ${token}` } }))];
   }
 
   /** Sign out, as the button on the page would. Returns the status. */
@@ -435,7 +488,7 @@ export class IdentitySession {
     this.logins++;
     if (kind === "json") {
       let response = await this.request(
-        { method: "POST", path: loginPath, headers: { "content-type": "application/json", accept: "application/json", origin }, body: JSON.stringify({ [usernameField]: username, [passwordField]: secret, ...(this.otp && !otpPath ? { [otpField]: await this.code() } : {}) }) },
+        { method: "POST", path: loginPath, headers: { "content-type": "application/json", accept: "application/json", origin }, body: JSON.stringify({ [usernameField]: username, [passwordField]: secret, ...(this.otp && !otpPath && this.trial !== "password" ? { [otpField]: await this.code() } : {}) }) },
         true,
       );
       const read = (text: string): unknown => {
@@ -446,6 +499,10 @@ export class IdentitySession {
         }
       };
       let parsed = read(response.body);
+      if (this.trial === "password") {
+        this.halfTokens = [...(this.config.tokenField ? [this.config.tokenField] : []), ...TOKEN_PLACES].flatMap((place) => readPath(parsed, place) ?? []).concat(Object.values(carried(parsed)).filter((value) => value.length >= 16 && !/\s/.test(value)));
+        return;
+      }
       if (this.otp && otpPath) {
         // Some servers answer the password with an error status that asks for the code. Without anything to carry on with, it is a plain refusal.
         const carry = carried(parsed);
@@ -475,13 +532,14 @@ export class IdentitySession {
     fields.set(passwordField, secret);
     this.before = this.jar.all();
     const together = this.otp !== null && form.fields.includes(otpField);
-    if (together) fields.set(otpField, await this.code());
+    if (together && this.trial !== "password") fields.set(otpField, await this.code());
     const response = await this.request(
       { method: "POST", path: action.pathname + action.search, headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html", origin, referer: origin + loginPath }, body: fields.toString() },
       true,
     );
     if (response.status >= 400) throw new (together ? CodeRefused : Error)(`The sign-in form answered ${response.status}. Check the field names and the password${together ? ", and the setup key" : ""}.`);
     const landed = await this.follow(response);
+    if (this.trial === "password") return;
     if (together && findLoginForm(landed.body, otpField)) throw new CodeRefused("The sign-in form came back after the password and the code. Check the password and the setup key.");
     if (this.otp && !together) await this.answerCode(landed, otpField);
   }
@@ -490,6 +548,7 @@ export class IdentitySession {
   private async code(): Promise<string> {
     const { otp } = this;
     if (!otp) throw new Error("No setup key is saved for the two-factor code.");
+    if (this.trial !== null && this.trial !== "password") return this.trial.code;
     if (otpStep(otp, this.now()) <= this.otpUsed) await this.wait((this.otpUsed + 1) * otp.period * 1000 - this.now() + 500);
     this.otpUsed = Math.max(this.otpUsed + 1, otpStep(otp, this.now()));
     return otpCode(otp, this.otpUsed);

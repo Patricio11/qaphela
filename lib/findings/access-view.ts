@@ -36,6 +36,8 @@ export interface AccountView extends RoleReport {
   alone: string[];
   /** What a person should look at. Null: nothing. */
   question: string | null;
+  /** It may do more than others and needs no second step to sign in. For a person to judge, and no finding. */
+  secondStep: string | null;
 }
 
 const LOOKS = { elevated: "an administrator", ordinary: "an ordinary account" } as const;
@@ -55,5 +57,7 @@ export function accountView(report: RoleReport, rows: { route: string; cells: Ac
   else if (declared === null) question = "No role is set. It looks like an ordinary account and was judged as one. Set its role if that is right.";
   else if (likely !== null && likely !== declared) question = `Its role is given as "${role}", but it looks like ${LOOKS[likely]}. The role you gave was used. Check it.`;
   else if (declared === "elevated" && admin.length > 0 && admin.every(({ cell }) => cell.outcome === "refused")) question = `Its role is given as "${role}", but every administration page refused it. Check the role.`;
-  return { ...report, opened: opened.length, refused: refused.length, alone, question };
+  const elevated = declared === "elevated" || (declared === null && likely === "elevated");
+  const secondStep = report.passwordOnly && elevated ? `It ${declared ? "is given as" : "looks like"} an administrator's account and signed in with its password alone. Decide whether such an account should need a second step.` : null;
+  return { ...report, opened: opened.length, refused: refused.length, alone, question, secondStep };
 }

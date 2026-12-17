@@ -128,6 +128,9 @@ login screen until Phase 11.
 - **The write tests and the recovery check cover more** (Phase 3F, built and approved 2026-12-17): file uploads,
   objects and lists in a JSON body and ids in the query string (`recipes.ts`), up to 100 wrong codes, and a token lifetime
   up to a week over two scans (`recovery-check.ts`, `leftToken()` in `lib/writes/recovery.ts`). Egress proxy 0.19.0.
+- **The second sign-in step** (Phase 3E, built 2026-12-17, approved 2026-12-18): `second-step.ts` in the proxy, run in the session
+  step for an identity with two-factor codes. It waits for new codes, so it takes a minute or two. Known-answer app:
+  `tests/fixtures/sign-in-app.mjs`, with `weak` for the careless copy. Egress proxy 0.20.0.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
   not (`guard.ts`, `identity.ts`): by the words of an address and of a link, in English and eleven other
@@ -135,7 +138,7 @@ login screen until Phase 11.
   (`lib/engine/source-changes.ts`, `laravel-changes.ts`), installed packages included. Packages in `BY_NAME` and
   `PHP_BY_NAME` (`lib/scan/source-routes.ts`) go by the names of what is called. Without source a harmless name can be narrowed, not ruled out.
 - **Still open in Phase 3:** of 3F, other frameworks, the review of nuclei's templates by a person, and step 7 (UAT), which
-  needs a decision on Rule 7 first. Then 3E (the second sign-in step). See `ROADMAP.md`.
+  needs a decision on Rule 7 first. 3E is built and approved. See `ROADMAP.md`.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

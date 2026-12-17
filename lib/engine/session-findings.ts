@@ -117,3 +117,64 @@ export function sessionDrafts(facts: CheckedSession, who: { label: string; check
   }
   return out;
 }
+
+/** What the test of the second sign-in step found, as the proxy says it. */
+export interface CheckedSecondStep {
+  skipped: { path: string; private: boolean }[] | null;
+  reused: boolean | null;
+  older: boolean | null;
+}
+
+const MFA_SHEET = `${SHEET}/Multifactor_Authentication_Cheat_Sheet.html`;
+
+export function secondStepDrafts(facts: CheckedSecondStep, who: { label: string; origin: string; loginUrl: string }): ObservationDraft[] {
+  const out: ObservationDraft[] = [];
+  const add = (d: Pick<Parameters<typeof toDraft>[1], "rule" | "title" | "cwe" | "severity" | "reasons" | "url" | "description" | "remediation" | "request" | "response">) =>
+    out.push(toDraft(TOOL, { confidence: "high", category: "auth", verified: true, param: "", family: d.rule.replace(":", "-"), reference: MFA_SHEET, ...d }));
+
+  const [first] = facts.skipped ?? [];
+  if (facts.skipped && first) {
+    const paths = facts.skipped.map((one) => one.path.split("?")[0] ?? one.path);
+    const hidden = facts.skipped.some((one) => one.private);
+    add({
+      rule: "session:second-step-skipped",
+      title: "The second sign-in step can be skipped",
+      cwe: "CWE-304",
+      severity: "high",
+      reasons: ["Whoever knows the password needs no code.", hidden ? "A private text of the account was in the answer." : "The page that shows who is signed in opened."],
+      url: new URL(first.path, who.origin).toString(),
+      description: `${who.label} sent its password and no code. What that gave opened ${paths.join(", ")}, twice, with ${hidden ? "a private text of the account" : "the text that only a signed-in user sees"}. A visitor does not get it, and the full sign-in does.`,
+      remediation: "Treat the account as signed out until the code was accepted, and check that on the server for every page and every API address. Give the full session only after the second step.",
+      request: `GET ${paths[0]} HTTP/1.1\nhost: ${new URL(who.origin).host}\n(the session after the password, before the code)`,
+      response: "The signed-in page. (Not stored.)",
+    });
+  }
+  if (facts.reused) {
+    add({
+      rule: "session:code-reuse",
+      title: "A two-factor code works twice",
+      cwe: "CWE-294",
+      severity: "medium",
+      reasons: ["Someone who sees a code being typed can use it as well, as long as it is valid.", "They need the password too."],
+      url: who.loginUrl,
+      description: `${who.label} signed in with a code, and then a second time, in a new session, with the same code.`,
+      remediation: "Remember the time step of the last code that was accepted for each account, and refuse that one and every one before it (RFC 6238, section 5.2).",
+      request: `(the sign-in of ${who.label}, with a code that had just been used)`,
+      response: "Signed in.",
+    });
+  } else if (facts.older) {
+    add({
+      rule: "session:code-older",
+      title: "An older two-factor code works after a newer one",
+      cwe: "CWE-294",
+      severity: "low",
+      reasons: ["A code that was seen and not used stays good for a little longer than it has to.", "They need the password too, and have about a minute."],
+      url: who.loginUrl,
+      description: `${who.label} signed in with a code. After that, the code of the time step before it, which had not been used, signed in as well.`,
+      remediation: "Remember the time step of the last code that was accepted for each account, and refuse every code from before it.",
+      request: `(the sign-in of ${who.label}, with the code of the time step before)`,
+      response: "Signed in.",
+    });
+  }
+  return out;
+}

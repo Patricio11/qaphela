@@ -868,3 +868,35 @@ Three items of 3F that waited for nothing else. Egress proxy 0.19.0, no migratio
 - **A list in a body** holds one object at most.
 - **A lifetime over an hour needs a second scan,** with the message still in the mailbox and no other reset asked for since.
 - **100 wrong codes show that there is no limit up to 100,** not that there is none.
+
+## 3E: the second sign-in step (built 2026-12-17, approved 2026-12-18)
+
+For an identity with two-factor codes, on Standard and Deep, as the last part of its session step
+(`scanner-images/egress-proxy/second-step.ts`). Egress proxy 0.20.0, no migration, nothing new to fill in.
+
+- **Can it be skipped?** Qaphela sends the password and no code. What that gives, a cookie or a token, is tried at up to
+  five addresses where the access step saw the account's private text, and at the signed-in check when a text is set for
+  it. It counts when the text is there twice, the full sign-in gets it and a visitor does not. A page that asks for the code
+  never counts. Finding: high.
+- **Does a code work twice?** The same code again, in a new session, while it is still valid. Finding: medium.
+- **Does an older code work after a newer one?** The code of the time step before, never used until then. Finding: low. Where a
+  code also works twice, that is the one finding, because the fix is the same.
+- **Controls:** a fresh code has to sign in before the questions and after them. Where the last one fails, a refusal is called
+  unknown, because the account may be locked. An answer of 429 or an error is never taken for a refusal.
+- **An administrator's account that signs in with a password alone** gets a sentence in the access table that asks a person
+  to decide. It is no finding.
+
+### How it was proven
+
+- 17 new unit tests, and 15 safeguards broken on purpose, one at a time. A unit test failed each time.
+- `tests/e2e/phase3e-second-step.spec.ts`, two whole Standard scans of `tests/fixtures/sign-in-app.mjs`: the careless copy gives
+  the two findings, the careful one nothing. No password, key or session is in what was stored.
+
+### What it still cannot do
+
+- **Only authenticator codes.** Codes by text message or mail, passkeys and "remember this device" are not tested.
+- **It takes one to two minutes** for each such identity, and two codes that are meant to be refused. An application that locks
+  an account after two wrong codes can lock the test account. The step then says so.
+- **Guessing codes is not tried,** so whether there is a limit on wrong ones is not known.
+- **Without a private text and without a text for the signed-in check** it is not told whether the step can be skipped.
+- **An identity that signs in by hand,** with a copied cookie or with a header is not judged: how it signed in is not known.

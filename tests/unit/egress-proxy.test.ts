@@ -281,7 +281,12 @@ describe("scoped TCP relay", () => {
 
   it("carries TLS only, up to a size, for the first container that connects, and nothing once it is shut", async () => {
     let reached = Buffer.alloc(0);
-    const upstream = net.createServer((socket) => void socket.on("error", () => {}).on("data", (chunk) => (reached = Buffer.concat([reached, Buffer.from(chunk)]))));
+    // What a connection still delivers after the next one began is not counted for that one.
+    let round = 0;
+    const upstream = net.createServer((socket) => {
+      const mine = round;
+      socket.on("error", () => {}).on("data", (chunk) => void (mine === round && (reached = Buffer.concat([reached, Buffer.from(chunk)]))));
+    });
     const upstreamPort = await listen(upstream);
     const log: ProxyLogEntry[] = [];
     const config: ProxyConfig = { allow: [{ host: "localhost", port: upstreamPort }], hostMap: { localhost: "127.0.0.1" }, idleMs: 300 };
@@ -290,6 +295,7 @@ describe("scoped TCP relay", () => {
     /** Send, wait for the connection to end, and return what reached the target. */
     const send = (parts: (string | Buffer)[], from = "127.0.0.1") => {
       reached = Buffer.alloc(0);
+      round++;
       return new Promise<Buffer>((resolve) => {
         const socket = net.connect({ port: relayPort, host: "127.0.0.1", localAddress: from }, async () => {
           for (const part of parts) {

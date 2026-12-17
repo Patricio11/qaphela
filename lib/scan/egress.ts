@@ -15,6 +15,7 @@ import type { ApprovedTemplate, AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfi
 import type { ChangeLedger } from "@/lib/writes/changes";
 import { localNames } from "./local-names";
 import { type LeftToken, type RecoveryConfig, type RecoveryFacts, waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
+import type { PrivatePage, SecondStepFacts } from "@/scanner-images/egress-proxy/second-step";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
 export const EGRESS_ALIAS = "egress";
@@ -89,6 +90,8 @@ export interface EgressProxy {
   probe(as: string | null, url: string, headers?: Record<string, string>, key?: string): Promise<ProbeAnswer>;
   /** Sign a signed-in identity in once more and test that session, its end included. No secret comes back. */
   checkSession(identityId: string): Promise<SessionFacts>;
+  /** Test the second sign-in step of an identity with two-factor codes. It waits for new codes, so it takes a minute or more. */
+  checkSecondStep(identityId: string, pages: PrivatePage[]): Promise<SecondStepFacts>;
   /** Test the recovery of the throwaway account. Rejects where that may not run. No token, message or password comes back. */
   checkRecovery(): Promise<RecoveryFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
@@ -123,6 +126,8 @@ function parseLine(line: string): ProxyLine | null {
 const REPLY_TIMEOUT_MS = 120_000;
 /** Some forty requests, and up to half a minute of waiting for the next two-factor code. */
 const SESSION_TIMEOUT_MS = 300_000;
+/** Four codes of at most a minute each, and the requests around them. */
+const SECOND_STEP_TIMEOUT_MS = 600_000;
 /** Some sixty requests, and every message may take twenty seconds to arrive. */
 const RECOVERY_TIMEOUT_MS = 600_000;
 /** For each wrong code: two requests, and the entry in the ledger before the second. */
@@ -199,6 +204,7 @@ export async function startEgressProxy(
             return;
           case "answer":
           case "session-facts":
+          case "second-step":
           case "relay":
           case "methods":
           case "identity":
@@ -317,6 +323,11 @@ export async function startEgressProxy(
     async checkSession(identityId) {
       const reply = await ask(`session-facts:${identityId}`, { cmd: "session-check", id: identityId }, SESSION_TIMEOUT_MS);
       if (reply.event !== "session-facts" || !reply.ok) throw new Error(reply.event === "session-facts" && !reply.ok ? reply.reason : "No answer.");
+      return reply.facts;
+    },
+    async checkSecondStep(identityId, pages) {
+      const reply = await ask(`second-step:${identityId}`, { cmd: "second-step", id: identityId, pages }, SECOND_STEP_TIMEOUT_MS);
+      if (reply.event !== "second-step" || !reply.ok) throw new Error(reply.event === "second-step" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },
     async checkRecovery() {

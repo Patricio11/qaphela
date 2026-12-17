@@ -313,7 +313,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let running: EgressProxy | undefined;
   let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), holding: [], writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
   const keepExchanges = async () => {
     const recorded = recordings.flatMap((list) => list.splice(0));
     for (const e of recorded) {

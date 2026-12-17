@@ -81,6 +81,7 @@ export default async function AccessPage({ params }: { params: Promise<{ id: str
                     </dd>
                   </dl>
                   {account.question ? <p className="mt-2 font-medium text-ink">{account.question}</p> : null}
+                  {account.secondStep ? <p className="mt-2 font-medium text-ink">{account.secondStep}</p> : null}
                 </li>
               ))}
             </ul>

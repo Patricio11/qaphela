@@ -39,5 +39,5 @@ async function readRole(env: ToolEnv, subject: Subject, id: string): Promise<Rol
     }
   }
   told.push({ where: "Its token", facts: await env.proxy.tokenRoles(id) });
-  return roleReport({ id, label: subject.label, role: subject.role }, told, env.state.reached);
+  return { ...roleReport({ id, label: subject.label, role: subject.role }, told, env.state.reached), ...(subject.passwordOnly ? { passwordOnly: true } : {}) };
 }

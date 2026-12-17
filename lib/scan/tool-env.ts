@@ -29,6 +29,8 @@ export interface ScanState {
   linked: Set<string>;
   /** What the application says about the role of each identity, by identity id. Filled by the first step that needs it. */
   roles: Map<string, RoleReport>;
+  /** Where the access step saw each account's own private text. Never logged. */
+  holding: { owner: string; url: string; texts: string[] }[];
   /** The confirmed recipes the proxy was started with, or why it was started without any. */
   writes: { recipes: WriteRecipe[]; refused: string | null };
   recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };

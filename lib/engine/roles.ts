@@ -51,6 +51,8 @@ export interface RoleReport {
   role: string;
   likely: Likely | null;
   evidence: string[];
+  /** It signs in with a password alone. Absent: it does not, or that is not known, as with a copied cookie. */
+  passwordOnly?: boolean;
 }
 
 const MOST_LINKS = 3;
