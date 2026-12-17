@@ -96,7 +96,7 @@ describe("the nuclei step", () => {
     for (const [profile, named] of [["standard", ["CVE-2019-7256"]], ["deep", NUCLEI_QUARANTINED.map((one) => one.id)]] as const) {
       said.length = 0;
       await nucleiStep(env("http://shop.test/", profile));
-      expect(said.find((line) => line.startsWith("In quarantine"))).toContain(`flaw: ${named.join(", ")}. The target was not checked for these.`);
+      expect(said.find((line) => line.startsWith("In quarantine"))).toContain(`flaw: ${named.join(", ")}. This step did not check the target for these.`);
     }
     expect(runTool).toHaveBeenCalledTimes(4);
     for (const [, { cmd }] of runTool.mock.calls) for (const one of NUCLEI_QUARANTINED) expect(cmd[cmd.indexOf("-exclude-id") + 1]?.split(",")).toContain(one.id);

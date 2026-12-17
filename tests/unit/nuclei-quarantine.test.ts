@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IMAGES } from "@/lib/docker/images";
-import { nucleiCommand } from "@/lib/runners/nuclei";
+import { NUCLEI_NEVER_TAGS, nucleiChangeCommand, nucleiCommand } from "@/lib/runners/nuclei";
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "@/lib/runners/nuclei-left-out";
 import { NUCLEI_QUARANTINED, QUARANTINED_FOR, quarantined } from "@/lib/runners/nuclei-quarantine";
 import { everyTemplate } from "@/tests/nuclei-all";
@@ -48,6 +48,37 @@ describe("the nuclei templates in quarantine", () => {
         expect(command.some((arg) => /^-(include-templates|it|include-tags|itags)$/.test(arg))).toBe(false);
       }
     }
+  });
+
+  it("are let out one at a time by the command of the change step, and what is never run is not", () => {
+    for (const one of NUCLEI_QUARANTINED) {
+      const command = nucleiChangeCommand({ url: "https://shop.test/", proxyUrl: "http://egress:40000", list: "/reviewed/list.txt", template: one });
+      const others = NUCLEI_QUARANTINED.filter((other) => other !== one);
+      expect(valueAfter(command, "-exclude-templates")?.split(",")).toEqual(others.map((other) => other.path));
+      const ids = valueAfter(command, "-exclude-id")?.split(",") ?? [];
+      expect(ids).not.toContain(one.id);
+      for (const id of [...others.map((other) => other.id), ...NUCLEI_LEFT_OUT.map((cut) => cut.id), "gradio-ssrf"]) expect(ids).toContain(id);
+      expect(valueAfter(command, "-exclude-tags")).toBe(NUCLEI_NEVER_TAGS.join(","));
+      expect([valueAfter(command, "-templates"), valueAfter(command, "-proxy"), valueAfter(command, "-retries"), valueAfter(command, "-type")]).toEqual(["/reviewed/list.txt", "http://egress:40000", "0", "http"]);
+      expect(command).toContain("-no-interactsh");
+      expect(command.at(-1)).toBe("https://shop.test/");
+    }
+  });
+
+  it("rolls the file name itself, once, for the templates whose name nuclei can roll twice", () => {
+    const rolled = (id: string) => {
+      const command = nucleiChangeCommand({ url: "https://shop.test/", proxyUrl: "x", list: "y", template: { id, path: id } });
+      return command.includes("-var") ? valueAfter(command, "-var") : null;
+    };
+    expect(rolled("raisecom-rce")).toMatch(/^filename=[a-z]{5}$/);
+    expect(rolled("CVE-2026-39808")).toMatch(/^filename=[a-z]{8}$/);
+    expect(new Set(Array.from({ length: 20 }, () => rolled("CVE-2026-39808"))).size).toBeGreaterThan(1);
+    expect(NUCLEI_QUARANTINED.filter((one) => rolled(one.id) !== null).map((one) => one.id).sort()).toEqual(["CVE-2026-39808", "raisecom-rce"]);
+  });
+
+  it("gives a raw template that posts the port in writing, like the other raw ones", () => {
+    const url = (id: string, path = `/opt/nuclei-templates/http/${id}.yaml`) => nucleiChangeCommand({ url: "https://shop.test/", proxyUrl: "x", list: "y", template: { id, path } }).at(-1);
+    expect([url(NUCLEI_RAW_POSTS[0]!), url("raw", NUCLEI_RAW[0]!.path), url("other")]).toEqual(["https://shop.test:443/", "https://shop.test:443/", "https://shop.test/"]);
   });
 
   it("are not among the files that the raw run names one by one", () => {

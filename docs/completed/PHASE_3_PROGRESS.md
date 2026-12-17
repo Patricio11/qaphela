@@ -747,3 +747,46 @@ against a server that writes down what arrives, on a network without a way out.
 - **The 68 that are left out are not checked by nuclei,** among them CVE-2018-1000861 (Jenkins) and CVE-2025-10035
   (GoAnywhere) on Standard. The scan's log names them.
 - **Templates that need a sign-in or an outside listener** are still not sent, as nuclei has neither here.
+
+## 3F, step 5: templates that make something new (built and approved 2026-12-17)
+
+Steps 1 to 4 (the quarantine, the classes, the ledger and verified containment) are described in `ROADMAP.md`, 3F.
+
+A nuclei template that a person reviewed as additive can now run, on a container whose containment was checked,
+after a yes for that one scan. **None is reviewed as additive yet, so on a real target this runs nothing.**
+
+- **The step** (`lib/scan/tools/change-templates.ts`) is the last of the scan and runs one template at a time. Before
+  each, the containment is checked again, and nothing on the target may be unresolved.
+- **The change port** in the proxy (0.18.0) is open for one approved template at a time. Each of its requests is in the
+  ledger before it is sent, a GET as well, and none is sent twice.
+- **The yes** is bound to the hash of each template and to the words that were shown. The container checks the hash of the
+  file once more before nuclei starts.
+- **What is left** is never removed by Qaphela. After a match, one entry asks a person to look for it and remove it.
+- New column `template` in `change_attempts`, migration `0012`.
+
+### nuclei could miss the file that it had just written
+
+In about one run of a hundred, `raisecom-rce` wrote its file and nuclei reported no match. Nobody was then asked to
+remove the file.
+
+- **Why:** nuclei 3.11.1 puts a random text for `{{randstr}}` into the template before it reads the variables. When that
+  text happens to hold a name that nuclei knows, such as `DN`, it takes the variables for ones that have to be worked out
+  again for each request. So it wrote `/tmp/fjwot.txt` and then asked for `/tmp/btjpl.txt`.
+- **Shown:** with `DN` in the text, 0 of 5 runs matched. With another text 5 of 5 did, and with `DN` and a fixed file name 5 of 5.
+- **Now:** Qaphela chooses the file name, once for each run, in the form that the template gives it. That concerns
+  `raisecom-rce` and CVE-2026-39808. The files and their hashes are unchanged. An end-to-end test looks through all
+  twenty templates in quarantine for others of that form, and runs the case that always failed.
+
+### How it was proven
+
+`tests/e2e/phase3f-templates.spec.ts`, 10 tests with the real nuclei, the real proxy and a target that was checked for
+real: both templates on a flawed and on a repaired copy of `tests/fixtures/flawed-app.mjs`, no yes, a review taken back, an
+application on this computer, a lost answer, a way out that opens between two templates, and a changed file.
+
+### What it still cannot do
+
+- **The ordinary nuclei step** can miss a finding for the same reason, in a reviewed template of that form. Not looked into.
+- **A way out that opens while a template runs** stops the next template, and not the one that is running.
+- **"No match" is not proof** that nothing was made. The step says so.
+- **`phase3f-nuclei.spec.ts`, Deep, fails since step 3** (proxy 0.16.0), and was not repaired here. It runs the proxy without
+  a worker, and such a proxy sends no POST any more. The test still expects them to arrive.

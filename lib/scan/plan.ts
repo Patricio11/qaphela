@@ -4,6 +4,7 @@ import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
+import { changeTemplatesStep } from "./tools/change-templates";
 import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
@@ -85,9 +86,10 @@ export interface PlannedStep extends StepPlan {
  * profile.
  *
  * The write tests and the recovery check are no part of a profile: they are there when a person
- * confirmed something for them on a disposable target, and only then.
+ * confirmed something for them on a disposable target, and only then. So are the templates that make something
+ * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
-export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery"> = {}): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates"> = {}): PlannedStep[] {
   const { identities = [] } = config;
   const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
   const signedIn = identities.flatMap((identity): PlannedStep[] => [
@@ -104,7 +106,8 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   // After everything that reads, so no test record is ever crawled or compared, and before the sessions are tested.
   const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, headers, ...writes, ...sessions, ...recovery, ...anonymous(true)];
+  const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that make something new on the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
+  return [...anonymous(false), ...signedIn, ...access, headers, ...writes, ...sessions, ...recovery, ...anonymous(true), ...templates];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */

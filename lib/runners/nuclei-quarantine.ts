@@ -4,8 +4,9 @@
  *
  * Nothing is taken out of the image. The template, its id and its metadata stay as they are, so that a
  * person can review it. An entry is a hold and not a decision: `reviewed` stays null until somebody has put
- * the template in a class. Taking an entry out of this list is not how one is approved. That needs the
- * controlled change step, which is not built.
+ * the template in a class. Taking an entry out of this list is not how one is approved. A person decides it with
+ * `npm run nuclei:review -- decide`, never as read-only. Then it can run in the controlled change step only
+ * (lib/scan/tools/change-templates.ts), and it stays in this list, which keeps it out of every other run.
  *
  * Why it is a list of its own: nuclei-left-out.ts is generated, and holds what the guard refuses. The guard
  * goes by the words of an address, and sees nothing in these.

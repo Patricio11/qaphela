@@ -6,7 +6,9 @@ import { targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan } from "@/lib/docker/run";
+import { selectChanges } from "@/lib/runners/nuclei-reviewed";
 import { confirmedRecovery } from "@/lib/writes/recovery";
+import { fullStop } from "@/lib/writes/change-words";
 import { confirmedRecipes } from "@/lib/writes/store";
 import { type ChangePlan, containmentProblem, planDigest } from "./approval";
 import type { Containment } from "./rules";
@@ -46,7 +48,7 @@ type Target = typeof targets.$inferSelect;
 export async function changePlanOf(db: Db, target: Target): Promise<ChangePlan> {
   const disposable = target.disposableConfirmedAt !== null;
   const [recipes, recovery] = await Promise.all([disposable ? confirmedRecipes(db, target.id) : [], disposable ? confirmedRecovery(db, target.id) : null]);
-  return { baseUrl: target.baseUrl, scope: target.scope, containerName: target.containerName, recipes, recovery };
+  return { baseUrl: target.baseUrl, scope: target.scope, containerName: target.containerName, recipes, recovery, templates: disposable ? selectChanges(target.profile) : [] };
 }
 
 /** What the dialog shows before a scan that may change something. Plain data, for the browser. */
@@ -64,7 +66,7 @@ export interface ChangeOffer {
 /** `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run. */
 export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ offer: ChangeOffer } | { why: string } | null> {
   const plan = await changePlanOf(db, target);
-  if (plan.recipes.length === 0 && !plan.recovery) return null;
+  if (plan.recipes.length === 0 && !plan.recovery && plan.templates.length === 0) return null;
   const why = containmentProblem(target.containerName, target.containment, now);
   const { containment } = target;
   if (why || !containment?.fingerprint) return { why: why ?? "containment is not verified" };
@@ -84,6 +86,11 @@ export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ 
           leaves: one.remove ? "Removes them at the end, and looks whether they are gone." : "Cannot remove them. They stay, and are listed for you.",
         })),
         ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: "The new passwords are thrown away." }] : []),
+        ...plan.templates.map((one) => ({
+          name: `nuclei template ${one.id}`,
+          what: `Uses the flaw it looks for, and so makes something new on a target that has it. ${one.reviewer} reviewed it on ${one.date}: ${fullStop(one.reason)}`,
+          leaves: `It leaves: ${fullStop(one.leaves)} Qaphela does not remove it.`,
+        })),
       ],
     },
   };

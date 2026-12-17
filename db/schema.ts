@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { ChangeApproval } from "@/lib/containment/approval";
 import type { Containment } from "@/lib/containment/rules";
+import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
   AiNote,
@@ -198,10 +199,11 @@ export type SourceSummary = {
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
+/** `changeTemplates`: the nuclei templates that a person reviewed as making something new. The same. */
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
 /** `approval`: a person's yes to the changes of this one scan. Without it the scan only reads, whatever else is there. */
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string }; approval?: ChangeApproval };
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string };
 
@@ -462,6 +464,8 @@ export type ChangeState = "attempted" | "not_sent" | "response_received" | "effe
  */
 export type CleanupState = "none" | "pending" | "removed" | "manual" | "reported";
 
+export type TemplateNote = { id: string; path: string; sha256: string; reviewer: string; leaves: string };
+
 /**
  * The ledger of changes (Phase 3F): one row for every request that could change a target, saved before it
  * is sent. The ids of the project, the target and the scan are plain values and no references, so a row
@@ -481,6 +485,8 @@ export const changeAttempts = pgTable(
     method: text("method").notNull(),
     url: text("url").notNull(),
     identityLabel: text("identity_label"),
+    /** Only of a nuclei template: which one, by the hash of its file, who approved it as what, and what it leaves. A copy, because a review can be withdrawn. */
+    template: jsonb("template").$type<TemplateNote>(),
     /** How a person finds the record. Not a secret. */
     marker: text("marker"),
     /** Where the record is, once that is known. */

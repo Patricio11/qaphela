@@ -41,6 +41,13 @@ export interface AllowedOrigin {
   port: number;
 }
 
+/** One nuclei template that may change the target, as it was approved. `posts`: does it send POST? */
+export interface ApprovedTemplate {
+  id: string;
+  sha256: string;
+  posts: boolean;
+}
+
 export interface ProxyConfig {
   /** Exact host and port pairs that may be reached. Nothing else is forwarded. */
   allow: AllowedOrigin[];
@@ -53,6 +60,8 @@ export interface ProxyConfig {
   hostMap?: Record<string, string>;
   /** Hosts of `hostMap` that are containers, at the address the worker had from Docker. They are as local as localhost. */
   pinned?: string[];
+  /** The nuclei templates that a person approved for this one scan. Only for these can a change port be opened. */
+  templates?: ApprovedTemplate[];
   /** Networks the target stands on, as "10.1.0.0/16". Nothing from there may use the proxy. */
   refuseFrom?: string[];
   /**
@@ -114,6 +123,8 @@ export interface ProxyLogEntry {
   record?: string;
   /** The entry in the ledger of changes that was saved before this was sent. */
   change?: string;
+  /** The nuclei template it belongs to. Only on the change port. */
+  template?: string;
 }
 
 /** One request and its answer, as recorded for replay. Never carries the session: the identity is named instead. */
@@ -405,6 +416,8 @@ export interface ProxyExtras {
   pace?: () => number;
   /** Where a change waits until its entry is saved. Absent: no change leaves this listener. */
   gate?: ChangeGate;
+  /** This listener is the change port of one template. Every request through it is a change, a GET as well. */
+  template?: Pick<ApprovedTemplate, "id" | "sha256">;
 }
 
 /** What the worker's own checks get back for one request. The body is text, cut to a length, without the session's secrets. */
@@ -449,7 +462,9 @@ export function createEgressProxy(
   extras: ProxyExtras = {},
 ): EgressServer {
   const idleMs = config.idleMs ?? 10_000;
-  const { session } = extras;
+  const { session, template } = extras;
+  /** May it go without an entry in the ledger? On a change port nothing may: there a GET writes as well as a POST. */
+  const onlyReads = (method: string) => !template && READ_ONLY.has(method.toUpperCase());
   const learned = extras.learned ?? new Map<string, string>();
   const pace = extras.pace ?? createPacer(config.maxRps);
   const paced = (run: () => void) => {
@@ -477,7 +492,8 @@ export function createEgressProxy(
       ...(target.secure ? { secure: true } : {}),
       ...(session ? { identity: session.config.label } : {}),
       ...(target.write ? { op: target.write.op, ...(target.write.record === undefined ? {} : { record: target.write.record }) } : {}),
-      ...(target.write || !READ_ONLY.has(method.toUpperCase()) ? { change: entry } : {}),
+      ...(target.write || !onlyReads(method) ? { change: entry } : {}),
+      ...(template ? { template: template.id } : {}),
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
@@ -538,7 +554,7 @@ export function createEgressProxy(
     }
 
     const hasBody = req.headers["content-length"] !== undefined || req.headers["transfer-encoding"] !== undefined;
-    const repeatable = READ_ONLY.has(method.toUpperCase()) && !hasBody;
+    const repeatable = onlyReads(method) && !hasBody;
     /** Told to the ledger once, whatever happens first. Without a change there is nobody to tell. */
     const ended = (end: ChangeEnd) => extras.gate?.ended(entry, end);
     const send = (retried: boolean, body?: Buffer) => {
@@ -637,12 +653,13 @@ export function createEgressProxy(
     const leave = (body?: Buffer) =>
       paced(() => {
         const { write } = target;
-        if (!write && READ_ONLY.has(method.toUpperCase())) return send(false, body);
+        if (!write && onlyReads(method)) return send(false, body);
         if (!extras.gate) return refuse(`${WRITE_REFUSED} there is no ledger to write it down in`);
         const text = (write?.hide ?? []).reduce((out, secret) => (secret === "" ? out : out.split(secret).join("****")), body?.toString("utf8") ?? "");
         const held: HeldChange = {
           id: entry,
-          kind: write ? "write" : "scan",
+          kind: write ? "write" : template ? "template" : "scan",
+          ...(template && !write ? { template: { id: template.id, sha256: template.sha256 } } : {}),
           op: write?.op ?? "probe",
           method,
           url: originOf(target) + target.path,
@@ -1264,6 +1281,52 @@ export function createWriter(config: ProxyConfig, door: (as: string | null) => E
   });
 }
 
+/** Why no change port may be opened for this template, or null. The worker has checked all of it already. */
+export function changePortProblem(config: ProxyConfig, asked: { id: string; sha256: string }): string | null {
+  if (!config.templates?.some((one) => one.id === asked.id && one.sha256 === asked.sha256)) return "that template was not approved for this scan";
+  return config.allow.length > 0 && config.allow.every((one) => config.pinned?.includes(one.host)) ? null : "the target is not a container that was checked";
+}
+
+/**
+ * The port for templates that change something (ROADMAP, 3F, step 5). It exists only while one approved template
+ * runs, so every request that comes through it belongs to that one. Nothing leaves it before its entry is saved,
+ * and nothing is sent twice. Everything else that holds for a visitor holds here too.
+ */
+export function createChangePort(config: ProxyConfig, log: (entry: ProxyLogEntry) => void, extras: Omit<ProxyExtras, "session" | "recorder" | "template">, host = "0.0.0.0") {
+  let current: { server: EgressServer; sockets: Set<net.Socket> } | null = null;
+  const close = async (): Promise<void> => {
+    const was = current;
+    current = null;
+    if (!was) return;
+    const closed = new Promise<void>((resolve) => was.server.close(() => resolve()));
+    for (const socket of was.sockets) socket.destroy();
+    await closed;
+  };
+  return {
+    close,
+    /** Resolves with the port. Closes the one of the template before it. */
+    async open(asked: { id: string; sha256: string }): Promise<number> {
+      await close();
+      const problem = changePortProblem(config, asked);
+      if (problem) throw new Error(problem);
+      const template = config.templates?.find((one) => one.id === asked.id && one.sha256 === asked.sha256);
+      const server = createEgressProxy({ ...config, methods: [...READ_ONLY, ...(template?.posts ? ["POST"] : [])] }, log, undefined, { ...extras, template: asked });
+      const sockets = new Set<net.Socket>();
+      server.on("connection", (socket: net.Socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+      });
+      keepOut(server, config.refuseFrom);
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, host, () => resolve());
+      });
+      current = { server, sockets };
+      return (server.address() as net.AddressInfo).port;
+    },
+  };
+}
+
 /** What the worker can ask of a running proxy, one JSON line each on stdin. Credentials arrive this way and no other: not in the environment, not on a command line. */
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
@@ -1283,6 +1346,8 @@ export type ProxyCommand =
   | { cmd: "relay"; on: boolean }
   /** Hold the visitor's port to fewer methods than the profile, for one step. Null: the profile's own again. It can never add one. */
   | { cmd: "methods"; only: string[] | null }
+  /** Open the change port for one approved template, or close it. It is closed unless a template runs. */
+  | { cmd: "change-port"; template: { id: string; sha256: string } | null }
   /** Open the write step, or close it. Refused on a target that is not marked disposable. */
   | { cmd: "writes"; on: boolean }
   | { cmd: "write"; id: string; ask: WriteAsk }
@@ -1309,6 +1374,8 @@ export type ProxyReply =
   | { event: "recovery-facts"; id: "recovery"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
   | { event: "methods"; id: "methods" }
+  | { event: "change-port"; id: "change-port"; ok: true; port: number | null }
+  | { event: "change-port"; id: "change-port"; ok: false; reason: string }
   /** `result` is null for an answer with nothing to tell, and false for a record that was to be taken on and is not there. */
   | { event: "written"; id: string; ok: true; result: WriteResult | boolean | null }
   /** `refused`: it was not sent. Otherwise that is not known. */
@@ -1356,6 +1423,8 @@ if (rawConfig) {
     write({ event: "relay", id: "relay", on });
   };
   let relaying = Promise.resolve();
+  const changePort = createChangePort(config, write, { authority, pace, learned, gate });
+  let changing: Promise<unknown> = Promise.resolve();
 
   // A proxy that may only clean up signs in for nothing else.
   const way = (identity: IdentityConfig) => signInWay(identity, gate, () => config.writes?.cleanupOnly === true || writer.busyCleaning);
@@ -1403,6 +1472,15 @@ if (rawConfig) {
     } else if (command.cmd === "methods") {
       visitor.methods = narrowed(config.methods, command.only);
       write({ event: "methods", id: "methods" });
+    } else if (command.cmd === "change-port") {
+      const { template } = command;
+      // One after the other, so that two templates never share a port.
+      changing = changing
+        .then(() => (template ? changePort.open(template) : changePort.close().then(() => null)))
+        .then(
+          (opened) => write({ event: "change-port", id: "change-port", ok: true, port: opened }),
+          (error: unknown) => write({ event: "change-port", id: "change-port", ok: false, reason: error instanceof Error ? error.message : "the port could not be opened" }),
+        );
     } else if (command.cmd === "writes") written("writes", writer.setOpen(command.on));
     else if (command.cmd === "write") written(command.id, writer.write(command.ask));
     else if (command.cmd === "canary-remove") written(command.id, writer.remove(command.marker));

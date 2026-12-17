@@ -448,7 +448,7 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
       a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
       not send without saying so now run.*
-- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 and 2 of 7 built).** Hundreds of
+- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 to 5 of 7 built).** Hundreds of
       nuclei's templates show signs of uploading a file, making an account or changing something on a target
       that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
       change something" below. 14 raw templates with a POST stay held back until they are reviewed.
@@ -464,10 +464,10 @@ held, not thrown away, and it runs only under controls that fit what it does.*
 
 | | |
 |---|---|
-| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). |
+| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). The ledger (step 3). Verified containment and the confirmation (step 4). The step and the port for additive templates (step 5). |
 | **Assessed, not built** | A count by keywords, which is wrong in both directions: 325 of the 2,461 POST templates that Deep can run show signs of writing, 233 of them by an upload. nuclei's tag `intrusive` is missing on 79 of the 325. |
-| **Approved, not built** | Steps 3 to 7. Each is built and reviewed by itself. |
-| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. |
+| **Approved, not built** | Steps 6 and 7. Each is built and reviewed by itself. |
+| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. No template is reviewed as additive, so the step of 5 has nothing to run yet. |
 
 **The steps**
 - [x] **1. Quarantine.** Twenty templates that send only GET and still write or delete something no longer run on
@@ -487,10 +487,10 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       - **The stale check** runs with every build of the images. The container also checks every hash itself in the
         moment before nuclei starts, and when one differs nothing is sent.
       - **The proxy** lets only those methods through that the approved templates have. It does not know which template
-        a request belongs to. That comes with the change port of step 5.
+        a request belongs to. Only the change port of step 5 does.
       - **5,600 templates are to be read one by one,** 660 of them on Standard. Most on Deep send POST. Until then the
         scan does not look for what they find, and says how many there are.
-- [ ] **3. The ledger,** save before send, and crash recovery. The write tests and the account recovery of 3D are
+- [x] **3. The ledger,** save before send, and crash recovery. The write tests and the account recovery of 3D are
       moved onto it. *(Built and approved 2026-12-17.)*
       - **The gate** (`hold.ts` in the proxy) holds each request at the last point before the target, until the worker
         says that its row is committed (`lib/writes/changes.ts`). No answer within 15 seconds, a "no", a worker that was
@@ -539,7 +539,24 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       - **Limits:** a browser on this computer cannot open such an application, so sign-in by hand does not work for it. The
         out-of-band step is skipped there. The check looks at moments, not all the time: a way out that opens and closes
         between two checks is not seen.
-- [ ] **5. Additive templates** on a verified contained target, in a step and on a proxy port of their own.
+- [x] **5. Additive templates** on a verified contained target, in a step and on a proxy port of their own.
+      *(Built and approved 2026-12-17. **No template is reviewed as additive, so it runs nothing yet.** The tests
+      make their reviews in memory.)*
+      - **What can run:** a template that a person reviewed as additive, with a word on what it leaves. One in quarantine can
+        be decided that way too, but never as read-only. It stays in quarantine for every other step.
+      - **The confirmation of step 4** names each template, who reviewed it and what it leaves. The yes is bound to the hash of
+        each file. A review that is changed or taken back while the scan waits ends it.
+      - **The step** (`lib/scan/tools/change-templates.ts`) is the last of the scan. One template at a time, three minutes at
+        most. Before each, the containment is checked again and nothing on the target may be unresolved.
+      - **The change port** is open only while one approved template runs. So each request belongs to that template, and is in
+        the ledger before it is sent, a GET as well. POST only where the reviewed template has one. Nothing is sent twice.
+      - **What it leaves is never removed by Qaphela.** After a match one entry needs a person, with what to look for. No
+        match is not called proof that nothing was made.
+      - **Found on the way:** in about one run of a hundred nuclei rolled a random file name again between writing the file and
+        reading it. The file was there, and nuclei reported no match. It concerns two of the twenty, `raisecom-rce` and
+        CVE-2026-39808. Their file name is now chosen by Qaphela, once for each run. The template files are unchanged.
+      - **Limits:** the same can happen in the ordinary nuclei step to a reviewed template of that form. There it can miss a
+        finding, and was not looked into. A way out that opens while a template runs stops the next one, not that one.
 - [ ] **6. State-modifying templates** on a verified contained target.
 - [ ] **7. UAT:** the few templates that a reviewer marked as fit for it, with the warning. Not before the ledger of
       step 3 is proven to work. Rule 7 in `TO_START_EVERY_SESSION.md` allows writes on a disposable target only, so

@@ -6,7 +6,7 @@ import { CATALOGUE } from "@/lib/runners/nuclei-catalogue";
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW } from "@/lib/runners/nuclei-left-out";
 import { type Decided, targetKind, type TargetKind, templatePolicy, TEMPLATE_CLASSES } from "@/lib/runners/nuclei-policy";
 import { NUCLEI_QUARANTINED } from "@/lib/runners/nuclei-quarantine";
-import { type Review, REVIEWS, type ReviewedTemplate, selectTemplates, sumsOf } from "@/lib/runners/nuclei-reviewed";
+import { type Review, REVIEWS, type ReviewedTemplate, selectChanges, selectTemplates, sumsOf } from "@/lib/runners/nuclei-reviewed";
 
 const TARGETS: TargetKind[] = ["public", "private", "this-computer", "uat", "contained"];
 const scopeOf = (host: string): Scope => ({ origins: [{ host, port: 443 }], pathPrefixes: ["/"] });
@@ -89,6 +89,26 @@ describe("the templates of a scan", () => {
     expect(run([review({ templates: [...held, template(NUCLEI_LEFT_OUT[0]!.id), template("reads")] })])).toEqual(["reads"]);
   });
 
+  it("that make something new are chosen apart, and only those that a person reviewed as additive", () => {
+    const additive = (about: Partial<Review>) => review({ class: "additive", leavesBehind: "A text file in /tmp.", ...about });
+    const changes = (reviews: Review[], profile: "recon" | "standard" | "deep" = "deep") => selectChanges(profile, reviews).map((one) => one.id);
+    const others = (["read-only", "state-modifying", "never"] as const).map((one) => review({ id: one, class: one, leavesBehind: "Something.", templates: [template(one)] }));
+    expect(changes([...others, additive({ templates: [template("makes"), template("deep-only", { standard: false })] })])).toEqual(["deep-only", "makes"]);
+    // A yes is asked for it by name, so it does not go by the list of a profile. Recon sends no probes at all.
+    expect(changes([additive({ templates: [template("deep-only", { standard: false })] })], "standard")).toEqual(["deep-only"]);
+    expect(changes([additive({ templates: [template("makes")] })], "recon")).toEqual([]);
+    expect(changes([])).toEqual([]);
+    // Decided twice, with no word on what it leaves, or cut in half by the guard.
+    expect(changes([additive({ templates: [template("a")] }), additive({ id: "r2", templates: [template("a")] })])).toEqual([]);
+    for (const leavesBehind of [null, " "]) expect(changes([additive({ leavesBehind, templates: [template("a")] })])).toEqual([]);
+    for (const id of [NUCLEI_LEFT_OUT[0]!.id, "gradio-ssrf"]) expect(changes([additive({ templates: [template(id)] })]), id).toEqual([]);
+    // One in quarantine can be, by a person's decision. It is in no other run for that.
+    const held = NUCLEI_QUARANTINED.map(({ id, path, sha256 }) => template(id, { path, sha256 }));
+    expect(changes([additive({ templates: held })])).toHaveLength(20);
+    expect(run([additive({ templates: held })])).toEqual([]);
+    expect(selectChanges("deep", [additive({ templates: [template("a")] })])[0]).toMatchObject({ sha256: "a".repeat(64), leaves: "A text file in /tmp.", reviewer: "A Person" });
+  });
+
   it("decide what the proxy lets through: POST only when one of them has it", () => {
     const methods = (templates: ReviewedTemplate[], profile: "standard" | "deep" = "deep") => selectTemplates(profile, scopeOf("shop.example"), [review({ templates })]).methods;
     expect(methods([template("a")])).toEqual(["GET", "HEAD", "OPTIONS"]);
@@ -119,9 +139,11 @@ describe("the decisions", () => {
       if (one.uat) expect(one.class, one.id).toBe("additive");
       for (const file of one.templates) expect(file.sha256, file.id).toMatch(/^[0-9a-f]{64}$/);
     }
+    const held = new Set(NUCLEI_QUARANTINED.map((one) => one.path));
+    for (const one of REVIEWS.filter((review) => review.class === "read-only")) expect(one.templates.filter((file) => held.has(file.path)), one.id).toEqual([]);
+    for (const one of REVIEWS.filter((review) => review.class === "additive")) expect(one.leavesBehind, one.id).toBeTruthy();
     const paths = REVIEWS.flatMap((one) => one.templates.map((file) => file.path));
     expect(new Set(paths).size).toBe(paths.length);
-    for (const one of NUCLEI_QUARANTINED) expect(paths, one.id).not.toContain(one.path);
   });
 
   it("and the proposals are for the image that is used, and cover all of it", () => {

@@ -1,10 +1,11 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { changeAttempts, changeEvents, type ChangeState, type CleanupState, scans, targets, users } from "@/db/schema";
+import { changeAttempts, changeEvents, type ChangeState, type CleanupState, scans, targets, type TemplateNote, users } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { redactSecrets } from "@/lib/engine/redact";
+import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import type { ChangeCheck, ChangeEnd, HeldChange } from "@/scanner-images/egress-proxy/hold";
 import { needsPerson, SETTLED_BY_PERSON, unsettledReason } from "./change-words";
@@ -33,6 +34,8 @@ export interface LedgerOwner {
   scanId: string;
   targetName: string;
   baseUrl: string;
+  /** The nuclei templates that were approved for this scan. The entry of any other is refused, and so it is not sent. */
+  templates?: ChangeTemplate[];
   /** For a run of its own, such as a check of a sign-in: there is no scan that could be cancelled. */
   withoutScan?: boolean;
 }
@@ -63,7 +66,8 @@ const NEEDS_PERSON = or(and(eq(changeAttempts.state, "unresolved"), UNSETTLED), 
 const onTarget = (target: { targetId: string; baseUrl: string }) => or(eq(changeAttempts.targetId, target.targetId), eq(changeAttempts.origin, originOf(target.baseUrl)));
 
 export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLedger {
-  const { baseUrl, withoutScan = false, ...copied } = owner;
+  const { baseUrl, withoutScan = false, templates = [], ...copied } = owner;
+  const approved = (change: HeldChange) => templates.find((one) => one.id === change.template?.id && one.sha256 === change.template.sha256);
   const origin = originOf(baseUrl);
   /** One thing after the other for each entry: its end is never stored before its beginning. */
   const chains = new Map<string, Promise<unknown>>();
@@ -88,8 +92,9 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
     kind: change.kind,
     op: change.op,
     method: change.method,
-    ...(change.kind === "scan" ? scannerText(change) : { url: change.url, bodyExcerpt: change.excerpt ?? null, bodySha256: change.bodySha256 ?? null }),
+    ...(change.kind === "scan" || change.kind === "template" ? scannerText(change) : { url: change.url, bodyExcerpt: change.excerpt ?? null, bodySha256: change.bodySha256 ?? null }),
     identityLabel: change.identity ?? null,
+    template: noteOf(approved(change)),
     marker: change.marker ?? null,
     bodyBytes: change.bodyBytes ?? null,
     state: "attempted",
@@ -171,6 +176,7 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
   return {
     async save(change) {
       if (closed) return "the scan has ended";
+      if (change.kind === "template" && !approved(change)) return "that template was not approved for this scan";
       open.add(change.id);
       if (change.kind === "scan") {
         probes.add(change.id);
@@ -233,6 +239,29 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
     },
   };
 }
+
+const noteOf = (one: ChangeTemplate | undefined): TemplateNote | null => (one ? { id: one.id, path: one.path, sha256: one.sha256, reviewer: one.reviewer, leaves: one.leaves } : null);
+
+/**
+ * A template reported a match, so what it leaves is probably there, and nothing removes it by itself. One entry is
+ * put before a person, and not all of them: the last that was answered, which is the one that found it.
+ */
+export async function templateMatched(db: Db, clock: Clock, of: { scanId: string; path: string; matchedAt: string }): Promise<boolean> {
+  const [last] = await db
+    .select({ id: changeAttempts.id })
+    .from(changeAttempts)
+    .where(and(eq(changeAttempts.scanId, of.scanId), eq(changeAttempts.kind, "template"), sql`${changeAttempts.template}->>'path' = ${of.path}`, eq(changeAttempts.state, "response_received")))
+    .orderBy(desc(changeAttempts.createdAt))
+    .limit(1);
+  if (!last) return false;
+  const where = URL.canParse(of.matchedAt) ? cleanUrl(of.matchedAt) : redactSecrets(of.matchedAt);
+  const note = sentence(`The template reported a match at ${where.slice(0, 300)}, so what it leaves is probably there`);
+  return (await move(db, clock, and(eq(changeAttempts.id, last.id), eq(changeAttempts.cleanup, "none")), { cleanup: "manual", note }, note)) > 0;
+}
+
+/** How many requests of a template were sent in a scan. */
+export const templateSent = (db: Db, scanId: string, path: string): Promise<number> =>
+  db.$count(changeAttempts, and(eq(changeAttempts.scanId, scanId), eq(changeAttempts.kind, "template"), sql`${changeAttempts.template}->>'path' = ${path}`, ne(changeAttempts.state, "not_sent")));
 
 /** What a scanner sent was taken from the target's own pages, so a value with the name of a secret is masked. Then its hash would give it away, and is not kept. */
 export function scannerText(change: Pick<HeldChange, "url" | "excerpt" | "bodySha256" | "bodyBytes">): { url: string; bodyExcerpt: string | null; bodySha256: string | null } {

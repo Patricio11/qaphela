@@ -119,6 +119,10 @@ login screen until Phase 11.
   `rules.ts` judges, `verify.ts` asks Docker and tries from inside, `approval.ts` binds the yes. This holds for the write tests
   and the account recovery too, so they do not run on an application at `localhost`. In a test, only `runScan` can be given a
   stand-in for the check (`tests/e2e/contained.ts`). The worker cannot.
+- **Templates that make something new have a step of their own** (Phase 3F, step 5, built and approved 2026-12-17):
+  `lib/scan/tools/change-templates.ts`, and a port in the proxy that is open for one approved template at a time. None is
+  reviewed as additive (`nuclei-reviewed.json` is empty), so it runs nothing yet. A test makes its reviews in memory.
+  With a new nuclei image, look again at `ROLLED_HERE` in `lib/runners/nuclei.ts`: an end-to-end test fails when it does not fit.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
   not (`guard.ts`, `identity.ts`): by the words of an address and of a link, in English and eleven other

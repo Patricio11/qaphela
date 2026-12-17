@@ -254,8 +254,9 @@ does not nag once Docker is back.
 - **Scanner probes that change something (Phase 3F).** *Built: the nuclei step says how many reviewed templates ran and how many of the profile did not, and is skipped with that reason when none is reviewed. The scan's log names the templates in quarantine that
   the profile would have run, and says that the target was not checked for them. "Changes to the target", its clean-up
   and what needs a person are built for the write tests and the account recovery, and so are the containment panel and the
-  confirmation for a contained target. The warning for UAT and everything about templates that change something are approved and
-  not built, and no screen may suggest otherwise.*
+  confirmation for a contained target. Templates that make something new are built too: they are named in the confirmation, have a
+  step of their own, and their requests are in "Changes to the target". None is reviewed yet, so none is offered. The warning for UAT and
+  templates that change or delete what is there are approved and not built, and no screen may suggest otherwise.*
   - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not
     checked". The first never colours or ticks the second. A local or private address says nothing about either.
     Below it, "Next scan: It only reads" with the reason, when there are tests that cannot run.
@@ -265,6 +266,10 @@ does not nag once Docker is back.
     be, the tests by name with what each leaves behind, and asks whether a volume holds a copy of production data.
     Its two boxes are never pre-ticked, also not when it is opened again, and it says when it ends. "Scan without them" has the
     focus. The scan page says who approved it and when, or that nobody did.
+  - **Templates that make something new** are in that dialog by name, as "nuclei template (id)", with who reviewed it, when and why, and "It
+    leaves: ... Qaphela does not remove it." The scan page lists the ones that were approved. The step says how many ran, how many
+    requests were sent and which matched. A match says "what it leaves is probably on the target", and no match says
+    "That does not prove that nothing was made". In "Changes to the target" a row is "Request of the nuclei template (id)".
   - **The warning for UAT** is a dialog of its own, in the ruled warning block of the Deep setting. It is offered only for
     a target that the operator named as staging or UAT, and only when a template fit for UAT is there to run.
     - Title: "This test will change the target".

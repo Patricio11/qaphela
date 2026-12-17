@@ -1,0 +1,1 @@
+ALTER TABLE "change_attempts" ADD COLUMN "template" jsonb;

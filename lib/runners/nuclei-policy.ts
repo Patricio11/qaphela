@@ -13,16 +13,16 @@ export const TEMPLATE_CLASSES = ["read-only", "additive", "state-modifying", "ne
 export type TemplateClass = (typeof TEMPLATE_CLASSES)[number];
 
 /**
- * "uat" is what an operator says, "contained" is what Qaphela checked. It can be checked now
- * (lib/containment), but no step runs these templates yet, so `targetKind` never answers with them. They are
- * here so that the whole table is in one place and tested.
+ * "uat" is what an operator says, "contained" is what Qaphela checked. `targetKind` never
+ * answers with either, because an address proves neither. "contained" is asked for by `selectChanges` only, for
+ * the step that runs behind the check and a person's yes. No step runs anything for "uat" yet.
  */
 export type TargetKind = "public" | "private" | "this-computer" | "uat" | "contained";
 
 /** What was decided about one template. Null: nobody has reviewed it. `current`: the file is still the one that was read. */
 export type Decided = { class: TemplateClass; current: boolean; standard: boolean; uat?: boolean } | null;
 
-/** "approval": only in the controlled change step, with a person's yes for that one scan. That step is not built, and no scan runs these. */
+/** "approval": only in the controlled change step, with a person's yes for that one scan. It runs additive templates (lib/scan/tools/change-templates.ts). */
 export type Verdict = { decision: "run" | "approval" | "blocked"; reason: string };
 
 const blocked = (reason: string): Verdict => ({ decision: "blocked", reason });

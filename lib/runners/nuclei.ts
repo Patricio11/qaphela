@@ -17,6 +17,9 @@
  * And nothing runs that a person has not reviewed as only reading (nuclei-policy.ts, nuclei-reviewed.ts). That
  * comes first. The rest of this is a second line, and what a profile can hold at most.
  *
+ * One that a person reviewed as making something new has a command of its own (`nucleiChangeCommand`), for the
+ * controlled change step: one template, one run, through a port that exists only for it.
+ *
  * Which templates a profile can hold is a list file written when the image is built, where every
  * template is sorted by the request methods it sends (scanner-images/nuclei/classify.awk):
  *   Standard  exposure, misconfiguration and takeover templates plus the CVE templates for
@@ -26,7 +29,8 @@
  *   Deep      the whole HTTP set, `intrusive` included, limited to GET, HEAD, OPTIONS and POST
  */
 
-import { NUCLEI_LEFT_OUT, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
+import { randomInt } from "node:crypto";
+import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
 import { NUCLEI_QUARANTINED } from "./nuclei-quarantine";
 
 const TEMPLATES = "/opt/nuclei-templates";
@@ -37,7 +41,7 @@ export const NUCLEI_NEVER_TAGS = ["dos", "fuzz", "bruteforce", "default-login", 
 export const NUCLEI_TEMPLATE_LISTS = { standard: `${TEMPLATES}/standard.txt`, deep: `${TEMPLATES}/deep.txt` };
 
 /** Makes the target's server fetch from a hosted out-of-band service that is written into the template. */
-const THIRD_PARTY = ["gradio-ssrf"];
+export const THIRD_PARTY = ["gradio-ssrf"];
 
 export const leftOut = (intrusive: boolean) => NUCLEI_LEFT_OUT.filter((one) => intrusive || one.standard);
 
@@ -54,6 +58,46 @@ export interface NucleiOptions {
 }
 
 export function nucleiCommand(options: NucleiOptions): string[] {
+  const excluded = {
+    ids: [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...NUCLEI_RAW_POSTS, ...NUCLEI_QUARANTINED.map((one) => one.id)],
+    files: NUCLEI_QUARANTINED.map((one) => one.path),
+    tags: [...NUCLEI_NEVER_TAGS, ...(options.intrusive ? [] : ["intrusive"])],
+  };
+  return command(options, excluded, { rateLimit: options.rateLimit ?? 100, concurrency: 50 });
+}
+
+/** The raw templates that `needsRawRun` is about. Those that POST are not in the generated list, because no other run has them. */
+const isRaw = (template: { id: string; path: string }) => NUCLEI_RAW.some((one) => one.path === template.path) || NUCLEI_RAW_POSTS.includes(template.id);
+
+/**
+ * Templates whose file name nuclei can roll a second time between the request that writes it and the one that reads
+ * it. Then the file is there, and nuclei reports no match. It rolls every variable again for each request when the
+ * text of one holds a name that it knows, such as DN, and the text that it puts for `{{randstr}}` holds one by
+ * chance in about one run of a hundred (checkForLazyEval, nuclei 3.11.1). So the name is rolled here, once, in the
+ * form that the template gives it: this many small letters. An e2e test looks for others in the image.
+ */
+const ROLLED_HERE: Record<string, { variable: string; letters: number }> = {
+  "CVE-2026-39808": { variable: "filename", letters: 8 },
+  "raisecom-rce": { variable: "filename", letters: 5 },
+};
+const smallLetters = (count: number) => Array.from({ length: count }, () => String.fromCharCode(97 + randomInt(26))).join("");
+
+/**
+ * For one approved template that may change the target. What is never run stays excluded, and so does every other
+ * template in quarantine. Slow, because each request waits for its entry in the ledger.
+ */
+export function nucleiChangeCommand(options: { url: string; proxyUrl: string; list: string; template: { id: string; path: string } }): string[] {
+  const { url, template } = options;
+  const others = NUCLEI_QUARANTINED.filter((one) => one.path !== template.path);
+  const excluded = { ids: [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...others.map((one) => one.id)], files: others.map((one) => one.path), tags: NUCLEI_NEVER_TAGS };
+  const rolled = ROLLED_HERE[template.id];
+  return [
+    ...(rolled ? ["-var", `${rolled.variable}=${smallLetters(rolled.letters)}`] : []),
+    ...command({ urls: [url], proxyUrl: options.proxyUrl, list: options.list, raw: needsRawRun(url) && isRaw(template) }, excluded, { rateLimit: 10, concurrency: 1 }),
+  ];
+}
+
+function command(options: Pick<NucleiOptions, "urls" | "proxyUrl" | "list" | "raw">, excluded: { ids: string[]; files: string[]; tags: string[] }, pace: { rateLimit: number; concurrency: number }): string[] {
   const args = [
     "-proxy",
     options.proxyUrl,
@@ -63,14 +107,14 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-update-template-dir",
     TEMPLATES,
     "-exclude-id",
-    [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...NUCLEI_RAW_POSTS, ...NUCLEI_QUARANTINED.map((one) => one.id)].join(","),
+    excluded.ids.join(","),
     // By their file as well as by their id, so that neither a new name nor a new place lets one through.
     "-exclude-templates",
-    NUCLEI_QUARANTINED.map((one) => one.path).join(","),
+    excluded.files.join(","),
     "-type",
     "http",
     "-exclude-tags",
-    [...NUCLEI_NEVER_TAGS, ...(options.intrusive ? [] : ["intrusive"])].join(","),
+    excluded.tags.join(","),
     "-jsonl",
     "-silent",
     "-no-color",
@@ -78,9 +122,9 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-no-interactsh",
     "-omit-template",
     "-rate-limit",
-    String(options.rateLimit ?? 100),
+    String(pace.rateLimit),
     "-concurrency",
-    "50",
+    String(pace.concurrency),
     "-timeout",
     "8",
     "-retries",

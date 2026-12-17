@@ -13,13 +13,15 @@ import { createHash, randomUUID } from "node:crypto";
 /** One request that can change the target, as the ledger keeps it. Holds no secret: whoever makes it strikes them out. */
 export interface HeldChange {
   id: string;
-  /** `write`: of the write tests, on a record of their own. `recovery`: of the account recovery check, for a throwaway account. `login`: signs an identity in or out. `scan`: of a scanner, which made it up. */
-  kind: "write" | "recovery" | "login" | "scan";
+  /** `write`: of the write tests, on a record of their own. `recovery`: of the account recovery check, for a throwaway account. `login`: signs an identity in or out. `scan`: of a scanner, which made it up. `template`: of one nuclei template that was approved for this scan, its GETs included. */
+  kind: "write" | "recovery" | "login" | "scan" | "template";
   op: "create" | "update" | "delete" | "read" | "reset-request" | "reset" | "sign-in" | "sign-out" | "probe";
   method: string;
   url: string;
   /** Who it is sent as. Absent: nobody. */
   identity?: string;
+  /** Of `template` only: which one, and the hash of the file that was approved. */
+  template?: { id: string; sha256: string };
   /** The marker of the record it is about. */
   marker?: string;
   record?: string;

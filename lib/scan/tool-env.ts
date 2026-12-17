@@ -5,6 +5,7 @@ import type { Reached } from "@/lib/engine/access";
 import type { RoleReport } from "@/lib/engine/roles";
 import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
 import type { WriteRow } from "@/lib/engine/write-tests";
+import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { Scope } from "@/lib/scope";
 import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
@@ -31,6 +32,8 @@ export interface ScanState {
   /** The confirmed recipes the proxy was started with, or why it was started without any. */
   writes: { recipes: WriteRecipe[]; refused: string | null };
   recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };
+  /** The nuclei templates that may make something new, as they were approved, or why none may. */
+  changeTemplates: { templates: ChangeTemplate[]; refused: string | null };
   /** Look again whether the target is still contained, the way it was approved. Why nothing more may be changed, or null. */
   stillContained: () => Promise<string | null>;
   /** The routes of the project's source, read once when the scan started. Absent: the project has no source folder. */

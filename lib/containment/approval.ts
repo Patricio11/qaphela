@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { Scope } from "@/lib/scope";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig } from "@/scanner-images/egress-proxy/recovery-rules";
@@ -18,11 +19,13 @@ export interface ChangePlan {
   containerName: string | null;
   recipes: WriteRecipe[];
   recovery: RecoveryConfig | null;
+  /** nuclei templates that make something new. Each with the hash of its file and the words that were shown. */
+  templates: ChangeTemplate[];
 }
 
-export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery }: ChangePlan): string =>
+export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery, templates }: ChangePlan): string =>
   createHash("sha256")
-    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)) }))
+    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)), templates: [...templates].sort((a, b) => (a.path < b.path ? -1 : 1)) }))
     .digest("hex");
 
 export interface ChangeApproval {
@@ -48,7 +51,7 @@ export function approve(input: ApprovalInput, now: { at: Date; by: string; plan:
   const problem = containmentProblem(now.plan.containerName, now.containment, now.at);
   if (problem || !now.containment?.fingerprint || !now.plan.containerName) return { ok: false, error: `The changes were not approved: ${problem}.` };
   if (input.noRealData !== true || input.approved !== true) return { ok: false, error: "The changes were not approved: both boxes have to be ticked." };
-  if (input.plan !== planDigest(now.plan) || input.fingerprint !== now.containment.fingerprint) return { ok: false, error: "The target, its recipes or its container changed after this was shown. Open it again and read what is there now." };
+  if (input.plan !== planDigest(now.plan) || input.fingerprint !== now.containment.fingerprint) return { ok: false, error: "The target, its recipes, its templates or its container changed after this was shown. Open it again and read what is there now." };
   return {
     ok: true,
     value: { at: now.at.toISOString(), endsAt: new Date(now.at.getTime() + VALID_MINUTES * 60_000).toISOString(), by: now.by, container: now.plan.containerName, plan: input.plan, fingerprint: input.fingerprint },
@@ -60,7 +63,7 @@ export function approvalProblem(approval: ChangeApproval | undefined, now: { at:
   if (!approval) return "Nobody approved changes for this scan.";
   if (!now.plan) return "The target has been removed.";
   if (now.at.getTime() > new Date(approval.endsAt).getTime()) return `The approval ended, because the scan waited longer than ${VALID_MINUTES} minutes.`;
-  return approval.plan === planDigest(now.plan) ? null : "The target, its recipes or its recovery check were changed after the scan was approved.";
+  return approval.plan === planDigest(now.plan) ? null : "The target, its recipes, its recovery check or the reviewed templates were changed after the scan was approved.";
 }
 
 /** What the worker's own check says about an approval, or null. */

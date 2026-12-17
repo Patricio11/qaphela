@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import type { Profile } from "@/lib/engine/types";
 import type { Scope } from "@/lib/scope";
 import { CATALOGUE } from "./nuclei-catalogue";
+import { THIRD_PARTY } from "./nuclei";
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW } from "./nuclei-left-out";
-import { targetKind, type TemplateClass, templatePolicy } from "./nuclei-policy";
+import { targetKind, type TargetKind, type TemplateClass, templatePolicy, type Verdict } from "./nuclei-policy";
 import { NUCLEI_QUARANTINED } from "./nuclei-quarantine";
 import reviewed from "./nuclei-reviewed.json";
 
@@ -52,28 +53,54 @@ export interface Selection {
 }
 
 /** What the files have to be, in the form that sha256sum checks. */
-export const sumsOf = (templates: ReviewedTemplate[]) => templates.map((one) => `${one.sha256}  ${one.path}\n`).join("");
+export const sumsOf = (templates: Pick<ReviewedTemplate, "path" | "sha256">[]) => templates.map((one) => `${one.sha256}  ${one.path}\n`).join("");
 
-export function selectTemplates(profile: Profile, scope: Scope, reviews: Review[] = REVIEWS): Selection {
-  const target = targetKind(scope.origins.map((origin) => origin.host));
-  // Neither list is undone by a review. A template in quarantine, or one that the guard cuts in half, needs more than a class.
-  const held = new Set(NUCLEI_QUARANTINED.map((one) => one.path));
-  const cut = new Set(NUCLEI_LEFT_OUT.map((one) => one.id));
+/** What the policy answers with `decision` for a target of this kind, each with its review, in the order of their files. */
+function decidedAs(decision: Verdict["decision"], target: TargetKind, profile: Profile, reviews: Review[]): { template: ReviewedTemplate; review: Review }[] {
+  // The guard refuses a part of each of these. No review undoes that: half a template can make something and not find it again.
+  const cut = new Set([...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY]);
   const decisions = new Map<string, number>();
   for (const one of reviews.flatMap((review) => review.templates)) decisions.set(one.path, (decisions.get(one.path) ?? 0) + 1);
-  const templates = reviews
-    .flatMap((review) =>
-      review.templates.filter(
-        (one) =>
-          // Decided twice is not decided.
-          decisions.get(one.path) === 1 &&
-          !held.has(one.path) &&
-          !cut.has(one.id) &&
-          // The container checks the hash, on the very file it is about to run.
-          templatePolicy({ class: review.class, current: true, standard: one.standard, uat: review.uat }, target, profile).decision === "run",
-      ),
+  return reviews
+    .flatMap((review) => review.templates.map((template) => ({ template, review })))
+    .filter(
+      ({ template, review }) =>
+        // Decided twice is not decided.
+        decisions.get(template.path) === 1 &&
+        !cut.has(template.id) &&
+        // The container checks the hash, on the very file it is about to run.
+        templatePolicy({ class: review.class, current: true, standard: template.standard, uat: review.uat }, target, profile).decision === decision,
     )
-    .sort((a, b) => (a.path < b.path ? -1 : 1));
+    .sort((a, b) => (a.template.path < b.template.path ? -1 : 1));
+}
+
+/** A template that changes the target, with what a person is told before they approve it. */
+export interface ChangeTemplate extends ReviewedTemplate {
+  class: TemplateClass;
+  reason: string;
+  reviewer: string;
+  date: string;
+  leaves: string;
+}
+
+/**
+ * The templates that make something new on a target. Only what could run: whoever asks must have verified the
+ * containment, and have a person's yes for that one scan. Those that change or delete what is there are step 6.
+ */
+export function selectChanges(profile: Profile, reviews: Review[] = REVIEWS): ChangeTemplate[] {
+  if (profile === "recon") return [];
+  return decidedAs("approval", "contained", profile, reviews).flatMap(({ template: { id, path, sha256, standard, posts }, review }) =>
+    // Without a word on what it leaves nobody could approve it, or find it afterwards.
+    review.class === "additive" && review.leavesBehind?.trim() ? [{ id, path, sha256, standard, posts, class: review.class, reason: review.reason, reviewer: review.reviewer, date: review.date, leaves: review.leavesBehind.trim() }] : [],
+  );
+}
+
+export function selectTemplates(profile: Profile, scope: Scope, reviews: Review[] = REVIEWS): Selection {
+  // Calling a template in quarantine read-only does not make it so.
+  const held = new Set(NUCLEI_QUARANTINED.map((one) => one.path));
+  const templates = decidedAs("run", targetKind(scope.origins.map((origin) => origin.host)), profile, reviews)
+    .map((one) => one.template)
+    .filter((one) => !held.has(one.path));
   const raw = new Set(NUCLEI_RAW.map((one) => one.path));
   const all = profile === "deep" ? CATALOGUE.deep : profile === "standard" ? CATALOGUE.standard : 0;
   return {

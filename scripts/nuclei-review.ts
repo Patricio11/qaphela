@@ -9,6 +9,10 @@
  *   npm run nuclei:review -- withdraw <review id>    take a decision back
  *   npm run nuclei:review -- check                   do the proposals and the decisions still fit the image?
  *
+ * A template in quarantine can be shown and decided like any other, but never as read-only, because it was seen
+ * to write. Decided as additive it runs only in the controlled change step: on a target whose containment was
+ * checked, after a yes for that one scan.
+ *
  * A person approves. `--count` is the number that `show` ends with, so that nobody approves a group without
  * having seen it, or one that has grown since.
  */
@@ -47,6 +51,8 @@ function fail(why: string): never {
 }
 
 interface Found extends ReviewedTemplate {
+  /** In quarantine: it writes, though it sends only GET. It gets no proposal. */
+  held?: (typeof NUCLEI_QUARANTINED)[number];
   group: GroupName | null;
   why: string;
   requests: string[];
@@ -58,14 +64,15 @@ function look(): Map<string, Found> {
   const standard = new Set(readTemplates(NUCLEI_TEMPLATE_LISTS.standard).keys());
   const readOnly = new Set(readTemplates("/opt/nuclei-templates/read-only.txt").keys());
   const hashes = hashTemplates(NUCLEI_TEMPLATE_LISTS.deep);
-  const held = new Set(NUCLEI_QUARANTINED.map((one) => one.path));
+  const quarantine = new Map(NUCLEI_QUARANTINED.map((one) => [one.path, one]));
   const cut = new Set(NUCLEI_LEFT_OUT.map((one) => one.id));
   const found = new Map<string, Found>();
   for (const [path, text] of [...readTemplates(NUCLEI_TEMPLATE_LISTS.deep)].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const template = load(text) as { id: string; info: { tags?: string } };
     const tags = String(template.info.tags ?? "").split(",").map((tag) => tag.trim());
-    if (NUCLEI_NEVER_TAGS.some((tag) => tags.includes(tag)) || cut.has(template.id) || held.has(path)) continue;
-    const proposal = propose(template);
+    if (NUCLEI_NEVER_TAGS.some((tag) => tags.includes(tag)) || cut.has(template.id)) continue;
+    const held = quarantine.get(path);
+    const proposal: ReturnType<typeof propose> = held ? { group: null, why: "it is in quarantine" } : propose(template);
     found.set(path, {
       id: template.id,
       path,
@@ -73,6 +80,7 @@ function look(): Map<string, Found> {
       standard: standard.has(path) && !tags.includes("intrusive"),
       posts: !readOnly.has(path),
       text,
+      ...(held ? { held } : {}),
       ...(proposal.group ? { group: proposal.group, why: "", requests: proposal.requests } : { group: null, why: proposal.why, requests: [] }),
     });
   }
@@ -85,14 +93,17 @@ const short = ({ id, path, sha256, standard, posts }: ReviewedTemplate): Reviewe
 const lines = (items: unknown[], indent: string) => (items.length === 0 ? "[]" : `[\n${items.map((one) => `${indent}  ${JSON.stringify(one)}`).join(",\n")}\n${indent}]`);
 
 function proposedText(found: Map<string, Found>): string {
-  const all = [...found.values()];
+  const all = proposable(found);
   const groups = GROUP_NAMES.map((name) => `    ${JSON.stringify(name)}: ${lines(all.filter((one) => one.group === name).map(short), "    ")}`).join(",\n");
   const alone = all.filter((one) => !one.group).map(({ id, path, standard, why }) => ({ id, path, standard, why }));
   return `{\n  "about": "Written by npm run nuclei:review -- propose. Proposals of the rules, and no decision. No scan reads this.",\n  "image": ${JSON.stringify(IMAGES.nuclei.ref)},\n  "groups": {\n${groups}\n  },\n  "readOneByOne": ${lines(alone, "  ")}\n}\n`;
 }
 
+/** Those in quarantine are no part of a profile. */
+const proposable = (found: Map<string, Found>) => [...found.values()].filter((one) => !one.held);
+
 const catalogueText = (found: Map<string, Found>) =>
-  `/** Written by \`npm run nuclei:review -- propose\`. How many templates each profile could run if all were reviewed as only reading. */\nexport const CATALOGUE = { image: ${JSON.stringify(IMAGES.nuclei.ref)}, standard: ${[...found.values()].filter((one) => one.standard).length}, deep: ${found.size} };\n`;
+  `/** Written by \`npm run nuclei:review -- propose\`. How many templates each profile could run if all were reviewed as only reading. */\nexport const CATALOGUE = { image: ${JSON.stringify(IMAGES.nuclei.ref)}, standard: ${proposable(found).filter((one) => one.standard).length}, deep: ${proposable(found).length} };\n`;
 
 const reviews = (): Review[] => (JSON.parse(textOf(REVIEWED)) as { reviews: Review[] }).reviews;
 
@@ -125,7 +136,7 @@ if (command === "propose") {
   writeFileSync(file(PROPOSED), proposedText(found));
   writeFileSync(file(CATALOGUE), catalogueText(found));
   for (const name of GROUP_NAMES) console.log(`${name}: ${[...found.values()].filter((one) => one.group === name).length}`);
-  console.log(`To be read one by one: ${[...found.values()].filter((one) => !one.group).length}`);
+  console.log(`To be read one by one: ${proposable(found).filter((one) => !one.group).length}`);
 } else if (command === "show") {
   const group = groupNamed(given[0]);
   const all = [...look().values()];
@@ -137,7 +148,7 @@ if (command === "propose") {
   } else {
     const matches = all.filter((one) => one.id === given[0]);
     if (matches.length === 0) fail(`There is no group and no template "${given[0] ?? ""}" that could run. Groups: ${GROUP_NAMES.join(", ")}.`);
-    for (const one of matches) console.log(`${one.path}\n${one.sha256}\n${one.group ? `Proposed: ${one.group}` : `No proposal: ${one.why}`}\n\n${one.text}`);
+    for (const one of matches) console.log(`${one.path}\n${one.sha256}\n${one.group ? `Proposed: ${one.group}` : `No proposal: ${one.why}`}${one.held ? `\nWhat it does: ${one.held.observed}\nWhat to settle: ${one.held.reason}` : ""}\n\n${one.text}`);
   }
 } else if (command === "approve") {
   const group = groupNamed(given[0]) ?? fail(`Groups: ${GROUP_NAMES.join(", ")}. A single template is decided with "decide".`);
@@ -153,6 +164,7 @@ if (command === "propose") {
   if (matches.length !== 1) fail(matches.length === 0 ? `There is no template "${id ?? ""}" that could run.` : `More than one template is called "${id}".`);
   if (!TEMPLATE_CLASSES.includes(as as TemplateClass)) fail(`Classes: ${TEMPLATE_CLASSES.join(", ")}.`);
   const leaves = flags.get("leaves")?.trim() || null;
+  if (as === "read-only" && matches[0]?.held) fail(`It is in quarantine, because it writes: ${matches[0].held.observed}`);
   if (as === "read-only" && leaves) fail("A template that leaves something behind is not read-only.");
   if ((as === "additive" || as === "state-modifying") && !leaves) fail('Say what it leaves on the target, and where: --leaves "<what, where>".');
   if (flags.has("uat") && as !== "additive") fail("Only an additive template can be fit for a test system.");
@@ -173,6 +185,7 @@ if (command === "propose") {
       if (seen.has(one.path)) problems.push(`${one.id} is decided twice.`);
       seen.add(one.path);
       if (!now) problems.push(`${review.id}: ${one.id} is not among the templates that could run any more.`);
+      else if (now.held && review.class === "read-only") problems.push(`${review.id}: ${one.id} is in quarantine and cannot be read-only.`);
       else if (now.sha256 !== one.sha256) problems.push(`${review.id}: ${one.id} has changed since it was reviewed.`);
       else if (JSON.stringify(short(now)) !== JSON.stringify(short(one))) problems.push(`${review.id}: what is written down about ${one.id} is not so.`);
     }

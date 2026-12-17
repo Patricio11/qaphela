@@ -8,6 +8,7 @@ import { byContainer } from "@/lib/containment/verify";
 import { validateTarget } from "@/lib/targets/validate";
 import { isLocalTarget } from "@/lib/writes/permission";
 import { keepOut } from "@/scanner-images/egress-proxy/proxy";
+import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import { isContainerName, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 
 const container = (name: string, over: Partial<ContainerFacts> = {}): ContainerFacts => ({
@@ -124,7 +125,8 @@ describe("the approval", () => {
   const at = new Date("2026-12-17T10:00:00Z");
   const later = (minutes: number) => new Date(at.getTime() + minutes * 60_000);
   const recipe = { id: "r1", name: "Notes" } as WriteRecipe;
-  const plan: ChangePlan = { baseUrl: "http://app:3000/", scope: { origins: [{ host: "app", port: 3000 }], pathPrefixes: ["/"] }, containerName: "app", recipes: [recipe, { id: "r2", name: "Tasks" } as WriteRecipe], recovery: null };
+  const plan: ChangePlan = { baseUrl: "http://app:3000/", scope: { origins: [{ host: "app", port: 3000 }], pathPrefixes: ["/"] }, containerName: "app", recipes: [recipe, { id: "r2", name: "Tasks" } as WriteRecipe], recovery: null, templates: [] };
+  const template: ChangeTemplate = { id: "makes", path: "/a.yaml", sha256: "a".repeat(64), standard: true, posts: false, class: "additive", reason: "Writes a text.", reviewer: "A Person", date: "2026-12-17", leaves: "One file." };
   const containment: Containment = { ok: true, at: at.toISOString(), container: "app", group: ["app"], checks: [{ id: "container", ok: true, detail: "" }], fingerprint: "f1" };
   const yes = { plan: planDigest(plan), fingerprint: "f1", noRealData: true, approved: true };
   const now = { at, by: "u1", plan, containment };
@@ -136,6 +138,12 @@ describe("the approval", () => {
     expect(approvalProblem(given.value, { at: later(29), plan: { ...plan, recipes: [...plan.recipes].reverse() } })).toBeNull();
     expect(checkProblem(given.value, containment)).toBeNull();
   });
+  it("is for these templates, with these hashes and these words", () => {
+    const shown = { ...plan, templates: [template, { ...template, id: "other", path: "/b.yaml" }] };
+    const same = { ...shown, templates: [...shown.templates].reverse() };
+    expect(planDigest(same)).toBe(planDigest(shown));
+    for (const other of [{ sha256: "b".repeat(64) }, { leaves: "Two files." }, { posts: true }, { path: "/c.yaml" }]) expect(planDigest({ ...plan, templates: [{ ...template, ...other }, shown.templates[1]!] }), JSON.stringify(other)).not.toBe(planDigest(shown));
+  });
   it("is not given without both boxes, a check that is fresh and good, and the same plan", () => {
     const no = (input: object, other: object = {}) => expect(approve({ ...yes, ...input }, { ...now, ...other }).ok, JSON.stringify([input, other])).toBe(false);
     for (const input of [{ noRealData: false }, { approved: false }, { approved: "yes" }, { plan: "other" }, { fingerprint: "f2" }]) no(input);
@@ -144,7 +152,7 @@ describe("the approval", () => {
   it("ends when anything it was bound to changes, or when the time is over", () => {
     if (!given.ok) throw new Error(given.error);
     const problem = (over: Partial<ChangePlan>, when = later(1)) => approvalProblem(given.value, { at: when, plan: { ...plan, ...over } });
-    for (const over of [{ baseUrl: "http://app:3001/" }, { containerName: "other" }, { recipes: [recipe] }, { recipes: [{ ...recipe, name: "Other" }, ...plan.recipes.slice(1)] }, { scope: { ...plan.scope, pathPrefixes: ["/", "/admin"] } }, { recovery: {} as never }]) expect(problem(over), JSON.stringify(over)).toContain("changed");
+    for (const over of [{ baseUrl: "http://app:3001/" }, { containerName: "other" }, { recipes: [recipe] }, { recipes: [{ ...recipe, name: "Other" }, ...plan.recipes.slice(1)] }, { scope: { ...plan.scope, pathPrefixes: ["/", "/admin"] } }, { recovery: {} as never }, { templates: [template] }]) expect(problem(over), JSON.stringify(over)).toContain("changed");
     expect(problem({}, later(31))).toContain("longer than 30 minutes");
     expect(approvalProblem(undefined, { at, plan })).toContain("Nobody approved");
     expect(approvalProblem(given.value, { at, plan: null })).toContain("removed");

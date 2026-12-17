@@ -130,9 +130,15 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                 <dd>
                   Approved for this scan by {approvedBy ?? "a user who is no longer here"}, <LocalTime iso={scan.config.approval.at} />, for the container <span className="font-mono text-[13px]">{scan.config.approval.container}</span>. The log of the first step
                   has what was checked before anything was changed.
+                  {scan.config.changeTemplates?.length ? (
+                    <>
+                      {" "}
+                      It covered {scan.config.changeTemplates.length === 1 ? "this nuclei template" : "these nuclei templates"}: <span className="font-mono text-[13px] break-all">{scan.config.changeTemplates.map((one) => one.id).join(", ")}</span>.
+                    </>
+                  ) : null}
                 </dd>
               </>
-            ) : snapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery) ? (
+            ) : snapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.changeTemplates?.length) ? (
               <>
                 <dt className="text-ink-3">Changes</dt>
                 <dd>Not approved, so this scan ran no test that changes something.</dd>

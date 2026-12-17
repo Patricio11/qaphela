@@ -109,7 +109,7 @@ function Approve({ offer, pending, start }: { offer: ChangeOffer; pending: boole
         </p>
         <Checkbox label={NO_REAL_DATA} checked={noRealData} onCheckedChange={setNoRealData} error={missing && !noRealData ? "Tick this, or scan without the changes." : undefined} />
         <Checkbox label={APPROVE_CHANGES} checked={approved} onCheckedChange={setApproved} error={missing && !approved ? "Tick this, or scan without the changes." : undefined} />
-        <p className="text-[13px] text-ink-2">It ends after {VALID_MINUTES} minutes in the queue, or when the target, its recipes or its container change.</p>
+        <p className="text-[13px] text-ink-2">It ends after {VALID_MINUTES} minutes in the queue, or when the target, its recipes, the templates or its container change.</p>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         <Button autoFocus disabled={pending} onClick={() => start()}>
