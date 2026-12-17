@@ -448,13 +448,120 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
       a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
       not send without saying so now run.*
-- [ ] **Deep sends probes that write (found 2026-12-17, to be decided).** About 200 of nuclei's templates upload
-      a file or make an account on a target that has the flaw, and most do not take it away again. That does
-      not fit "writes only on a target marked disposable", and the Deep confirmation does not say it. 14 raw
-      templates with a POST are held back until this is decided.
+- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, step 1 of 7 built).** Hundreds of
+      nuclei's templates show signs of uploading a file, making an account or changing something on a target
+      that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
+      change something" below. 14 raw templates with a POST stay held back until they are reviewed.
 - [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
       keeping the scan worker waiting.
 - [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
+
+#### Scanner probes that change something (design approved 2026-12-17)
+*The aim: keep what the templates can find, and never change a system by surprise. A template is kept and
+held, not thrown away, and it runs only under controls that fit what it does.*
+
+**Where it stands**
+
+| | |
+|---|---|
+| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). |
+| **Assessed, not built** | A count by keywords, which is wrong in both directions: 325 of the 2,461 POST templates that Deep can run show signs of writing, 233 of them by an upload. nuclei's tag `intrusive` is missing on 79 of the 325. |
+| **Approved, not built** | Steps 2 to 7. Each is built and reviewed by itself. |
+| **Blocked or waiting for review** | The twenty in quarantine, and the 14 raw templates with a POST. |
+
+**The steps**
+- [x] **1. Quarantine.** Twenty templates that send only GET and still write or delete something no longer run on
+      Standard or Deep. They stay in the image, unchanged, with their hash, what they do and why they are held
+      (`lib/runners/nuclei-quarantine.ts`). One of them, CVE-2019-7256, ran on Standard. They are kept so that each
+      can be reviewed by itself, and a suitable one offered in the controlled change step. None is classified
+      yet, and not all of them will become runnable. *(Built and approved 2026-12-17.)*
+- [ ] **2. Classes and the policy.** The four classes, the reviewed manifest, the stale check, `templatePolicy()`,
+      and no unreviewed template on Standard or Deep. Nothing that changes a target runs yet.
+- [ ] **3. The ledger,** save before send, and crash recovery. The write tests and the account recovery of 3D are
+      moved onto it.
+- [ ] **4. Verified containment** and the confirmation for one scan.
+- [ ] **5. Additive templates** on a verified contained target, in a step and on a proxy port of their own.
+- [ ] **6. State-modifying templates** on a verified contained target.
+- [ ] **7. UAT:** the few templates that a reviewer marked as fit for it, with the warning. Not before the ledger of
+      step 3 is proven to work. Rule 7 in `TO_START_EVERY_SESSION.md` allows writes on a disposable target only, so
+      it has to be changed, by a decision of its own, before this is built.
+
+**There can be more GET templates that write:** these twenty were found by patterns and then read. Only step 2 closes
+this, because there nothing runs that was not reviewed.
+
+**Classes.** The whole template counts: methods, paths, bodies, headers, payloads, flows and chained requests.
+
+| Class | Meaning |
+|---|---|
+| Read-only | Every request was reviewed and shown to read without changing the target |
+| Additive | Makes something new that can be identified, and changes nothing that is there |
+| State-modifying | Changes or deletes what is there, or has effects that cannot be bounded |
+| Never | Messages to people, password resets, payments, using up resources, opening a shell, and the like. Blocked everywhere. A safer way to find the same flaw is looked for |
+
+- What is unknown, not reviewed, changed or stale is blocked. No warning sign is not proof of reading.
+- Rules propose, a person decides. The proposals and the reviewed manifest are two files.
+- A decision holds the id, the path, the SHA-256, the class, the reason, the reviewer, the date, and what the
+  template leaves behind. Another hash ends it, and a check at build time finds it.
+- A template that cleans up after itself is not read-only for that. Its clean-up can fail.
+
+**Who may run what.** One pure function, `templatePolicy()`, asked when a scan is queued, by the worker and for what
+the proxy enforces. Deep does not turn changes on.
+
+| Target | Read-only | Additive | State-modifying |
+|---|---|---|---|
+| Public | By profile | Blocked | Blocked |
+| Remote staging or UAT, so named by the operator | By profile | Only templates marked fit for UAT, explicit approval (step 7, blocked until then) | Blocked |
+| Private network, containment not verified | By profile | Blocked | Blocked |
+| This computer, containment not verified | By profile | Blocked | Blocked |
+| Contained Docker target, verified | By profile | Explicit approval | Explicit approval |
+
+A target that nobody named as staging or UAT goes by the other rows. Never templates are blocked everywhere.
+
+**UAT** (decided 2026-12-17; before that it was to stay read-only). Qaphela cannot check that such a system is separate
+from production, and a tick does not prove it. So what may run there is kept small instead:
+- Only an additive template that a reviewer also marked as fit for UAT, for its exact hash. It writes a harmless text
+  of its own to one known place, under a random name long enough not to meet a file that is there, and runs no
+  program that it left. Nothing with data of the target in it, nothing that deletes or overwrites, no shell.
+- Naming a target as UAT is what the operator says. It is a setting of its own, off by default and audited, and
+  it permits nothing by itself. The disposable setting does not stand in for it.
+- The approval is for one scan, with three statements ticked and the host typed. It is bound to the address, the scope
+  and the template list, ends when one of them changes or after 30 minutes in the queue, and is audited.
+- The ledger, save before send and the block after an unresolved change hold here as everywhere.
+- First to be reviewed for it: CVE-2026-4631, CVE-2026-39808, CVE-2026-13001 and `raisecom-rce`. None is approved.
+
+An unresolved change blocks the next change step on that target. It does not block scanning that only reads.
+
+**Disposable is what a person says. Contained is what Qaphela checked.** A local address, a private address or the
+disposable setting is never proof: an application on this computer can be connected to a production database.
+- Contained means: the operator names the container, and Docker confirms that the scan address leads to it; it and
+  every container that shares a network with it are on internal networks only; no host networking, privileged mode,
+  Docker socket, writable host mount, or volume shared outside the group; and probes confirm that it cannot
+  reach the internet, the host or the gateway.
+- Checked before the step and before each template. If anything changed, it stops.
+- Whether a volume holds a copy of production data cannot be told. The operator is asked.
+- The confirmation for a contained target is for one scan and never ticked beforehand. It is bound to the address, the scope, the container,
+  the template list and the result of the check, ends when one of them changes or after 30 minutes in the queue, and
+  is audited. It never replaces the check.
+
+**The write tests of 3D are not let off.** A private address or the disposable setting must not lead around these
+rules. Until steps 3 and 4 they run as they were built, on their own canaries only. Then they are judged
+against the same containment, confirmation and ledger. What they may do is not widened.
+
+**The ledger.** Every change-capable request that the target receives has a saved entry. The proxy does not send one
+until the worker says that its entry is committed.
+- *Attempted* (saved before sending, may have arrived), *response received* (says nothing about a change), *effect
+  verified* and *no effect verified* (by an independent request), *unresolved* (cannot be established).
+- Clean-up is its own state: pending, removal independently checked, manual recovery required, removal reported by the
+  operator. What an operator reports is never shown as checked by Qaphela.
+- History is only added to. It stays when the target is deleted, with a copy of the target's name and address.
+- If saving fails, nothing is sent. If the worker is gone, no further change is taken. A lost answer is unresolved and
+  is never tried again by itself. Cancelling stops new approvals and settles what is under way. After a restart the
+  ledger is settled from the database, also without Docker.
+- Automatic recovery starts switched off for scanner templates. Switching one on needs a reviewed, exact undo for
+  that hash, a look at the artefact before, and proof afterwards that it is gone.
+
+**The proxy** goes by the approved hash and the exact manifest. Methods, tags and words in a payload are a second line
+and never the proof. No traffic goes around it, and a protocol it cannot control stays off.
 
 ### 3G. Optional roles (decided 2026-12-16)
 *Built and reviewed 2026-12-16.*
@@ -508,6 +615,14 @@ inventory for Laravel, the other items of 3F, then 3E.
 - [ ] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
       listing, verbose error pages, source maps in production. These run against the live target.
       (Security headers, cookie flags and CORS moved to Phase 3C.)
+- [ ] **Unauthenticated data exposure** *(added 2026-12-17: an open requirement, not designed and not built)*:
+      pages, API answers and files that show personal, financial, credential or internal information to a visitor
+      who is not signed in.
+      - Read-only, and strictly inside the authorised scope.
+      - As little data as possible, and no mass enumeration. Fixtures use made-up data.
+      - Evidence is redacted, and a complete sensitive record is never kept.
+      - That something is public is not a finding by itself. First comes whether it is meant to be.
+      - Proven on a vulnerable and a fixed copy.
 
 ### 4B. Our own source rules (after Phase 5)
 - [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
@@ -923,12 +1038,13 @@ the Automation Framework we run ZAP under), and nmap until its licence question 
 | Profile | Runs | Intrusive | Default |
 |---------|------|-----------|---------|
 | Recon | httpx, katana, config, testssl | no | |
-| Standard | Recon plus ZAP passive, nuclei (read-only templates), schemathesis (read-only), all SAST and supply chain | no | yes |
+| Standard | Recon plus ZAP passive, nuclei (templates that send only GET, HEAD and OPTIONS, less those in quarantine), schemathesis (read-only), all SAST and supply chain | no | yes |
 | Deep | Standard plus ZAP active scan, nuclei intrusive templates, the out-of-band SSRF probe, the sqlmap verifier | yes (opt-in, rate-limited) | |
 | Authenticated | any of the above, with scan identities (Phase 3); adds the access control and session checks | as chosen | |
 | Write tests | not a profile: a separate setting on a target marked disposable (Phase 3D) | yes (its own confirmation) | |
 
-Nothing destructive runs in any profile (Rule 7). "Intrusive" means active probing that sends
+Nothing destructive may run in any profile (Rule 7). For nuclei on Deep that is not true yet: see "Scanner probes
+that change something" in 3F. "Intrusive" means active probing that sends
 crafted but non-destructive requests, and it is always opt-in and labelled.
 
 The egress proxy holds each profile to its request methods (built in Phase 2): Recon and Standard

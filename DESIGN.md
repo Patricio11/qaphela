@@ -251,6 +251,42 @@ does not nag once Docker is back.
   reset, and Qaphela may create, change and delete its own test records on it. Off by default. A
   scan that ran write tests says "Write tests" on its page and lists the records it made and removed.
 
+- **Scanner probes that change something (Phase 3F).** *Built: the scan's log names the templates in quarantine that
+  the profile would have run, and says that the target was not checked for them. Everything else here is approved and
+  not built, and no screen may suggest otherwise.*
+  - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not
+    checked". The first never colours or ticks the second. A local or private address says nothing about either.
+  - **The confirmation for a contained target** is a dialog for one scan. It shows the address, the container, what was checked, what could not
+    be, the templates by name with what each leaves behind, and asks whether a volume holds a copy of production data.
+    Its box is never pre-ticked, and it says when it ends.
+  - **The warning for UAT** is a dialog of its own, in the ruled warning block of the Deep setting. It is offered only for
+    a target that the operator named as staging or UAT, and only when a template fit for UAT is there to run.
+    - Title: "This test will change the target".
+    - Text: "It may create 4 files on `uat.example.com`. Qaphela may not be able to remove them." Then, in bold:
+      "Qaphela cannot confirm that this system is separate from production." The number is the real one.
+    - The templates by name, each with what it writes, where, and how to remove it.
+    - Three boxes, none pre-ticked, all needed: "I am authorised to run these tests on this system." "I have checked
+      that it is not connected to production data, payments or real mail." "I will remove anything Qaphela lists as left
+      behind."
+    - A field: "Type `uat.example.com` to continue". Then "Run these tests" and "Scan without them". The second has the
+      focus when the dialog opens, and runs the scan that only reads.
+    - The server checks every part again. The dialog says that the approval is for this scan, and that it ends after 30
+      minutes in the queue.
+    - The scan page keeps "Containment: not verified" and who approved it, and when.
+  - **Changes to the target,** a panel on the scan page, unresolved first. One row per attempt with a word, never colour
+    alone: Attempted, Response received, Effect verified, No effect verified, Unresolved. "Response received" is never
+    worded or coloured as a change or as a success.
+  - **Clean-up has its own word:** Pending, Removal checked, Needs a person, Removed according to (name). The last one
+    is never shown like the second.
+  - **What needs a person** says where to look, what to remove and how to check it. The target's page and the Dashboard
+    count these and link to them.
+  - **Blocked** names the rule, such as "Not run: containment is not verified", and the next step. Scanning that only
+    reads stays available.
+
+- **Unauthenticated data exposure (Phase 4A).** *An open requirement, not designed and not built.* Its evidence is
+  redacted and never holds a complete sensitive record. The row says what kind of information a visitor could see. Where
+  it may be public on purpose, it says "Needs a decision" and is not shown as a finding.
+
 - **Write recipes (Phase 3D).** `/targets/[id]/writes`, linked from the target page. First what it is for
   and whether it can be used, then "Find recipes", "Recipes" and, only when there are any, "Needs manual
   testing" with the reason for each. A recipe lists its requests and says Confirmed, Not confirmed yet or

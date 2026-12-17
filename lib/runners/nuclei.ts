@@ -12,6 +12,7 @@
  *   - raw templates that POST. They never worked behind the proxy before, and some upload a file. Whether
  *     Deep may do that at all is an open question (ROADMAP, 3F)
  *   - any template that sends PUT, DELETE, PATCH or another method that overwrites or deletes
+ *   - the templates in quarantine (nuclei-quarantine.ts): they send GET and write or delete all the same
  *
  * Which templates a profile runs is a list file written when the image is built, where every
  * template is sorted by the request methods it sends (scanner-images/nuclei/classify.awk):
@@ -23,6 +24,7 @@
  */
 
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW, NUCLEI_RAW_POSTS } from "./nuclei-left-out";
+import { NUCLEI_QUARANTINED } from "./nuclei-quarantine";
 
 const TEMPLATES = "/opt/nuclei-templates";
 
@@ -58,7 +60,10 @@ export function nucleiCommand(options: NucleiOptions): string[] {
     "-update-template-dir",
     TEMPLATES,
     "-exclude-id",
-    [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...NUCLEI_RAW_POSTS].join(","),
+    [...NUCLEI_LEFT_OUT.map((one) => one.id), ...THIRD_PARTY, ...NUCLEI_RAW_POSTS, ...NUCLEI_QUARANTINED.map((one) => one.id)].join(","),
+    // By their file as well as by their id, so that neither a new name nor a new place lets one through.
+    "-exclude-templates",
+    NUCLEI_QUARANTINED.map((one) => one.path).join(","),
     "-type",
     "http",
     "-exclude-tags",

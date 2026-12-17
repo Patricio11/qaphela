@@ -1,6 +1,7 @@
 import { IMAGES } from "@/lib/docker/images";
 import { normaliseNuclei } from "@/lib/engine/normalisers/nuclei";
 import { leftOut, needsRawRun, nucleiCommand, parseNucleiOutput } from "@/lib/runners/nuclei";
+import { quarantined } from "@/lib/runners/nuclei-quarantine";
 import { StepError } from "../steps";
 import { egressMark, egressSince, plural, refusedSentence, runTool, storedSentence, type ToolStep } from "../tool-env";
 
@@ -11,6 +12,8 @@ export const nucleiStep: ToolStep = async (env) => {
 
   const left = leftOut(intrusive);
   env.log.system(`Left out, because a part of each looks like it changes something: ${left.map((one) => one.id).join(", ")}.`);
+  const held = quarantined(intrusive);
+  env.log.system(`In quarantine, because each writes or deletes something on a target that has the flaw: ${held.map((one) => one.id).join(", ")}. The target was not checked for these.`);
 
   const mark = egressMark(env);
   const run = (raw: boolean, timeoutMs: number) =>
@@ -37,7 +40,7 @@ export const nucleiStep: ToolStep = async (env) => {
   const entries = await egressSince(env, mark);
   const sent = entries.filter((e) => e.decision === "allow").length;
   return {
-    summary: `${sent} request(s) sent. ${storedSentence(stored)}${refusedSentence(entries)} ${plural(left.length, "template")} left out, because a part of each looks like it changes something.${result.timedOut ? ` Stopped at the ${minutes} minute limit, so some templates did not run.` : ""}`,
+    summary: `${sent} request(s) sent. ${storedSentence(stored)}${refusedSentence(entries)} ${plural(left.length + held.length, "template")} left out, because a part of each looks like it changes something.${result.timedOut ? ` Stopped at the ${minutes} minute limit, so some templates did not run.` : ""}`,
     exitCode: result.exitCode,
     value: undefined,
   };
