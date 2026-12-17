@@ -38,6 +38,44 @@ const controller = (methods: string, uses = "") => ({ "app/Http/Controllers/Orde
 const show = async (methods: string, more: Record<string, string> = {}, uses = "") => (await web("Route::get('/x', [OrderController::class, 'show']);", { ...controller(methods, uses), ...more })).routes[0]?.changes;
 const MODEL = { "app/Models/Order.php": php("App\\Models", "class Order extends \\Illuminate\\Database\\Eloquent\\Model\n{\n  public function markSeen(): void { $this->seen = true; $this->save(); }\n  public function total(): int { return 1; }\n}") };
 
+describe("the installed packages of a Laravel app", () => {
+  const needs = (...names: string[]) => ({ "composer.json": JSON.stringify({ require: { "laravel/framework": "^12.0", ...Object.fromEntries(names.map((name) => [name, "*"])) }, autoload: { "psr-4": { "App\\": "app/" } } }) });
+  const about = (space: string) => JSON.stringify({ autoload: { "psr-4": { [space]: "src/" } } });
+  const kit = (body: string, more: Record<string, string> = {}) => ({ ...needs("shop/kit"), "vendor/shop/kit/composer.json": about("Shop\\Kit\\"), "vendor/shop/kit/src/Counter.php": `<?php\nnamespace Shop\\Kit;\nuse Illuminate\\Support\\Facades\\DB;\nuse Shop\\Kit\\Models\\Hit;\nclass Counter {\n  public function __construct(private $files, private Hit $hit) {}\n  public function look() { return 1; }\n  public function count() { ${body} }\n  public static function hit() { ${body} }\n}`, ...more });
+  const uses = "use Shop\\Kit\\Counter;";
+  const calls = async (files: Record<string, string>, line = "$counter->count();") => (await show(`public function show(Counter $counter) { ${line} }`, files, uses)) ?? null;
+  const said = "DB::update(hits) in the package shop/kit";
+
+  it("are followed by the class that the app names, and no other", async () => {
+    const files = kit("DB::table('hits')->update(['n' => 1]);");
+    expect(await calls(files)).toBe(said);
+    expect(await calls(files, "Counter::hit();")).toBe(said);
+    expect(await calls(files, "$counter->look();")).toBeNull();
+    expect(await calls(files, "$other->count();")).toBeNull();
+    // Not asked for by the app itself.
+    expect(await calls({ ...files, ...needs() })).toBeNull();
+  });
+  it("count by what is surely written, and a name in the app still says what it said", async () => {
+    for (const body of ["$this->items->delete('a');", "$thing->save();", "$this->sendReminder();", "unlink('/tmp/a');", "return 1;"]) expect(await calls(kit(body)), body).toBeNull();
+    expect(await calls(kit("Hit::create([]);"))).toBe("Hit::create in the package shop/kit");
+    expect(await calls(kit("$this->hit->save();"))).toBe("$this->hit->save in the package shop/kit");
+    const trait = { "vendor/shop/kit/src/HasRoles.php": "<?php\nnamespace Shop\\Kit;\ntrait HasRoles { public function assignRole($role) { return $this; } }", "app/Models/Order.php": php("App\\Models", "class Order extends \\Illuminate\\Database\\Eloquent\\Model { use \\Shop\\Kit\\HasRoles; }") };
+    expect(await show("public function show(Order $order) { $order->assignRole('a'); }", kit("", trait))).toContain("assignRole in app/Http/Controllers/OrderController.php");
+  });
+  it("are read for a route and a middleware that a package answers, and said on the scan page", async () => {
+    const files = kit("DB::table('hits')->update(['n' => 1]);", { "vendor/shop/kit/src/Gate.php": "<?php\nnamespace Shop\\Kit;\nuse Illuminate\\Support\\Facades\\DB;\nclass Gate { public function handle($request, $next) { DB::table('seen')->insert([]); return $next($request); } }" });
+    const reading = await web("Route::get('/hits', [\\Shop\\Kit\\Counter::class, 'count']);\nRoute::get('/y', fn () => 1)->middleware(\\Shop\\Kit\\Gate::class);", files);
+    expect(reading.routes.map((one) => [one.template, one.changes])).toEqual([["/hits", said], ["/y", "DB::insert(seen) in the package shop/kit"]]);
+    expect(reading.laravel?.elsewhere).toBe(0);
+    expect(reading.packages).toEqual({ read: ["shop/kit"], unread: [] });
+    expect(sourceSentences(summariseSource(reading)).join(" ")).toContain("in 1 installed package was followed");
+  });
+  it("never lead out of the folder", async () => {
+    const files = { ...kit("DB::table('hits')->delete();"), "vendor/shop/kit/composer.json": JSON.stringify({ autoload: { "psr-4": { "Shop\\Kit\\": "../../../other/" } } }), "other/Counter.php": "<?php\nnamespace Shop\\Kit;\nclass Counter { public function count() { DB::table('hits')->delete(); } }" };
+    expect(await calls(files)).toBeNull();
+  });
+});
+
 describe("PHP as text", () => {
   it("knows comments, texts and what is outside PHP", () => {
     const { code, text } = maskPhp("<p>Order::create()</p><?php // Order::create()\n# x()\n/* y() */ $a = 'it\\'s; {'; $b = <<<SQL\n  DELETE FROM a; {\n  SQL;\n#[Attr]\nrun(\"}\"); ?> tail()");

@@ -71,7 +71,8 @@ export function RecoveryDialog({ targetId, initial, identities, trigger }: { tar
           <Input label="Set the password: POST to" mono {...field("resetPath")} hint="The address the form or the page sends to. It may hold {token}." />
           <Select label="Set the password: sent as" options={TYPES} value={input.resetType} onValueChange={set("resetType")} />
           <Textarea label="Set the password: fields" mono rows={5} {...field("resetFields")} />
-          <Input label="A token ends after (minutes, optional)" inputMode="numeric" {...field("lifetimeMinutes")} hint="From 1 to 60. The scan waits that long and then tries an unused token." />
+          <Input label="A token ends after (minutes, optional)" inputMode="numeric" {...field("lifetimeMinutes")} hint="Up to 60 the scan waits that long and then tries an unused token. From 61 to 10080 (a week) it leaves a token in the test mailbox, and the first scan after that time tries it." />
+          {input.tokenPlace === "code" ? <Input label="Wrong codes to try (optional)" inputMode="numeric" {...field("wrongCodes")} hint="From 10 to 100, to see whether the application sets a limit. Without a number it is 10." /> : null}
           <div className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
             <p className="text-ink">Set the application to send its mail to the mailbox above, and to nothing else. Qaphela also asks for resets of made-up addresses at the same domain.</p>
             <Checkbox label={RECOVERY_CONFIRMATION} checked={confirmed} onCheckedChange={setConfirmed} error={errors.confirmed} />

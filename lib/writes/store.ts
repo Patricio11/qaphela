@@ -35,7 +35,7 @@ export async function recipesOf(db: Db, target: typeof targets.$inferSelect) {
 }
 
 export async function confirmedRecipes(db: Db, targetId: string): Promise<WriteRecipe[]> {
-  const rows = await db.select({ recipe: writeRecipes.recipe }).from(writeRecipes).where(and(eq(writeRecipes.targetId, targetId), isNotNull(writeRecipes.confirmedAt))).orderBy(writeRecipes.createdAt);
+  const rows = await db.select({ recipe: writeRecipes.recipe }).from(writeRecipes).where(and(eq(writeRecipes.targetId, targetId), isNotNull(writeRecipes.confirmedAt))).orderBy(writeRecipes.createdAt, writeRecipes.id);
   return rows.map((row) => row.recipe);
 }
 
@@ -95,7 +95,7 @@ export async function confirmRecipe(db: Db, clock: Clock, who: Who & { recipeId:
     subjectId: row.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { targetId: target.id, create: requestName("POST", create.path, create.query), fields: Object.keys(create.fields), update: update ? requestName(update.method, update.path, update.query) : null, delete: remove ? requestName(remove.method, remove.path, remove.body?.query) : null, read: requestName(back.post ? "POST" : "GET", back.path, back.post?.query), reads: lookups.map((one) => requestName("POST", one.path, one.query)), formToken: formToken ? `${formToken.page} to ${formToken.to.name}` : null, ownerOnly },
+    detail: { targetId: target.id, create: requestName("POST", create.path, create.query), fields: Object.keys(create.fields), ...(create.file ? { file: `${create.file.field} (${create.file.kind})` } : {}), update: update ? requestName(update.method, update.path, update.query) : null, delete: remove ? requestName(remove.method, remove.path, remove.body?.query) : null, read: requestName(back.post ? "POST" : "GET", back.path, back.post?.query), reads: lookups.map((one) => requestName("POST", one.path, one.query)), formToken: formToken ? `${formToken.page} to ${formToken.to.name}` : null, ownerOnly },
   });
   return { ok: true, value: undefined };
 }

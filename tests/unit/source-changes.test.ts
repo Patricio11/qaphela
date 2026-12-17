@@ -322,3 +322,78 @@ describe("what a person allows", () => {
     expect((await readSource(repo({ ...files, "app/a/page.tsx": "export default async function Page() { await db.delete(stats); }" }), [allow("/a", gone)])).changes).toHaveLength(1);
   });
 });
+
+describe("into installed packages", () => {
+  const route = (text: string) => ({ "app/a/route.ts": text });
+  const pkg = (name: string, about: object, files: Record<string, string>) => Object.fromEntries([[`node_modules/${name}/package.json`, JSON.stringify({ name, ...about })], ...Object.entries(files).map(([file, text]) => [`node_modules/${name}/${file}`, text])]);
+  const said = "db.update(stats) in the package @shop/kit";
+  const calls = route(`import { touch } from "@shop/kit";\n${get("await touch();")}`);
+
+  it("follows what is called, however the package was compiled", async () => {
+    const shapes: Record<string, Record<string, string>> = {
+      "plain ESM": { "index.js": `export async function touch() { ${WRITE} }` },
+      "bundled ESM": { "index.js": `import { db } from "./db.js";\nvar t = async () => { ${WRITE} };\nexport { t as touch };` },
+      "TypeScript to CommonJS": { "index.js": `"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\nexports.touch = void 0;\nconst orders_1 = require("./orders");\nObject.defineProperty(exports, "touch", { enumerable: true, get: function () { return orders_1.touch; } });`, "orders.js": `"use strict";\nexports.touch = touch;\nconst deep_1 = require("./deep");\nasync function touch() { await (0, deep_1.inner)(); }`, "deep.js": `exports.inner = async () => { ${WRITE} };` },
+      "__exportStar": { "index.js": `"use strict";\nvar __exportStar = function (m, e) {};\n__exportStar(require("./orders"), exports);`, "orders.js": `exports.touch = touch;\nfunction touch() { ${WRITE} }` },
+      "esbuild to CommonJS": { "index.js": `var src_exports = {};\n__export(src_exports, {\n  touch: () => touch2\n});\nmodule.exports = __toCommonJS(src_exports);\nasync function touch2() { ${WRITE} }\n0 && (module.exports = { touch });` },
+      "module.exports of names": { "index.js": `function touch() { ${WRITE} }\nmodule.exports = { touch, other: 1 };` },
+      "module.exports with methods": { "index.js": `module.exports = {\n  look() {},\n  async touch() { ${WRITE} }\n};` },
+    };
+    for (const [shape, files] of Object.entries(shapes)) expect((await changesOf({ ...calls, ...pkg("@shop/kit", { main: "index.js" }, files) }))["/a"], shape).toBe(said);
+  });
+  it("finds the file that a server would load, also for a part of a package and one inside another", async () => {
+    const exports = { ".": { browser: "./browser.js", import: "./dist/index.mjs", require: "./dist/index.cjs" }, "./parts/*": { default: "./dist/parts/*.js" } };
+    const files = { "dist/index.mjs": `export { touch } from "inner";`, "dist/parts/b.js": `export function touchPart() { ${WRITE} }`, "browser.js": "export function touch() {}", "node_modules/inner/package.json": '{ "name": "inner", "main": "lib" }', "node_modules/inner/lib/index.js": `exports.touch = () => { ${WRITE} };` };
+    const repository = pkg("@shop/kit", { exports }, files);
+    expect((await changesOf({ ...calls, ...repository }))["/a"]).toBe("db.update(stats) in the package inner");
+    expect((await changesOf({ ...route(`import { touchPart } from "@shop/kit/parts/b";\n${get("touchPart();")}`), ...repository }))["/a"]).toBe(said);
+    expect(await changesOf({ ...route(`import { touchPart } from "@shop/kit/dist/parts/b.js";\n${get("touchPart();")}`), ...repository })).toEqual({});
+  });
+  it("follows the default, the whole module, and a class by the method that is called", async () => {
+    const kit = pkg("@shop/kit", {}, { "index.js": `class Orders { constructor() { this.db = 1; } look() {} async touch() { ${WRITE} } }\nexports.Orders = Orders;\nexports.orders = new Orders();\nexports.touch = async () => { ${WRITE} };\nexports.look = () => 1;` });
+    const found = async (imports: string, body: string) => (await changesOf({ ...route(`${imports}\n${get(body)}`), ...kit }))["/a"];
+    expect(await found('import * as kit from "@shop/kit";', "kit.touch();")).toBe(said);
+    expect(await found('import kit from "@shop/kit";', "kit.touch();")).toBe(said);
+    expect(await found('import { orders } from "@shop/kit";', "orders.touch();")).toBe(said);
+    expect(await found('import { orders } from "@shop/kit";', "orders.look();")).toBeUndefined();
+    expect(await found('import { Orders } from "@shop/kit";', "new Orders().look();")).toBeUndefined();
+    expect(await found('import * as kit from "@shop/kit";', "kit.look();")).toBeUndefined();
+    // Passed on as a whole, and a whole module that is called.
+    const passed = { ...kit, "lib/all.ts": 'export * as kit from "@shop/kit";\nexport * from "./more";', "lib/more.ts": 'import * as other from "@shop/kit";\nexport { other };' };
+    for (const name of ["kit", "other"]) expect((await changesOf({ ...route(`import { ${name} } from "@/lib/all";\n${get(`${name}.touch();`)}`), ...passed }))["/a"], name).toBe(said);
+    const one = pkg("@shop/kit", {}, { "index.js": 'const run = require("./run");\nexports.touch = () => { run(); };', "run.js": `module.exports = async function () { ${WRITE} };` });
+    expect((await changesOf({ ...calls, ...one }))["/a"]).toBe(said);
+  });
+  it("counts only what leaves the process, and still goes by a name that says it", async () => {
+    const kit = (body: string) => pkg("@shop/kit", {}, { "index.js": `export function touch() { ${body} }\nexport function sendReminder() { return fetch("/x", { method: "POST" }); }` });
+    for (const body of ["collection.delete(1);", "context.save();", "cancelRender();", "port.sendMessage(1);", "cache.remove(1);"]) expect(await changesOf({ ...calls, ...kit(body) }), body).toEqual({});
+    for (const [body, why] of [['fetch(url, { method: "DELETE" });', "a DELETE to another system"], ['run("DELETE FROM orders WHERE id = 1");', "SQL DELETE orders"], ["axios.put(url);", "axios.put"], ["Order.findByIdAndDelete(1);", "Order.findByIdAndDelete"]] as const) expect((await changesOf({ ...calls, ...kit(body) }))["/a"], body).toBe(`${why} in the package @shop/kit`);
+    expect((await changesOf({ ...route(`import { sendReminder } from "@shop/kit";\n${get("sendReminder();")}`), ...kit("") }))["/a"]).toBe("sendReminder in app/a/route.ts");
+  });
+  it("says what it read and what it could not, and leaves database clients to the names of what is called", async () => {
+    const minified = { "index.js": `!function(e){e.touch=function(){${WRITE}}}(exports);` };
+    const { packages, unread } = await readSource(repo({ ...calls, ...pkg("@shop/kit", {}, minified), ...pkg("knex", {}, { "index.js": `exports.knex = () => { ${WRITE} };` }) }));
+    expect(packages).toEqual({ read: ["@shop/kit"], unread: ["@shop/kit"] });
+    const big = await readSource(repo({ ...calls, ...pkg("@shop/kit", {}, { "index.js": `export function touch() {}\n//${"x".repeat(1_100_000)}` }) }));
+    expect(big.packages).toEqual({ read: [], unread: ["@shop/kit"] });
+    expect([unread, big.unread]).toEqual([[], []]);
+    expect(await changesOf({ ...route(`import { knex } from "knex";\n${get("knex();")}`), ...pkg("knex", {}, { "index.js": `exports.knex = () => { ${WRITE} };` }) })).toEqual({});
+  });
+  it("leaves the folder by no package, and comes to an end", async () => {
+    const outside = path.join(repo({ "node_modules/@shop/kit/index.js": `export function touch() { ${WRITE} }`, "node_modules/@shop/kit/package.json": "{}" }), "node_modules/@shop/kit");
+    const folder = repo({ ...calls, "node_modules/x/package.json": "{}" });
+    mkdirSync(path.join(folder, "node_modules/@shop"), { recursive: true });
+    symlinkSync(outside, path.join(folder, "node_modules/@shop/kit"), "junction");
+    expect((await readSource(folder)).changes).toEqual([]);
+    expect(await changesOf({ ...calls, ...pkg("@shop/kit", { main: "../../../lib/secret.js" }, {}), "lib/secret.js": `export function touch() { ${WRITE} }` })).toEqual({});
+    expect(await changesOf({ ...calls, ...pkg("@shop/kit", { main: "../other/index.js" }, {}), ...pkg("@shop/other", {}, { "index.js": `export function touch() { ${WRITE} }` }) })).toEqual({});
+    const loop = pkg("@shop/kit", {}, { "index.js": 'export { touch } from "./b.js";\nexport * from "./index.js";', "b.js": 'export { touch } from "./index.js";' });
+    expect(await changesOf({ ...calls, ...loop })).toEqual({});
+  });
+  it("can be allowed like any other write, and only for that", async () => {
+    const files = { ...calls, ...pkg("@shop/kit", {}, { "index.js": `export function touch() { ${WRITE} }` }) };
+    expect(mayAllow(said)).toBe(true);
+    expect(mayAllow("SQL DELETE orders in the package @shop/kit")).toBe(false);
+    expect((await readSource(repo(files), [{ place: "/a", writes: [said], reason: "Counts views." }])).changes).toEqual([]);
+  });
+});

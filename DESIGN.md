@@ -315,7 +315,9 @@ does not nag once Docker is back.
   such a record" starts at "Others may read it, or not sure"; only with "Only its owner" is reading
   tested, and up to five more reads by POST can be added. "Fields are sent as" also offers GraphQL, with a
   document for each request, and a form token has its own three fields: the page, where it is found and
-  where it goes.
+  where it goes. "Form with a file" asks for the file's field and its kind (text, PNG or PDF), and how the other
+  requests send their fields. The recipe's line then says so, such as ", a png file in photo". Fields inside others
+  are typed as JSON, and an address may hold `{id}` in its query.
 
 - **Write test results (Phase 3D).** On the scan page, right under the findings: "Write tests", one row
   per attempt with a word first, never colour alone: Got through, For you to judge (an administrator
@@ -325,7 +327,9 @@ does not nag once Docker is back.
 - **Account recovery (Phase 3D).** A panel on the write recipes page: the throwaway account, the mailbox
   and the two requests, with Confirmed, Not confirmed or Needs changes. The dialog says that the
   application's mail has to go to the local mailbox and nowhere else. Its box is never pre-ticked. A
-  second throwaway account and the minutes a token lives are optional, each with the check it is for.
+  second throwaway account, the minutes a token lives (1 to 10080) and the number of wrong codes (10 to 100) are
+  optional, each with the check it is for. Where a token lives longer than an hour, the result is "Not known" at first
+  and says after which time the next scan can tell.
 
 - **Access table (Phase 3B).** Routes down the side, identities across the top. Each cell has a word,
   never colour alone: Allowed, Withheld (it answered, without the private value), Refused, Not tested,

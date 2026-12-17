@@ -1,4 +1,4 @@
-import { type Lookup, recipeType, recordPath, requestName, type SendType, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { type Fields, idParam, type Lookup, recipeType, recordPath, requestName, type SendType, withValues, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Subject } from "./access";
 import { maskedBody } from "./access-parts";
 import { fingerprint } from "./fingerprint";
@@ -16,12 +16,12 @@ const weakness = (viewer: Subject, signedIn: string) => (viewer.id === null ? "C
 const paramOf = (idField: string | undefined, query: string | undefined) => (query ? `${graphqlRoot(query) ?? ""}.${idField ?? ""}` : idField);
 
 /** The request as it was sent, with the id and the marker, and every other value masked. */
-function requestText(method: string, url: URL, viewer: Subject, send: { type: SendType; query?: string; fields: Record<string, unknown> } | null, shown: Record<string, string>): string {
-  const lines = [`${method} ${url.pathname} HTTP/1.1`, `host: ${url.host}`];
+function requestText(method: string, url: URL, viewer: Subject, send: { type: SendType; query?: string; fields: Fields } | null, shown: Record<string, string>): string {
+  const lines = [`${method} ${url.pathname}${url.search} HTTP/1.1`, `host: ${url.host}`];
   if (send) lines.push(`content-type: ${recipeType(send)}`);
   lines.push(viewer.id === null ? "(no session)" : `(the session of ${viewer.label})`);
   if (send) {
-    const fields = Object.keys(send.fields).map((name): [string, string] => [name, shown[name] ?? "****"]);
+    const fields = Object.entries(withValues(send.fields, (name) => shown[name] ?? "****"));
     lines.push("", send.type === "graphql" ? JSON.stringify({ query: send.query, variables: nested(fields) }) : send.type === "json" ? JSON.stringify(Object.fromEntries(fields)) : fields.map((pair) => pair.join("=")).join("&"));
   }
   return lines.join("\n");
@@ -46,6 +46,7 @@ export function changeDraft({ origin, action, recipe, owner, viewer, id, status,
   const { method = "", path = "" } = (updating ? recipe.update : recipe.remove) ?? {};
   const body = (updating ? recipe.update : recipe.remove?.body) ?? null;
   const idField = body?.idField;
+  const param = idField ?? idParam(path) ?? undefined;
   const request = requestName(method, path, body?.query);
   const done = updating ? "changed" : "deleted";
   const who = reader(viewer);
@@ -53,11 +54,11 @@ export function changeDraft({ origin, action, recipe, owner, viewer, id, status,
     tool: TOOL,
     ruleId: `writes:${action}`,
     toolSeverity: null,
-    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: `write-${action}`, url: path, method, param: paramOf(idField, body?.query) }),
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: `write-${action}`, url: path, method, param: paramOf(param, body?.query) }),
     title: `A record can be ${done} by someone it does not belong to`,
     category: "access_control",
     cwe: weakness(viewer, "CWE-639"),
-    location: { kind: "url", value: origin + recordPath(path, id), method, ...(idField ? { param: idField } : {}) },
+    location: { kind: "url", value: origin + recordPath(path, id), method, ...(param ? { param } : {}) },
     severity: "high",
     severityReasons: [
       viewer.id === null ? `${owner.label}'s record was ${done} without signing in.` : `${viewer.label} ${done} a record that ${owner.label} had made.`,
@@ -69,7 +70,7 @@ export function changeDraft({ origin, action, recipe, owner, viewer, id, status,
       `${owner.label} made a test record. ${who.charAt(0).toUpperCase()}${who.slice(1)} sent ${request} for it, and when ${owner.label} looked again the record was ${updating ? "changed" : "gone"}. It happened twice.`,
       ` The server does not check whose the record is before it is ${done}.`,
       status >= 400 ? ` It answered ${status}, as if it had refused, and did it all the same.` : "",
-      idField ? ` The record is named by ${idField} in the body.` : "",
+      param ? ` The record is named by ${param} in the ${idField ? "body" : "query string"}.` : "",
       ` If everybody is meant to ${updating ? "edit" : "delete"} this kind of record, mark the finding as accepted.`,
     ].join(""),
     remediation: `On the server, look the record up together with its owner before it is ${done}, and answer 404 when it belongs to someone else. Do it in one place that reading, changing and deleting all use.`,
@@ -106,7 +107,7 @@ export function readDraft({ origin, recipe, post, owner, viewer, marker, id, ans
   const method = post ? "POST" : "GET";
   const path = post?.path ?? recipe.read.path;
   const list = post !== null && post.idField === null;
-  const param = post?.idField ?? undefined;
+  const param = (post ? post.idField : idParam(path)) ?? undefined;
   const request = requestName(method, path, post?.query);
   const masked = maskedBody(answer.body, [marker]);
   return {
@@ -124,7 +125,7 @@ export function readDraft({ origin, recipe, post, owner, viewer, marker, id, ans
     verification: "verified",
     description: [
       `${owner.label} made a test record with a random text in it. That text came back to ${reader(viewer)} at ${request}, twice.`,
-      list ? " The list or search is not limited to what the reader may see." : ` The server finds the record by ${param ? `${param} in the body` : "the identifier in the address"} and does not check whose it is. A request for a record that does not exist did not show the text.`,
+      list ? " The list or search is not limited to what the reader may see." : ` The server finds the record by ${param ? `${param} in the ${post ? "body" : "query string"}` : "the identifier in the address"} and does not check whose it is. A request for a record that does not exist did not show the text.`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
       " A person said in the recipe that only the owner may read such a record.",
     ].join(""),

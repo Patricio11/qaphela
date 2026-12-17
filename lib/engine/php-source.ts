@@ -202,7 +202,12 @@ export class PhpIndex {
   private readonly children = new Map<string, PhpClass[]>();
   private readonly byMethod = new Map<string, PhpClass[]>();
 
-  constructor(sources: SourceFile[]) {
+  /** The classes of installed packages, by name in lower case. Read when one is asked for by its name, and never guessed at. */
+  private readonly outside: Map<string, SourceFile>;
+  private readonly opened = new Map<string, PhpFile>();
+
+  constructor(sources: SourceFile[], outside = new Map<string, SourceFile>()) {
+    this.outside = outside;
     const push = (map: Map<string, PhpClass[]>, key: string, one: PhpClass) => map.set(key, [...(map.get(key) ?? []), one]);
     for (const source of sources) {
       const file = readPhp(source);
@@ -217,7 +222,18 @@ export class PhpIndex {
   }
 
   find(name: string | null | undefined): PhpClass | undefined {
-    return name ? this.classes.get(bare(name).toLowerCase()) : undefined;
+    const key = name ? bare(name).toLowerCase() : "";
+    const own = this.classes.get(key);
+    const source = own ? undefined : this.outside.get(key);
+    if (!source) return own;
+    const file = this.opened.get(source.path) ?? readPhp(source);
+    this.opened.set(source.path, file);
+    return file.classes.find((one) => one.name.toLowerCase() === key);
+  }
+
+  /** The files of installed packages that were read. */
+  get packageFiles(): string[] {
+    return [...this.opened.keys()];
   }
 
   /** A class, what it extends and the traits of both. */

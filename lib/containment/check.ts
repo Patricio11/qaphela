@@ -10,6 +10,7 @@ import { type ChangeTemplate, selectChanges } from "@/lib/runners/nuclei-reviewe
 import { confirmedRecovery } from "@/lib/writes/recovery";
 import { fullStop } from "@/lib/writes/change-words";
 import { confirmedRecipes } from "@/lib/writes/store";
+import { type RecoveryConfig, waitedMinutes, WRONG_CODES } from "@/scanner-images/egress-proxy/recovery-rules";
 import { type ChangePlan, containmentProblem, planDigest } from "./approval";
 import type { Containment } from "./rules";
 import { verifyContainment } from "./verify";
@@ -64,6 +65,9 @@ export interface ChangeOffer {
   tests: { name: string; what: string; leaves: string; modifies?: string }[];
 }
 
+export const recoveryLeaves = (recovery: RecoveryConfig): string =>
+  `${recovery.token.place === "code" ? `Tries up to ${recovery.wrongCodes ?? WRONG_CODES} wrong codes. ` : ""}The new passwords are thrown away.${recovery.lifetimeMinutes !== undefined && waitedMinutes(recovery) === 0 ? " One token stays unused in the test mailbox, for a later scan to try." : ""}`;
+
 /** In the words of its class. One that changes what is there is never described as one that only adds. */
 export function templateWords(one: ChangeTemplate): Pick<ChangeOffer["tests"][number], "what" | "leaves" | "modifies"> {
   const reviewed = `${one.reviewer} reviewed it on ${one.date}: ${fullStop(one.reason)}`;
@@ -95,10 +99,10 @@ export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ 
       tests: [
         ...plan.recipes.map((one) => ({
           name: one.name,
-          what: `Creates test records with ${one.create.method} ${one.create.path}, and tries to read, change and delete them as others.`,
+          what: `Creates test records with ${one.create.method} ${one.create.path}${one.create.file ? `, each with a small ${one.create.file.kind} file` : ""}, and tries to read, change and delete them as others.`,
           leaves: one.remove ? "Removes them at the end, and looks whether they are gone." : "Cannot remove them. They stay, and are listed for you.",
         })),
-        ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: "The new passwords are thrown away." }] : []),
+        ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: recoveryLeaves(plan.recovery) }] : []),
         ...plan.templates.map((one) => ({
           name: `nuclei template ${one.id}`,
           ...templateWords(one),

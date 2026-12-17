@@ -20,6 +20,11 @@ import net from "node:net";
  *   delete  DELETE /pages/{id}        it checks the form token, and not whose page it is
  *   read    /graphql sketch           the record is named by a variable
  *   delete  /graphql deleteSketch     the same
+ *   update  PATCH /api/sheets/{id}    the fields are inside an object, with a list beside them
+ *   read    GET /api/clips?id={id}    the record is named in the query string
+ *   delete  DELETE /api/clips?id=     the same
+ *   delete  DELETE /api/photos/{id}   the record is made by uploading a picture
+ *   read    GET /api/attachments/{id} the same, and only the file's name shows which record it is
  *   and the weak points of the password recovery, see RECOVERY_WEAK.
  *
  * Traps, in both copies: /api/labels refuses with a 200 that says ok; /pages needs the form token of
@@ -42,9 +47,30 @@ export const STRANGER_TEXT = "Petrel Cove 3098";
 export const RECOVERY_WEAK = ["made-up", "reuse", "older", "sessions", "link-host", "answer", "accounts", "other-account", "lifetime"];
 const WRONG_LIMIT = 5;
 
-const KINDS = ["notes", "tasks", "drafts", "events", "labels", "boards", "files", "pages", "memos", "sketches"];
+const KINDS = ["notes", "tasks", "drafts", "events", "labels", "boards", "files", "pages", "memos", "sketches", "sheets", "clips", "photos", "attachments"];
+/** These are made with a file, and not without a whole one. */
+const UPLOADS = { photos: "\x89PNG\r\n\x1a\n", attachments: "%PDF-1.4\n" };
 /** The record of these is named in the body. */
 const IN_BODY = ["files", "memos", "sketches"];
+
+/**
+ * The fields and the file of a multipart form, the file with one character for each byte.
+ * @param {string} type @param {Buffer} bytes
+ */
+function partsOf(type, bytes) {
+  const boundary = /^multipart\/form-data; boundary=(.+)$/.exec(type)?.[1];
+  if (!boundary) return null;
+  const out = { fields: /** @type {Record<string, string>} */ ({}), file: "", filename: "" };
+  for (const part of bytes.toString("latin1").split(`--${boundary}`).slice(1, -1)) {
+    const split = part.indexOf("\r\n\r\n");
+    const [head, value] = [part.slice(0, split), part.slice(split + 4, -2)];
+    const name = / name="([^"]*)"/.exec(head)?.[1] ?? "";
+    const filename = / filename="([^"]*)"/.exec(head)?.[1];
+    if (filename === undefined) out.fields[name] = Buffer.from(value, "latin1").toString("utf8");
+    else Object.assign(out, { file: value, filename });
+  }
+  return out;
+}
 
 /**
  * @param {number} port
@@ -80,14 +106,15 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
   let next = 100;
 
   const server = http.createServer((req, res) => {
-    let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
-    req.on("end", () => void answer(req, res, raw));
+    const chunks = /** @type {Buffer[]} */ ([]);
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => void answer(req, res, Buffer.concat(chunks)));
   });
 
-  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {string} raw */
-  async function answer(req, res, raw) {
-    const { pathname: path } = new URL(req.url ?? "/", `http://localhost:${port}`);
+  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res @param {Buffer} bytes */
+  async function answer(req, res, bytes) {
+    const raw = bytes.toString("utf8");
+    const { pathname: path, searchParams } = new URL(req.url ?? "/", `http://localhost:${port}`);
     const method = req.method ?? "GET";
     /** @param {number} status @param {unknown} [value] */
     const json = (status, value = {}) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
@@ -100,6 +127,8 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     } catch {
       // An empty body.
     }
+    const sent = partsOf(req.headers["content-type"] ?? "", bytes);
+    if (sent) body = sent.fields;
     const name = sessions.get(/^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "") ?? null;
     const role = name === null ? null : (WRITE_USERS[/** @type {keyof typeof WRITE_USERS} */ (name)]?.role ?? "user");
 
@@ -143,7 +172,13 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     if (!KINDS.includes(kind)) return json(404, { error: "Not found" });
     const inBody = IN_BODY.includes(kind);
     const verb = inBody ? segment : method;
-    const id = inBody ? String(body.fileId ?? body.memoId ?? body.id ?? "") : segment;
+    const id = inBody ? String(body.fileId ?? body.memoId ?? body.id ?? "") : kind === "clips" ? (searchParams.get("id") ?? "") : segment;
+    if (kind === "sheets" && method !== "GET") {
+      const { sheet } = /** @type {{ sheet?: { title?: unknown, tags?: unknown } }} */ (body);
+      // As a server does that checks the shape of what it is sent.
+      if (method !== "DELETE" && (typeof sheet?.title !== "string" || !Array.isArray(sheet.tags))) return json(422, { error: "A sheet has a title and tags" });
+      body = { title: sheet?.title };
+    }
     const key = `${kind}/${id}`;
     const record = records.get(key);
     const mine = record !== undefined && name !== null && (record.owner === name || role === "admin");
@@ -157,6 +192,10 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     if (makes) {
       if (kind === "pages" && body.csrf !== `token-of-${name}`) return json(403, { error: "The form has expired" });
       if (kind === "pages" && body.title === undefined) return json(400, { error: "A title is needed" });
+      const starts = UPLOADS[/** @type {keyof typeof UPLOADS} */ (kind)];
+      if (starts !== undefined && (!sent?.file.startsWith(starts) || !/(IEND....|%%EOF\n)$/s.test(sent.file))) return json(422, { error: "That is not a whole file" });
+      // Stored under a name of its own, with the one it came with inside it.
+      if (kind === "attachments") body = { title: `/store/${next}-${sent?.filename}` };
       const made = inBody ? randomUUID() : String(next++);
       records.set(`${kind}/${made}`, { owner: name ?? "", title: String(body.title), made: true });
       planted.changes.push(`create ${kind}`);
@@ -170,7 +209,7 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     const reading = inBody ? verb === "get" : method === "GET";
     if (reading) {
       if (inBody && !record.made) planted.strangerReads++;
-      return mine || kind === "boards" || open("files get", "sketches get") ? say(200, { id, title: record.title, owner: record.owner }) : say(404, { error: "Not found" });
+      return mine || kind === "boards" || open("files get", "sketches get", "clips GET", "attachments GET") ? say(200, { id, title: record.title, owner: record.owner }) : say(404, { error: "Not found" });
     }
 
     const updating = inBody ? verb === "update" : method === "PATCH";
@@ -178,7 +217,7 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     if (!updating && !deleting) return json(405);
     if (!record.made) planted.strangerChanges++;
     const lies = open("events PATCH") && !mine;
-    const allowed = mine || open("notes PATCH", "tasks DELETE", "drafts PATCH", "events PATCH", "files delete", "memos update", "pages DELETE", "sketches delete");
+    const allowed = mine || open("notes PATCH", "tasks DELETE", "drafts PATCH", "events PATCH", "files delete", "memos update", "pages DELETE", "sketches delete", "sheets PATCH", "clips DELETE", "photos DELETE");
     if (!allowed) return kind === "labels" ? json(200, { ok: true }) : say(403, { error: "Not yours" });
     if (kind === "pages" && body.csrf !== `token-of-${name}`) return json(403, { error: "The form has expired" });
     planted.changes.push(`${updating ? "update" : "delete"} ${kind}`);

@@ -414,6 +414,10 @@ not create; and no credential is in any log, exchange or finding.
 listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
 3E and the rest of 3F are open. The Laravel route inventory is built and reviewed.*
 
+*What is left of 3F (2026-12-17): frameworks other than Next.js and Laravel, the review of nuclei's templates by a
+person, and step 7 (UAT), which waits for a decision on Rule 7. The last three items that waited for nothing,
+installed packages, recovery and write tests, are built and approved.*
+
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.*
 - [ ] **Can it be skipped?** For an identity with two-factor codes: after the password and before the
@@ -432,10 +436,12 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       *Built and reviewed 2026-12-16: link labels for visitors, words from other languages, the
       wording in the report, and the source of Next.js apps. Built and reviewed 2026-12-16: the source of
       Laravel apps. Other frameworks are not read, and the scan page says so.*
-- [ ] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
+- [x] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
       rewrite, in a package, or more than five calls deep.
       *Built and reviewed 2026-12-16: middleware, layouts, rewrites, the repository's own packages, and
-      calls of any depth. Still open: installed packages, of which only the names of what is called are known.*
+      calls of any depth.* *Built and approved 2026-12-17.* Installed packages, for Next.js and Laravel: their code is followed from
+      the call in the app. Frameworks, database clients, mail, payment and sign-in libraries still go by the names
+      of what is called in them. The scan page names the packages that could not be followed.
 - [x] **The two writes it lets through**, a new line in a log and an update of a session: list them on the
       scan page, so that nobody has to guess what was let through.
       *Built and reviewed 2026-12-16.*
@@ -452,9 +458,12 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       nuclei's templates show signs of uploading a file, making an account or changing something on a target
       that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
       change something" below. 14 raw templates with a POST stay held back until they are reviewed.
-- [ ] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
+- [x] **Recovery:** more than 10 wrong codes, and a token lifetime longer than 60 minutes without
       keeping the scan worker waiting.
-- [ ] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
+      *Built and approved 2026-12-17.* From 10 to 100 wrong codes, as a person sets it. A lifetime up to a week: one scan
+      leaves an unused token in the test mailbox, and the first scan after the lifetime tries it.
+- [x] **Write tests:** file uploads, objects and lists inside a JSON body, and ids in the query string.
+      *Built and approved 2026-12-17.* Only the request that makes the record can send a file: a small text, PNG or PDF of our own.
 
 #### Scanner probes that change something (design approved 2026-12-17)
 *The aim: keep what the templates can find, and never change a system by surprise. A template is kept and

@@ -145,7 +145,7 @@ test("a disposable target gets its recipes and its recovery check through the in
     await expect(page.getByRole("dialog")).toBeHidden();
   }
   for (const name of ["Notes vulnerable", "Notes fixed"] as const) {
-    await prepare(name, KNOWN_RECIPES.filter((one) => one.id !== "files" && one.id !== "pages"));
+    await prepare(name, KNOWN_RECIPES.filter((one) => !["files", "pages", "photos"].includes(one.id)));
     const { id } = await targetOf(name);
 
     // Records named in a body, from recorded traffic to a confirmed recipe.
@@ -179,6 +179,28 @@ test("a disposable target gets its recipes and its recovery check through the in
     await expect(dialog).toBeHidden();
     await expect(item.getByText("Confirmed", { exact: true })).toBeVisible();
 
+    // A record that is made with a file, from a specification to a confirmed recipe (3F).
+    const body = (type: string, properties: object) => ({ requestBody: { content: { [type]: { schema: { required: Object.keys(properties), properties } } } } });
+    const text = { type: "string" };
+    const spec = { openapi: "3.0.0", paths: { "/api/photos": { post: body("multipart/form-data", { title: text, photo: { type: "string", format: "binary" } }) }, "/api/photos/{id}": { get: {}, patch: body("application/json", { title: text }), delete: {} } } };
+    await page.getByLabel("OpenAPI file (JSON)").setInputFiles({ name: "photos.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(spec)) });
+    await page.getByRole("button", { name: "Read file" }).click();
+    const photos = page.getByRole("listitem").filter({ hasText: "POST /api/photos" });
+    await expect(photos).toContainText("a png file in photo");
+    await photos.getByRole("button", { name: /Check recipe/ }).click();
+    await expect(dialog.getByLabel("File: field")).toHaveValue("photo");
+    await choose(page, "Who may read such a record", "Only its owner");
+    await dialog.getByLabel("Delete: address").fill("/api/photos?id={id}&table=notes");
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: "Confirm recipe" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("says more than the record");
+    await dialog.getByLabel("Delete: address").fill("/api/photos/{id}");
+    await dialog.getByRole("checkbox").check();
+    if (name === "Notes vulnerable") await page.screenshot({ path: `${SHOTS}/p3f-recipe-upload.png` });
+    await dialog.getByRole("button", { name: "Confirm recipe" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(photos.getByText("Confirmed", { exact: true })).toBeVisible();
+
     const recovery = page.getByRole("region", { name: "Account recovery" });
     await recovery.getByRole("button", { name: "Set up account recovery" }).click();
     await dialog.getByLabel("Throwaway account", { exact: true }).fill("somebody@gmail.com");
@@ -191,9 +213,9 @@ test("a disposable target gets its recipes and its recovery check through the in
     await expect(dialog.getByRole("alert")).toContainText("never be a person's");
     await dialog.getByLabel("Throwaway account", { exact: true }).fill(THROWAWAY);
     await dialog.getByLabel("Second throwaway account (optional)").fill(SECOND_THROWAWAY);
-    await dialog.getByLabel("A token ends after (minutes, optional)").fill("90");
+    await dialog.getByLabel("A token ends after (minutes, optional)").fill("20000");
     await dialog.getByRole("button", { name: "Confirm recovery" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("from 1 to 60");
+    await expect(dialog.getByRole("alert")).toContainText("from 1 to 10080");
     await dialog.getByLabel("A token ends after (minutes, optional)").fill("1");
     await dialog.getByRole("button", { name: "Confirm recovery" }).click();
     await expect(dialog.getByText(/Tick the box to confirm/)).toBeVisible();

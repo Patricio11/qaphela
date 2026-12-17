@@ -60,9 +60,9 @@ async function prepare(db: Database, projectId: string, targetId: string) {
     });
     expect(saved.ok, JSON.stringify(saved)).toBe(true);
   }
-  for (const recipe of RECIPES) {
+  for (const [index, recipe] of RECIPES.entries()) {
     const id = randomUUID();
-    await db.insert(schema.writeRecipes).values({ id, projectId, targetId, source: "traffic", recipe: { ...recipe, id }, confirmedAt: now, confirmedBy: LOCAL_USER_ID, createdAt: now, updatedAt: now });
+    await db.insert(schema.writeRecipes).values({ id, projectId, targetId, source: "traffic", recipe: { ...recipe, id }, confirmedAt: now, confirmedBy: LOCAL_USER_ID, createdAt: new Date(now.getTime() + index), updatedAt: now });
   }
 }
 

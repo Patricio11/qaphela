@@ -1,11 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { type IdentitySettings, recoveryChecks, scanIdentities, targets } from "@/db/schema";
+import { type IdentitySettings, recoveryChecks, scanIdentities, scans, targets } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import type { IdentityKind } from "@/lib/engine/types";
-import type { RecoveryConfig } from "@/scanner-images/egress-proxy/recovery-rules";
+import type { LeftToken, RecoveryConfig } from "@/scanner-images/egress-proxy/recovery-rules";
 import { disposableProblem, recoveryProblemOn } from "./permission";
 import { type RecoveryInput, recoveryOf } from "./recovery-input";
 
@@ -24,6 +24,17 @@ export async function recoveryRow(db: Db, targetId: string) {
 export async function confirmedRecovery(db: Db, targetId: string): Promise<RecoveryConfig | null> {
   const row = await recoveryRow(db, targetId);
   return row?.confirmedAt ? row.settings : null;
+}
+
+/** The token that the last recovery check of this target left unused, for the next one to try. Only the last: every check asks for new ones. */
+export async function leftToken(db: Db, targetId: string): Promise<LeftToken | null> {
+  const [last] = await db
+    .select({ summary: scans.summary })
+    .from(scans)
+    .where(and(eq(scans.targetId, targetId), sql`${scans.summary}->'recovery' is not null`))
+    .orderBy(desc(scans.startedAt))
+    .limit(1);
+  return last?.summary?.recovery?.left ?? null;
 }
 
 /** The names the scan identities sign in with. The throwaway account is none of them: its password is thrown away. */
@@ -56,14 +67,14 @@ export async function confirmRecovery(db: Db, clock: Clock, who: Who, input: Rec
   const now = clock.now();
   const values = { settings: read.config, identityId: like.id, confirmedAt: now, confirmedBy: who.userId, updatedAt: now };
   await db.insert(recoveryChecks).values({ ...values, projectId: target.projectId, targetId: target.id, createdAt: now }).onConflictDoUpdate({ target: recoveryChecks.targetId, set: values });
-  const { email, second, lifetimeMinutes, mailbox, request, reset } = read.config;
+  const { email, second, lifetimeMinutes, wrongCodes, mailbox, request, reset } = read.config;
   await logAction(db, clock, {
     action: "recovery_check.confirmed",
     subjectType: "target",
     subjectId: target.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { account: email, second: second ?? null, lifetimeMinutes: lifetimeMinutes ?? null, mailbox, request: `POST ${request.path}`, reset: `POST ${reset.path}` },
+    detail: { account: email, second: second ?? null, lifetimeMinutes: lifetimeMinutes ?? null, wrongCodes: wrongCodes ?? null, mailbox, request: `POST ${request.path}`, reset: `POST ${reset.path}` },
   });
   return { ok: true, value: undefined };
 }

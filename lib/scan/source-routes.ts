@@ -1,8 +1,9 @@
 import { type Dirent, promises as fs } from "node:fs";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import { readLaravel } from "@/lib/engine/laravel-changes";
 import { nextBasePath, nextRoutes, type SourceFile, type SourceRoute } from "@/lib/engine/routes";
-import { type Allowance, guardFor, isAllowed, type Place, readPlaces } from "@/lib/engine/source-changes";
+import { type Allowance, guardFor, isAllowed, packageOf, type Place, Reader, readPlaces } from "@/lib/engine/source-changes";
 import { EVERYWHERE, rewritesOf } from "@/lib/engine/source-paths";
 import { maskSource } from "@/lib/engine/source-text";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
@@ -10,8 +11,8 @@ import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 /**
  * Reads the routes of a project's repository, and which of them change something when they are only
  * opened. The folder is one a person chose for the project. The Next.js route trees are walked, and from
- * there the files that they import, also from the repository's own packages. Links are not followed out
- * of the folder, installed packages are not read, and nothing is run: the files are opened as text, up to
+ * there the files that they import, also from the repository's own packages and from installed ones.
+ * Links are not followed out of the folder, and nothing is run: the files are opened as text, up to
  * a size. Of a Laravel app, all its own PHP and its Blade templates are read.
  */
 
@@ -22,6 +23,19 @@ const MAX_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_DEPTH = 20;
 const CODE = /\.(tsx?|jsx?|mjs|mdx?)$/;
+/** For all installed packages together, and for one file of them, which is often a whole library. */
+const MAX_PACKAGE_TOTAL = 32 * 1024 * 1024;
+const MAX_PACKAGE_FILE = 1024 * 1024;
+const PACKAGE_EXTENSIONS = ["", ".js", ".mjs", ".cjs", "/index.js", "/index.mjs", "/index.cjs"];
+/**
+ * What these do is told by the name of what is called in them, which is read in the application's own code:
+ * the framework, what talks to a database, to other systems or by mail, and sign-in libraries. Their own code
+ * can do everything, whatever it is asked for.
+ */
+const BY_NAME = /^(?:next|react|react-dom|react-server-dom-[\w-]+|scheduler|vue|svelte|typescript|webpack|esbuild|sharp|@?prisma|@prisma\/.+|\.prisma|drizzle-orm|typeorm|mongoose|mongodb|knex|kysely|sequelize|@mikro-orm\/.+|pg|pg-[\w-]+|postgres|mysql2?|better-sqlite3|sqlite3?|@libsql\/.+|@neondatabase\/.+|@planetscale\/.+|ioredis|redis|@redis\/.+|@upstash\/.+|@vercel\/.+|firebase|firebase-admin|@firebase\/.+|@google-cloud\/.+|@supabase\/.+|@aws-sdk\/.+|aws-sdk|@azure\/.+|stripe|axios|got|ky|undici|node-fetch|nodemailer|resend|twilio|@sendgrid\/.+|mailgun\.js|next-auth|@auth\/.+|better-auth|@clerk\/.+|@sentry\/.+|@opentelemetry\/.+)$/;
+/** The same for PHP. */
+const PHP_BY_NAME = /^(?:php|ext-.+|laravel\/(?:framework|tinker|sail|pint|telescope|horizon|pulse|octane|reverb|scout|prompts|serializable-closure)|illuminate\/.+|symfony\/.+|doctrine\/.+|guzzlehttp\/.+|psr\/.+|league\/.+|monolog\/.+|nesbot\/.+|ramsey\/.+|aws\/.+|stripe\/.+|google\/.+|sentry\/.+|predis\/.+|phpoffice\/.+|nikic\/.+|phpunit\/.+|twilio\/.+|mongodb\/.+)$/;
+const MAX_PACKAGE_PHP = 6000;
 const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"];
 
 export interface SourceReading {
@@ -39,6 +53,8 @@ export interface SourceReading {
   laravel?: LaravelFacts;
   /** Files that belong to a route and were not read: too large, or not readable. */
   unread: string[];
+  /** Installed packages whose code was followed, and those of them where something that is called could not be. */
+  packages: { read: string[]; unread: string[] };
   /** The folder has more files than are looked at, so routes can be missing. */
   cut: boolean;
 }
@@ -102,6 +118,29 @@ async function ownPackages(readText: (file: string) => Promise<string | null>, f
   return found;
 }
 
+/** The files that an import of a package may mean, the likeliest first: what its `exports` say for a server, and else its main file. */
+function entriesOf(about: Record<string, unknown>, rest: string): string[] {
+  const picked = (value: unknown, star = ""): string[] => {
+    if (typeof value === "string") return [value.replaceAll("*", star)];
+    if (Array.isArray(value)) return value.flatMap((one) => picked(one, star));
+    if (value === null || typeof value !== "object") return [];
+    const by = value as Record<string, unknown>;
+    return ["react-server", "node", "import", "module", "require", "default"].flatMap((name) => (Object.hasOwn(by, name) ? picked(by[name], star) : []));
+  };
+  const { exports } = about;
+  const listed = exports !== null && typeof exports === "object" && Object.keys(exports).some((name) => name.startsWith(".")) ? (exports as Record<string, unknown>) : exports === undefined ? null : { ".": exports };
+  const wanted = rest === "" ? "." : `./${rest}`;
+  if (listed) {
+    if (Object.hasOwn(listed, wanted)) return picked(listed[wanted]);
+    for (const [name, value] of Object.entries(listed)) {
+      const [before = "", after] = name.split("*");
+      if (after !== undefined && wanted.startsWith(before) && wanted.endsWith(after) && wanted.length >= before.length + after.length) return picked(value, wanted.slice(before.length, wanted.length - after.length));
+    }
+    return [];
+  }
+  return rest === "" ? [...[about.module, about.main].filter((one): one is string => typeof one === "string"), "index"] : [rest];
+}
+
 /** Where the PHP of a Laravel app stands, besides what composer.json says. */
 const LARAVEL_FOLDERS = ["app", "bootstrap", "config", "routes", "src", "Modules", "modules", "packages", "domain"];
 const LARAVEL_SKIPPED = new Set(["node_modules", "vendor", "storage", "tests", "Tests", "cache", "public", "lang", "stubs"]);
@@ -123,7 +162,7 @@ function withIndex(changes: SourceChange[], folder: string): SourceChange[] {
 export async function readSource(repoPath: string, allowances: Allowance[] = [], targetPath = "/"): Promise<SourceReading> {
   const at = (relative: string) => path.join(/* turbopackIgnore: true */ repoPath, relative);
   const root = await fs.realpath(/* turbopackIgnore: true */ repoPath).catch(() => null);
-  if (root === null) return { routes: [], changes: [], places: [], allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], cut: false };
+  if (root === null) return { routes: [], changes: [], places: [], allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], packages: { read: [], unread: [] }, cut: false };
   const unread = new Set<string>();
   let total = 0;
 
@@ -208,7 +247,10 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
   for (const name of ["next.config.ts", "next.config.mjs", "next.config.js"]) config ||= (await readText(name)) ?? "";
   const basePath = nextBasePath(config);
   const ofNext = nextRoutes([...files.values()], basePath);
-  const laravel = php ? readLaravel(php.code, php.views) : null;
+  const [packagesRead, packagesUnread] = [new Set<string>(), new Set<string>()];
+  let packageBytes = 0;
+  const laravel = php ? readLaravel(php.code, php.views, await installedPhp()) : null;
+  for (const name of laravel?.packagesRead ?? []) packagesRead.add(name);
   const routes = [...ofNext, ...(laravel?.routes ?? [])];
 
   const aliases = aliasesOf((await readText("tsconfig.json")) ?? (await readText("jsconfig.json")));
@@ -226,7 +268,107 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     return null;
   };
   const own = await ownPackages(readText, async (folder) => (await fs.readdir(at(folder), { withFileTypes: true }).catch((): Dirent[] => [])).flatMap((entry) => (entry.isDirectory() ? [entry.name] : [])));
+  /** A file of an installed package, by its path in the repository. Links stay inside it: pnpm makes one for every package. */
+  const openInstalled = async (relative: string): Promise<SourceFile | null> => {
+    for (const extension of PACKAGE_EXTENSIONS) {
+      if (!/\.[cm]?js$/.test(relative + extension)) continue;
+      const full = await fs.realpath(at(relative + extension)).catch(() => null);
+      const real = full === null ? "" : path.relative(root, full).replaceAll("\\", "/");
+      const info = full === null || real.startsWith("..") || path.isAbsolute(real) ? null : await fs.stat(full).catch(() => null);
+      const name = packageOf(real);
+      if (full === null || !info?.isFile() || name === null) continue;
+      const fits = info.size <= MAX_PACKAGE_FILE && packageBytes + info.size <= MAX_PACKAGE_TOTAL;
+      if (fits) packageBytes += info.size;
+      const text = fits ? await fs.readFile(full, "utf8").catch(() => null) : null;
+      if (text === null) {
+        packagesUnread.add(name);
+        return null;
+      }
+      packagesRead.add(name);
+      return { path: real, text };
+    }
+    return null;
+  };
+  /** The classes of the packages that the app itself asks for, by where composer looks for them. Their text only: one is read as PHP when the app comes to it. */
+  async function installedPhp(): Promise<Map<string, SourceFile>> {
+    const classes = new Map<string, SourceFile>();
+    const json = async (file: string): Promise<Record<string, unknown>> => {
+      try {
+        const value: unknown = JSON.parse((await fs.readFile(at(file), "utf8")));
+        return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+      } catch {
+        return {};
+      }
+    };
+    const entries = (value: unknown) => (value !== null && typeof value === "object" ? Object.entries(value) : []);
+    let counted = 0;
+    for (const [name] of entries((await json("composer.json")).require)) {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(name) || name.includes("..") || PHP_BY_NAME.test(name)) continue;
+      const home = `vendor/${name}`;
+      const gather = async (relative: string, space: string, depth: number): Promise<void> => {
+        for (const entry of depth > MAX_DEPTH ? [] : await fs.readdir(at(relative), { withFileTypes: true }).catch((): Dirent[] => [])) {
+          if (entry.isDirectory()) {
+            if (!/^(?:tests?|node_modules|vendor)$/i.test(entry.name)) await gather(`${relative}/${entry.name}`, `${space}${entry.name}\\`, depth + 1);
+            continue;
+          }
+          if (!entry.isFile() || !entry.name.endsWith(".php")) continue;
+          const file = `${relative}/${entry.name}`;
+          const size = (await fs.stat(at(file)).catch(() => null))?.size ?? Infinity;
+          if (++counted > MAX_PACKAGE_PHP || size > MAX_BYTES || packageBytes + size > MAX_PACKAGE_TOTAL) {
+            packagesUnread.add(name);
+            continue;
+          }
+          packageBytes += size;
+          const text = await fs.readFile(at(file), "utf8").catch(() => null);
+          if (text !== null) classes.set(`${space}${entry.name.slice(0, -4)}`.toLowerCase(), { path: file, text });
+        }
+      };
+      // A package that is a link, as to a folder beside the app, can lead out of the repository.
+      const real = path.relative(root as string, await fs.realpath(at(home)).catch(() => ".."));
+      if (real.startsWith("..") || path.isAbsolute(real)) continue;
+      for (const [space, folders] of entries(((await json(`${home}/composer.json`)).autoload as Record<string, unknown> | undefined)?.["psr-4"])) {
+        for (const folder of [folders].flat()) {
+          const place = path.posix.join(home, String(folder)).replace(/\/$/, "");
+          if (place === home || place.startsWith(`${home}/`)) await gather(place, space, 0);
+        }
+      }
+    }
+    return classes;
+  }
+  const once = (key: string, read: () => Promise<SourceFile | null>) => {
+    const known = opened.get(key) ?? read();
+    opened.set(key, known);
+    return known;
+  };
+  const installed = async (specifier: string, from: string): Promise<SourceFile | null> => {
+    if (specifier.startsWith(".")) return once(`installed ${path.posix.join(path.posix.dirname(from), specifier)}`, () => openInstalled(path.posix.join(path.posix.dirname(from), specifier)));
+    const name = /^(?:@[^/]+\/)?[^/]+/.exec(specifier)?.[0] ?? "";
+    if (!/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name) || name.startsWith(".") || isBuiltin(specifier) || BY_NAME.test(name)) return null;
+    // The nearest folder of packages above the file, as Node looks for it.
+    for (let folder = path.posix.dirname(from); ; folder = path.posix.dirname(folder)) {
+      const home = path.posix.join(folder, "node_modules", name);
+      const found = await once(`package ${home} ${specifier}`, async () => {
+        const text = await fs.readFile(at(`${home}/package.json`), "utf8").catch(() => null);
+        if (text === null) return null;
+        let about: Record<string, unknown> = {};
+        try {
+          about = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          // Then only its usual file can be tried.
+        }
+        for (const entry of entriesOf(about ?? {}, specifier.slice(name.length + 1))) {
+          const place = path.posix.join(home, entry);
+          const file = place.startsWith(`${home}/`) ? await openInstalled(place) : null;
+          if (file) return file;
+        }
+        return null;
+      });
+      if (found) return found;
+      if (folder === "." || folder === "/" || folder === "") return null;
+    }
+  };
   const load = async (specifier: string, from: string): Promise<SourceFile | null> => {
+    if (packageOf(from) !== null) return installed(specifier, from);
     const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
     const name = /^(?:@[^/]+\/)?[^/]+/.exec(specifier)?.[0] ?? "";
     const inPackage = own.get(name)?.(specifier.slice(name.length + 1)) ?? [];
@@ -238,9 +380,11 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
       const file = await known;
       if (file) return file;
     }
-    return null;
+    return specifier.startsWith(".") || own.has(name) || alias?.[0] ? null : installed(specifier, from);
   };
-  const places = [...(await readPlaces(ofNext, files, load, basePath)), ...(laravel?.places ?? [])];
+  const reader = new Reader(load);
+  const places = [...(await readPlaces(ofNext, files, load, basePath, reader)), ...(laravel?.places ?? [])];
+  for (const name of reader.lost) packagesUnread.add(name);
   const rewrites = rewritesOf(config, basePath);
   const refused = places.filter((place) => place.writes.length > 0 && !isAllowed(place, allowances));
   const { changes: found, why } = guardFor(refused, routes, rewrites, laravel && ofNext.length === 0 ? laravel.wins : undefined);
@@ -266,6 +410,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
     ...(laravel && php ? { laravel: { missed: laravel.missed, elsewhere: laravel.elsewhere, packages: php.packages, crowded } } : {}),
     unread: [...unread].sort(),
+    packages: { read: [...packagesRead].sort(), unread: [...packagesUnread].sort() },
     cut,
   };
 }

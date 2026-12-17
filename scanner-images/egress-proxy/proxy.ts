@@ -30,9 +30,8 @@ import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, t
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
-import type { FormToken } from "./recipes.ts";
-import { type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
-import { isLocalHost } from "./recipes.ts";
+import { type LeftToken, type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
+import { type FormToken, isLocalHost, isUpload, withPart } from "./recipes.ts";
 import { BODY_LIMIT, bodyRefusal, headerRefusal, queryRefusal, type RouteRefusal, type RouteRules } from "./routing.ts";
 import { checkSession, type SessionFacts } from "./session-check.ts";
 
@@ -97,7 +96,7 @@ export interface ProxyConfig {
    * Only for a target marked disposable: the recovery of one throwaway account (recovery-check.ts).
    * `origin` is the target. `mailboxVia`: where the mailbox's host really lives, as `hostMap` does for the target.
    */
-  recovery?: RecoveryConfig & { origin: string; mailboxVia?: string };
+  recovery?: RecoveryConfig & { origin: string; mailboxVia?: string; /** The token that an earlier scan left unused in the mailbox. */ earlier?: LeftToken };
 }
 
 export interface ProxyLogEntry {
@@ -802,11 +801,13 @@ export function createEgressProxy(
       const [client, serverSide] = duplexPair();
       tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: { id: write.id, method: write.method, op: write.op, record: write.record, mutation: write.mutation, marker: write.marker, cleanup: write.cleanup, hide: write.hide } } : {}), ...(unseen ? { unseen } : {}) });
       inside.emit("connection", serverSide);
+      // A body with a file holds one character for each byte.
+      const bytes = write?.body === undefined ? undefined : Buffer.from(write.body, isUpload(headers["content-type"]) ? "latin1" : "utf8");
       const request = http.request({
         createConnection: () => client as net.Socket,
         method: write?.method ?? "GET",
         path: url.pathname + url.search,
-        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", host: url.host, ...headers, ...(write?.body === undefined ? {} : { "content-length": Buffer.byteLength(write.body) }), connection: "close" },
+        headers: { accept: "*/*", "user-agent": "Qaphela", "accept-encoding": "identity", host: url.host, ...headers, ...(bytes === undefined ? {} : { "content-length": bytes.length }), connection: "close" },
       });
       request.on("error", reject);
       request.on("response", (res) => {
@@ -828,7 +829,7 @@ export function createEgressProxy(
           resolve({ status: res.statusCode ?? 0, headers: Object.fromEntries(plain), body: strike(Buffer.concat(chunks).toString("utf8")), truncated: text && size > ASK_BODY });
         });
       });
-      request.end(write?.body);
+      request.end(bytes);
     });
 
   /** A fresh form token, and for nobody the cookies that came with it: the two belong together. */
@@ -865,6 +866,7 @@ export function createEgressProxy(
       sent["content-type"] = "application/x-www-form-urlencoded";
       filled = new URLSearchParams([[token.to.name, value]]).toString();
     } else if (sent["content-type"] === "application/json") filled = JSON.stringify({ ...(JSON.parse(body) as object), [token.to.name]: value });
+    else if (isUpload(sent["content-type"])) filled = withPart(body, token.to.name, value);
     else filled = `${body}&${new URLSearchParams([[token.to.name, value]]).toString()}`;
     const answer = await question(url, sent, false, { method, body: filled, ...about, id, hide: [value, encodeURIComponent(value), new URLSearchParams([["", value]]).toString().slice(1), JSON.stringify(value).slice(1, -1)] });
     const strike = (text: string) => [value, encodeURIComponent(value)].reduce((out, secret) => (secret.length < 6 ? out : out.split(secret).join("****")), text);
@@ -1107,7 +1109,7 @@ export function createMailReader(recovery: NonNullable<ProxyConfig["recovery"]>,
 }
 
 /** The recovery check of a running proxy. Refused where it may not run, whatever the worker said. Every secret it comes to know is struck out of the log. */
-export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<RecoveryFacts> {
+export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: () => number = () => Date.now()): Promise<RecoveryFacts> {
   const { recovery } = config;
   if (!recovery) return Promise.reject(new Error("the recovery of an account was not set up for this scan"));
   const problem = recoveryProblem(recovery);
@@ -1124,16 +1126,17 @@ export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) =>
     path: strike(request.path.split("?")[0] ?? ""),
     ...describeBody(namesOnly(request.body, request.headers["content-type"] ?? "", accounts)),
   });
-  return checkRecovery(recovery, {
+  const { earlier, ...settings } = recovery;
+  return checkRecovery(settings, {
     send: createSender(config, { origin: recovery.origin, label: "the throwaway account" }, log, undefined, { kind: "recovery", gate, describe }),
     seen: (change, detail) => gate?.checked(change, { effect: "seen", detail }),
     mail: createMailReader(recovery, log),
     hide: (secret) => {
       if (secret.length >= 4) hidden.add(secret);
     },
-    now: () => Date.now(),
+    now,
     wait,
-  });
+  }, earlier);
 }
 
 /**

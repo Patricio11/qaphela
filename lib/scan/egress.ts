@@ -14,7 +14,7 @@ import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from 
 import type { ApprovedTemplate, AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import type { ChangeLedger } from "@/lib/writes/changes";
 import { localNames } from "./local-names";
-import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
+import { type LeftToken, type RecoveryConfig, type RecoveryFacts, waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
 
 export const EGRESS_ALIAS = "egress";
@@ -40,7 +40,7 @@ export function proxyConfigFor(scope: Scope, intrusive = false, localNames: stri
   return { allow, pathPrefixes: scope.pathPrefixes, hostMap, maxRps: MAX_RPS, methods: intrusive ? INTRUSIVE_METHODS : READ_METHODS, ...(scope.overrideNames?.length ? { overrideNames: scope.overrideNames } : {}) };
 }
 
-function recoveryFor(recovery: RecoveryConfig, origin: string, route: Route | null): NonNullable<ProxyConfig["recovery"]> {
+function recoveryFor(recovery: RecoveryConfig & { earlier?: LeftToken }, origin: string, route: Route | null): NonNullable<ProxyConfig["recovery"]> {
   const beside = route?.names[new URL(recovery.mailbox).hostname.toLowerCase()];
   if (beside) return { ...recovery, origin, mailboxVia: beside };
   return { ...recovery, origin, ...(LOOPBACK.has(new URL(recovery.mailbox).hostname.replace(/^\[|\]$/g, "")) ? { mailboxVia: DOCKER_HOST } : {}) };
@@ -125,6 +125,8 @@ const REPLY_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 300_000;
 /** Some sixty requests, and every message may take twenty seconds to arrive. */
 const RECOVERY_TIMEOUT_MS = 600_000;
+/** For each wrong code: two requests, and the entry in the ledger before the second. */
+const WRONG_CODE_MS = 5_000;
 /** Four times as often as the proxy needs to hear it (hold.ts). */
 const ALIVE_MS = 5_000;
 
@@ -134,7 +136,7 @@ const ALIVE_MS = 5_000;
  * target's container instead, and has no way out itself. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. */ recovery?: RecoveryConfig; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const sourceChanges = fitChanges(options.sourceChanges ?? []);
@@ -318,7 +320,7 @@ export async function startEgressProxy(
       return reply.facts;
     },
     async checkRecovery() {
-      const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS + (options.recovery?.lifetimeMinutes ?? 0) * 60_000);
+      const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS + waitedMinutes(options.recovery ?? {}) * 60_000 + (options.recovery?.wrongCodes ?? 0) * WRONG_CODE_MS);
       if (reply.event !== "recovery-facts" || !reply.ok) throw new Error(reply.event === "recovery-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },

@@ -10,7 +10,7 @@ describe("what a scan says about the source", () => {
   type Reading = NonNullable<Parameters<typeof summariseSource>[0]>;
   const reading = (over: Partial<Reading>): Reading => {
     const routes = over.routes ?? [];
-    return { routes, changes: [], places: routes.map((one) => ({ place: one.template, file: one.file, routes: [one], writes: one.changes ? [one.changes] : [], passed: [], cut: false })), allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], cut: false, ...over };
+    return { routes, changes: [], places: routes.map((one) => ({ place: one.template, file: one.file, routes: [one], writes: one.changes ? [one.changes] : [], passed: [], cut: false })), allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], packages: { read: [], unread: [] }, cut: false, ...over };
   };
   const said = (over?: Partial<Reading>) => sourceSentences(summariseSource(over && reading(over))).join(" ");
 
@@ -25,6 +25,9 @@ describe("what a scan says about the source", () => {
   it("says with source what was read, what was not, and still promises nothing", () => {
     const text = said({ routes: [route("/a", "db.update in lib/a.ts"), route("/b")], unread: ["lib/big.ts"], cut: true });
     for (const part of ["2 routes read", "therefore refused: 1.", "1 (lib/big.ts)", "routes can be missing", "does not rule it out"]) expect(text).toContain(part);
+    const packages = said({ routes: [route("/b")], packages: { read: ["a", "b"], unread: ["b"] } });
+    for (const part of ["could not be followed: b.", "in 2 installed packages was followed", "go by the names"]) expect(packages).toContain(part);
+    expect(sourceSentences({ ...summariseSource(reading({ routes: [route("/b")] })), packages: undefined }).join(" ")).toContain("An installed package is not read");
     expect(said({ routes: [route("/b")] })).toContain("None was seen to change something");
   });
   it("cuts the list and not the number", () => {

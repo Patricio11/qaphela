@@ -12,6 +12,7 @@ import { getDb } from "@/db/client";
 import { scanIdentities, targets } from "@/db/schema";
 import { inputOf } from "@/lib/writes/input";
 import { disposableProblem, recoveryProblemOn } from "@/lib/writes/permission";
+import { waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
 import { recoveryRow } from "@/lib/writes/recovery";
 import { EMPTY_RECOVERY, recoveryInputOf } from "@/lib/writes/recovery-input";
 import { recipesOf } from "@/lib/writes/store";
@@ -25,7 +26,7 @@ function Requests({ recipe }: { recipe: Recipe["recipe"] }) {
   const { create, read, update, remove, lookups = [], ownerOnly, formToken } = recipe;
   const by = (idField: string | null | undefined) => (idField ? `, id in ${idField}` : "");
   const lines: [string, string | null][] = [
-    ["Create", requestName("POST", create.path, create.query)],
+    ["Create", `${requestName("POST", create.path, create.query)}${create.file ? `, a ${create.file.kind} file in ${create.file.field}` : ""}`],
     ["Read back", `${requestName(read.post ? "POST" : "GET", read.path, read.post?.query)}${by(read.post?.idField)}`],
     ["Update", update ? `${requestName(update.method, update.path, update.query)}${by(update.idField)}` : null],
     ["Delete", remove ? `${requestName(remove.method, remove.path, remove.body?.query)}${by(remove.body?.idField)}` : null],
@@ -152,7 +153,7 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
                     <dt className="text-ink-3">Account</dt>
                     <dd className="font-mono text-[13px] break-all">{[recovery.settings.email, recovery.settings.second].filter(Boolean).join(", ")}</dd>
                     <dt className="text-ink-3">Lifetime</dt>
-                    <dd>{recovery.settings.lifetimeMinutes ? `${recovery.settings.lifetimeMinutes} min` : <span className="text-ink-2">Not tested</span>}</dd>
+                    <dd>{recovery.settings.lifetimeMinutes ? `${recovery.settings.lifetimeMinutes} min${waitedMinutes(recovery.settings) === 0 ? ", tried by the first scan after that time" : ""}` : <span className="text-ink-2">Not tested</span>}</dd>
                     <dt className="text-ink-3">Mailbox</dt>
                     <dd className="font-mono text-[13px] break-all">{recovery.settings.mailbox}</dd>
                     <dt className="text-ink-3">Requests</dt>

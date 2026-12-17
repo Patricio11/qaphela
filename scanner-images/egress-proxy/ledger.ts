@@ -11,7 +11,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import { type ChangeCheck, changeId } from "./hold.ts";
-import { type FormToken, idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_READS_EACH, MOST_WRITES, MOST_WRITES_EACH, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordGone, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
+import { type FormToken, holdsMarker, idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_READS_EACH, MOST_WRITES, MOST_WRITES_EACH, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordGone, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
 
 export interface WriteConfig {
   recipes: WriteRecipe[];
@@ -211,14 +211,15 @@ export class WriteLedger {
     if (typeof location !== "string" || !URL.canParse(location, this.origin)) return null;
     const url = new URL(location, this.origin);
     const [before = "", after = ""] = recipe.read.path.split("{id}");
-    if (url.origin !== this.origin || url.search !== "" || !url.pathname.startsWith(before) || !url.pathname.endsWith(after)) return null;
-    const id = url.pathname.slice(before.length, url.pathname.length - after.length);
+    const at = url.pathname + url.search;
+    if (url.origin !== this.origin || !at.startsWith(before) || !at.endsWith(after)) return null;
+    const id = at.slice(before.length, at.length - after.length);
     return RECORD_ID.test(id) ? id : null;
   }
 
   /** Does the record, as its owner reads it, hold the marker in the place the recipe names? */
   holds(recipe: WriteRecipe, marker: string, answer: LedgerAnswer): boolean {
-    return answer.status >= 200 && answer.status < 300 && markerIn(valueAt(parsed(answer.body), recipe.read.field)) === marker;
+    return answer.status >= 200 && answer.status < 300 && holdsMarker(recipe, valueAt(parsed(answer.body), recipe.read.field), marker);
   }
 
   recipe(id: string): WriteRecipe | undefined {

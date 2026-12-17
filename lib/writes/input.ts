@@ -1,4 +1,4 @@
-import type { FieldValue, FormToken, IdBody, RecipeSend, SendType, WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import type { Fields, FileKind, FormToken, IdBody, RecipeSend, SendType, WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 
 /** A recipe as the confirm dialog holds it, and back. Pure and free of Node: the browser uses it too. */
 
@@ -15,6 +15,10 @@ export interface RecipeInput {
   /** "yes": nobody but its owner may read such a record. */
   ownerOnly: string;
   type: string;
+  /** For a create with a file: how the other requests send their fields, the file's field, and its kind. */
+  otherType: string;
+  fileField: string;
+  fileKind: string;
   createPath: string;
   createFields: string;
   /** The documents, when the fields are sent with GraphQL. Every request then goes to `createPath`. */
@@ -62,6 +66,9 @@ export function inputOf(recipe: WriteRecipe): RecipeInput {
     name: recipe.name,
     ownerOnly: recipe.ownerOnly ? "yes" : "no",
     type: recipe.create.type,
+    otherType: [recipe.read.post, recipe.update, recipe.remove?.body, ...(recipe.lookups ?? [])].find((one) => one)?.type === "form" ? "form" : "json",
+    fileField: recipe.create.file?.field ?? "",
+    fileKind: recipe.create.file?.kind ?? "txt",
     createPath: recipe.create.path,
     createFields: fields(recipe.create),
     createQuery: recipe.create.query ?? "",
@@ -93,10 +100,10 @@ export function inputOf(recipe: WriteRecipe): RecipeInput {
   };
 }
 
-export const fieldsOf = (text: string): Record<string, FieldValue> | null => {
+export const fieldsOf = (text: string): Fields | null => {
   try {
     const value: unknown = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, FieldValue>) : null;
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Fields) : null;
   } catch {
     return null;
   }
@@ -111,7 +118,9 @@ export function recipeOf(id: string, input: RecipeInput): { ok: true; recipe: Wr
   const changes = input.updateMethod !== NONE;
   const update = changes ? fieldsOf(input.updateFields) : null;
   if (changes && !update) errors.updateFields = wrong;
-  const type: SendType = input.type === "form" || input.type === "graphql" ? input.type : "json";
+  const createType: SendType = input.type === "form" || input.type === "graphql" || input.type === "multipart" ? input.type : "json";
+  const type: SendType = createType === "multipart" ? (input.otherType === "form" ? "form" : "json") : createType;
+  const file = createType === "multipart" && input.fileField.trim() !== "" ? { file: { field: input.fileField.trim(), kind: input.fileKind as FileKind } } : {};
   const graphql = type === "graphql";
   const document = (query: string) => (graphql ? { query: query.trim() } : {});
   const at = (path: string) => (graphql ? input.createPath : path).trim();
@@ -135,7 +144,7 @@ export function recipeOf(id: string, input: RecipeInput): { ok: true; recipe: Wr
     recipe: {
       id,
       name: input.name.trim(),
-      create: { method: "POST", path: input.createPath.trim(), type, ...document(input.createQuery), fields: create },
+      create: { method: "POST", path: input.createPath.trim(), type: createType, ...document(input.createQuery), fields: create, ...file },
       idFrom: input.idPlace === "location" ? { place: "location" } : { place: "json", field: input.idField.trim() },
       markerField: input.markerField.trim(),
       read: { path: at(input.readPath), field: input.readField.trim(), ...(post ? { post } : {}) },

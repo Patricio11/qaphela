@@ -69,8 +69,16 @@ export function FindRecipes({ targetId }: { targetId: string }) {
 const TYPES = [
   { value: "json", label: "JSON" },
   { value: "form", label: "Form" },
+  { value: "multipart", label: "Form with a file" },
   { value: "graphql", label: "GraphQL" },
 ];
+const OTHER_TYPES = TYPES.slice(0, 2);
+const FILES = [
+  { value: "txt", label: "Text (.txt)" },
+  { value: "png", label: "Picture (.png)" },
+  { value: "pdf", label: "PDF (.pdf)" },
+];
+const RECORD_HINT = "{id} can be in the path or in the query string, such as /note?id={id}.";
 const TOKEN_FROM = [
   { value: NO_TOKEN, label: "None" },
   { value: "input", label: "A hidden field of a page" },
@@ -153,13 +161,20 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
           <Input label="Create: POST to" mono {...field("createPath")} />
           {query("createQuery", "Create")}
           <Textarea label="Create: fields" mono rows={5} {...field("createFields")} hint={graphql ? VARIABLES_HINT : "One JSON object. Use harmless values. Leave out fields that are not needed."} />
-          <Input label="Field for the marker" mono {...field("markerField")} hint="A text field of the record. Qaphela writes a random marker in it, and recognises the record by it." />
+          {input.type === "multipart" ? (
+            <>
+              <Input label="File: field" mono {...field("fileField")} hint="The field that carries the file. Leave empty when the form is sent without one." />
+              <Select label="File: kind" options={FILES} value={input.fileKind} onValueChange={set("fileKind")} hint="Qaphela makes a small harmless file. When the record is deleted, the application may still keep the file. Qaphela cannot see that." />
+              <Select label="The other requests send their fields as" options={OTHER_TYPES} value={input.otherType} onValueChange={set("otherType")} />
+            </>
+          ) : null}
+          <Input label="Field for the marker" mono {...field("markerField")} hint={input.type === "multipart" ? "A text field of the record, or the file's field when the record only shows the file's name." : "A text field of the record, with dots for a field inside another, such as note.title. Qaphela writes a random marker in it, and recognises the record by it."} />
           <Select label="Where the new record's id is" options={ID_PLACES} value={input.idPlace} onValueChange={set("idPlace")} />
           {input.idPlace === "json" ? <Input label="Id field" mono {...field("idField")} hint="With dots for a field inside another, such as data.id." /> : null}
           {graphql ? null : (
             <>
               <Select label="Read back with" options={READS} value={input.readMethod} onValueChange={set("readMethod")} />
-              <Input label="Read back: address" mono {...field("readPath")} hint="It has to answer with JSON." />
+              <Input label="Read back: address" mono {...field("readPath")} hint={`It has to answer with JSON. ${RECORD_HINT}`} />
             </>
           )}
           {query("readQuery", "Read back")}
@@ -173,14 +188,14 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
           <Select label="Update" options={UPDATES} value={input.updateMethod} onValueChange={set("updateMethod")} />
           {input.updateMethod !== NONE ? (
             <>
-              {graphql ? null : <Input label="Update: address" mono {...field("updatePath")} />}
+              {graphql ? null : <Input label="Update: address" mono {...field("updatePath")} hint={RECORD_HINT} />}
               {query("updateQuery", "Update")}
               <Textarea label="Update: fields" mono rows={4} {...field("updateFields")} hint="The marker field has to be one of them." />
               {graphql || namedInBody(input.updatePath) ? <Input label="Update: id field" mono {...field("updateIdField")} hint={ID_HINT} /> : null}
             </>
           ) : null}
           <Select label="Delete" options={REMOVES} value={input.removeMethod} onValueChange={set("removeMethod")} hint={input.removeMethod === NONE ? "Without a delete, the records stay on the target and are listed as left behind." : undefined} />
-          {input.removeMethod !== NONE && !graphql ? <Input label="Delete: address" mono {...field("removePath")} /> : null}
+          {input.removeMethod !== NONE && !graphql ? <Input label="Delete: address" mono {...field("removePath")} hint={RECORD_HINT} /> : null}
           {input.removeMethod !== NONE && (graphql || namedInBody(input.removePath)) ? (
             <>
               {query("removeQuery", "Delete")}

@@ -58,6 +58,29 @@ export const sketches: WriteRecipe = {
 /** The same pages, with the token that the form needs. */
 export const pagesWithToken: WriteRecipe = { ...byPath("pages", {}, ""), id: "pages-token", name: "pages with token", formToken: { page: "/pages-form", from: { place: "input", name: "csrf" }, to: { place: "field", name: "csrf" } } };
 
+/** Fields inside an object, and a list. */
+const sheet = { sheet: { title: "x", tags: ["a", "b"], size: { wide: 2 } } };
+export const sheets: WriteRecipe = byPath("sheets", {
+  create: { method: "POST", path: "/api/sheets", type: "json", fields: sheet },
+  markerField: "sheet.title",
+  update: { method: "PATCH", path: "/api/sheets/{id}", type: "json", fields: sheet },
+});
+
+/** The id in the query string. */
+export const clips: WriteRecipe = byPath("clips", {
+  read: { path: "/api/clips?id={id}", field: "title" },
+  update: { method: "PATCH", path: "/api/clips?id={id}", type: "json", fields: { title: "x" } },
+  remove: { method: "DELETE", path: "/api/clips?id={id}" },
+});
+
+/** Made with a file: the marker in a field, and in the file's name only. */
+export const photos: WriteRecipe = byPath("photos", { create: { method: "POST", path: "/api/photos", type: "multipart", fields: { title: "x" }, file: { field: "photo", kind: "png" } } });
+export const attachments: WriteRecipe = byPath("attachments", {
+  create: { method: "POST", path: "/api/attachments", type: "multipart", fields: {}, file: { field: "file", kind: "pdf" } },
+  markerField: "file",
+  update: null,
+});
+
 export const KNOWN_RECIPES: WriteRecipe[] = [
   byPath("notes"),
   byPath("tasks"),
@@ -72,6 +95,10 @@ export const KNOWN_RECIPES: WriteRecipe[] = [
   memos,
   sketches,
   pagesWithToken,
+  sheets,
+  clips,
+  photos,
+  attachments,
 ];
 
 /** What the vulnerable copy lets through, as "action request as". Nothing else may be reported on it, and nothing at all on the fixed copy. */
@@ -88,4 +115,9 @@ export const PLANTED_WRITES = [
   "update PATCH /api/drafts/{id} visitor",
   "update PATCH /api/events/{id} bob",
   "update PATCH /api/notes/{id} bob",
+  "update PATCH /api/sheets/{id} bob",
+  "read GET /api/clips?id={id} bob",
+  "delete DELETE /api/clips?id={id} bob",
+  "delete DELETE /api/photos/{id} bob",
+  "read GET /api/attachments/{id} bob",
 ].sort();

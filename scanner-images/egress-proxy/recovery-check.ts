@@ -6,14 +6,14 @@
  * The proof is always a sign-in with a password that was made up a moment before. The status of a reset
  * request is never proof: an application can answer 200 and do nothing, or 400 and do it.
  *
- * Every number is fixed: at most 10 wrong codes to look for a limit, which is no guessing, and no flood of messages.
+ * Every number has a ceiling: at most 100 wrong codes to look for a limit, which is no guessing, and no flood of messages.
  *
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { CookieJar, findLoginForm, type IdentityConfig, IdentitySession, type ReceivedResponse, type Send } from "./identity.ts";
 import type { FieldValue } from "./recipes.ts";
-import { type RecoveryCheck, type RecoveryConfig, type RecoveryFacts, type RecoveryResult, type RecoverySend, WRONG_CODES } from "./recovery-rules.ts";
+import { type LeftToken, type RecoveryCheck, type RecoveryConfig, type RecoveryFacts, type RecoveryResult, type RecoverySend, waitedMinutes, WRONG_CODES } from "./recovery-rules.ts";
 
 export interface Mail {
   id: string;
@@ -34,8 +34,8 @@ export interface RecoveryTools {
   wait: (ms: number) => Promise<void>;
 }
 
-/** Requests for a reset and resets, in one check. */
-const MOST_REQUESTS = 45;
+/** Requests for a reset and resets, in one check. Wrong codes beyond the usual ten come on top. */
+const MOST_REQUESTS = 47;
 const MAIL_MS = 20_000;
 
 /** Nothing can be said: the target or the mailbox did not answer, or it asked for patience. */
@@ -84,11 +84,18 @@ function madeUp(token: string): string {
 /** Long, with every kind of character a rule may ask for. */
 const newPassword = () => `Qa7!${randomBytes(15).toString("base64url")}`;
 
-export async function checkRecovery(config: RecoveryConfig & { origin: string }, tools: RecoveryTools): Promise<RecoveryFacts> {
+/** Which message it is, without its name in the mailbox. */
+const mailHash = (id: string) => createHash("sha256").update(id).digest("hex");
+const lasting = (minutes: number) => (minutes % 1440 === 0 ? `${minutes / 1440} ${minutes === 1440 ? "day" : "days"}` : minutes % 60 === 0 ? `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}` : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+const utc = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** `earlier`: the token that the last scan left unused. */
+export async function checkRecovery(config: RecoveryConfig & { origin: string }, tools: RecoveryTools, earlier?: LeftToken): Promise<RecoveryFacts> {
   const results: RecoveryResult[] = [];
   const notes: string[] = [];
   const say = (check: RecoveryCheck, outcome: RecoveryResult["outcome"], detail: string) => void results.push({ check, outcome, detail });
-  const done = (worked: boolean): RecoveryFacts => ({ worked, results, notes });
+  let leaves: LeftToken | undefined;
+  const done = (worked: boolean): RecoveryFacts => ({ worked, results, notes, ...(leaves ? { left: leaves } : {}) });
   /** Run one part. What it cannot find out costs that part only. */
   const part = async (check: RecoveryCheck, run: () => Promise<void>) => {
     try {
@@ -108,7 +115,8 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
       throw new Unclear("The target did not answer.");
     }
   };
-  let left = MOST_REQUESTS;
+  const wrongCodes = config.wrongCodes ?? WRONG_CODES;
+  let left = MOST_REQUESTS + wrongCodes - WRONG_CODES;
 
   const fill = (fields: Record<string, FieldValue>, values: Record<string, string>) => Object.entries(fields).map(([name, value]): [string, FieldValue] => [name, typeof value === "string" && Object.hasOwn(values, value) ? (values[value] ?? "") : value]);
   /** Send one of the two requests. A form is opened first, for its hidden fields and its cookies. */
@@ -159,7 +167,7 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     if (!found) throw new Unclear("A message arrived, but no token was found where the settings say it is.");
     tools.hide(found.token);
     tools.hide(encodeURIComponent(found.token));
-    return { answer, ...found };
+    return { answer, mail: mail.id, ...found };
   };
   const reset = async (token: string, password: string, link: URL | null = null, account = config.email, bears: Bears = "nothing") => {
     const answer = await submit(config.reset, { "{token}": token, "{password}": password, "{email}": account }, {}, link && link.origin === config.origin ? link.pathname + link.search : config.reset.path, bears);
@@ -216,6 +224,28 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
   };
 
   let first: Awaited<ReturnType<typeof askToken>>;
+  /**
+   * The token of the scan before, where its lifetime is longer than a scan waits. It is tried before anything else
+   * is asked for: a new message could end it for another reason than its age. What came of it is said only once a
+   * fresh token is seen to work.
+   */
+  const { lifetimeMinutes } = config;
+  const acrossScans = lifetimeMinutes !== undefined && waitedMinutes(config) === 0;
+  let aged: { worked: boolean; minutes: number } | { why: string } | null = null;
+  const tryEarlier = async () => {
+    if (!acrossScans || !earlier) return;
+    const at = Date.parse(earlier.at);
+    if (!(tools.now() >= at + lifetimeMinutes * 60_000)) return void (aged = { why: `This scan came before the token of the last one was meant to end (${utc(at + lifetimeMinutes * 60_000)}), so the wait starts again.` });
+    const mails = await inbox();
+    const mail = mails.find((one) => mailHash(one.id) === earlier.mail);
+    const old = mail && tokenIn(mail, config.token);
+    if (!mail || !old) return void (aged = { why: "The message with the token that the last scan left is no longer in the mailbox." });
+    for (const secret of [old.token, encodeURIComponent(old.token)]) tools.hide(secret);
+    const worked = await takes(old.token, old.link, true);
+    // The newest message is the first. One that came after it can have ended the token.
+    aged = !worked && mails[0]?.id !== mail.id ? { why: "Somebody asked for another reset after the token was left, so its refusal says nothing." } : { worked, minutes: Math.floor((tools.now() - at) / 60_000) };
+  };
+
   const strangers = ["", ""].map(() => `qaphela-${randomBytes(6).toString("hex")}@${config.email.split("@")[1]}`);
   const answers: { known: ReceivedResponse[]; unknown: ReceivedResponse[] } = { known: [], unknown: [] };
   try {
@@ -226,6 +256,7 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
       notes.push("A made-up password signs in to the throwaway account, so a sign-in proves nothing here. Check the sign-in settings.");
       return done(false);
     }
+    await tryEarlier();
     first = await askToken();
     answers.known.push(first.answer);
     if (!(await takes(first.token, first.link))) {
@@ -330,9 +361,16 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
 
   // The two that can take long or lock the account come last, so that they cannot spoil the rest.
   await part("lifetime", async () => {
-    const { lifetimeMinutes } = config;
     if (lifetimeMinutes === undefined) throw new Unclear("No lifetime is set, so it was not tried.");
-    const minutes = `${lifetimeMinutes} ${lifetimeMinutes === 1 ? "minute" : "minutes"}`;
+    const minutes = lasting(lifetimeMinutes);
+    if (acrossScans) {
+      // A fresh token worked in this scan, or the check would have ended before this.
+      if (aged && "worked" in aged) {
+        if (aged.worked) say("lifetime", "weak", `A token that was never used still set a new password ${lasting(aged.minutes)} after it was asked for. It was meant to end after ${minutes}.`);
+        else say("lifetime", "sound", `A token that the last scan left no longer worked after ${lasting(aged.minutes)}, and a fresh one did.`);
+      }
+      return;
+    }
     const old = await askToken();
     await tools.wait(lifetimeMinutes * 60_000 + 2000);
     if (await takes(old.token, old.link, true)) return say("lifetime", "weak", `A token that was never used still set a new password after ${minutes}, when it was meant to have ended.`);
@@ -349,7 +387,7 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     tools.hide(password);
     let tried = 0;
     const wrong = new Set([right.token]);
-    while (tried < WRONG_CODES) {
+    while (tried < wrongCodes) {
       const code = madeUp(right.token);
       if (wrong.has(code)) continue;
       wrong.add(code);
@@ -357,9 +395,27 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
       if ((await reset(code, password, right.link, config.email, "limits")).status === 429) return say("guessing", "sound", `After ${tried} wrong ${tried === 1 ? "code" : "codes"} the application asked to wait.`);
     }
     if (await signIn(password)) throw new Unclear("One of the wrong codes was accepted, so a limit on attempts could not be judged.");
-    if (await takes(right.token, right.link, true)) return say("guessing", "weak", `After ${tried} wrong codes in a row the right one still set a new password. Nothing limits how often a code of ${right.token.length} figures can be tried.`);
+    if (await takes(right.token, right.link, true)) return say("guessing", "weak", `After ${tried} wrong codes in a row the right one still set a new password. No limit was met on how often a code of ${right.token.length} figures can be tried.`);
     held("guessing", `After ${tried} wrong codes the right one no longer worked.`);
   });
+
+  // The very last thing that asks for a message, so that nothing after it can end the token.
+  const leave = async () => {
+    if (!acrossScans) return;
+    const why = aged && "why" in aged ? `${aged.why} ` : "";
+    const judged = results.some((one) => one.check === "lifetime");
+    try {
+      const kept = await askToken();
+      const at = tools.now();
+      leaves = { mail: mailHash(kept.mail), at: new Date(at).toISOString() };
+      const next = `A token was asked for and left unused in the test mailbox. The first scan after ${utc(at + lifetimeMinutes * 60_000)} tries it. A scan before that starts the wait again.`;
+      if (judged) notes.push(next);
+      else say("lifetime", "unknown", why + next);
+    } catch (error) {
+      if (!(error instanceof Unclear)) throw error;
+      if (!judged) say("lifetime", "unknown", `${why}No token could be left for the next scan. ${error.message}`);
+    }
+  };
 
   if (waiting.length > 0) {
     let works = false;
@@ -371,5 +427,6 @@ export async function checkRecovery(config: RecoveryConfig & { origin: string },
     }
     if (!works) for (const one of waiting) Object.assign(one, { outcome: "unknown", detail: "The application answered with an error, and afterwards a valid token did not work either, so a refusal says nothing." });
   }
+  await leave();
   return done(true);
 }

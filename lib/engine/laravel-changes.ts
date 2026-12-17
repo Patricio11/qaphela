@@ -16,6 +16,8 @@ import { closing, cut, type Masked } from "./source-text";
  */
 
 const EMPTY: Masked = { code: "", text: "" };
+/** The installed package that a file belongs to, or null: it is the application's own. */
+export const phpPackageOf = (file: string): string | null => /^vendor\/([^/]+\/[^/]+)\//.exec(file)?.[1] ?? null;
 
 /** Methods that write through Eloquent or the query builder, on whatever they are called. */
 const WRITES = new Set(
@@ -328,11 +330,13 @@ class LaravelReader {
     const sql = addSql(piece, own);
     const locals = this.locals({ ...step, piece });
     const write = (verb: string, table: string, said: string) => void own[everyVisit(verb, table) ? "passed" : "writes"].push(said);
+    const outside = phpPackageOf(file.path) !== null;
+    /** True when the application's own code answers. What is in a package is followed, and still goes by its name as well. */
     const follow = (steps: Step[]) => {
       next.push(...steps);
-      return steps.length > 0;
+      return steps.some((one) => phpPackageOf(one.file.path) === null);
     };
-    const tells = (name: string) => mode !== "start" && sounds(name) && !NAMES_IT.test(name);
+    const tells = (name: string) => !outside && mode !== "start" && sounds(name) && !NAMES_IT.test(name);
     const short = (name: string) => name.split("\\").at(-1) ?? name;
 
     /** What an expression may be: the classes by name, and whether the last part of it is that object itself. */
@@ -374,13 +378,15 @@ class LaravelReader {
         const helper = this.index.functions.get(lower);
         if (helper) follow([this.step(helper.file, this.helper(helper.method))]);
         else if (lower === "view") follow([...args.text.matchAll(/^\s*['"]([\w.\-:/]+)['"]/g)].flatMap((match) => this.view(match[1] ?? "")));
-        else if (FUNCTIONS.test(name) && !/^\s*['"]php:/.test(args.text)) own.writes.push(name);
+        // A library writes and removes files of its own, mostly temporary ones.
+        else if ((outside ? /^mail$/i : FUNCTIONS).test(name) && !/^\s*['"]php:/.test(args.text)) own.writes.push(name);
         else if (tells(name)) own.writes.push(name);
         continue;
       }
       const parts = partsOf(on);
       const { names, itself } = typeOf(on);
-      const classes = names.flatMap((one) => this.index.find(one) ?? []);
+      const found = names.flatMap((one) => this.index.find(one) ?? []);
+      const classes = found.filter((one) => phpPackageOf(one.file.path) === null);
       const root = short(parts[0] ?? "").replace("()", "");
       const last = (parts.at(-1) ?? "").replace(/^\$/, "").replace("()", "");
       const isStatic = on.endsWith("::");
@@ -394,7 +400,7 @@ class LaravelReader {
 
       // The app's own code, if it has this method. What it does there is what counts.
       let known = false;
-      for (const one of classes) {
+      for (const one of found) {
         if (follow(this.methods(one, name))) known = true;
         else if (follow(this.methods(one, `scope${name}`))) known = true;
         else if (/Facade$/.test(one.parent ?? "")) {
@@ -457,6 +463,8 @@ class LaravelReader {
       }
       // A model is saved by `push()`, and a list gets an item by `push($item)`.
       const verb = WRITES.has(lower) || (ON_RELATION.test(name) && parts.length > 1 && (parts.at(-1) ?? "").endsWith("()")) || (lower === "push" && args.code.trim() === "" && !isStatic);
+      // In a package, `$this->files->delete()` is mostly about something in memory. There it has to be known what is written.
+      if (verb && outside && !isStatic && names.length === 0 && root !== "DB") continue;
       if (verb) {
         const changesUser = parts.some((one) => /^user\(\)$/i.test(one));
         const named = isStatic || /^[A-Z\\]/.test(parts[0] ?? "");
@@ -473,7 +481,7 @@ class LaravelReader {
       if (known) continue;
       if (tells(name)) own.writes.push(said(name));
       // What it is called on is not known. A name of more than one word that only a few classes have still says enough.
-      else if (names.length === 0 && /^[a-z]+[A-Z]/.test(name) && !PLAIN.test(name)) {
+      else if (!outside && names.length === 0 && /^[a-z]+[A-Z]/.test(name) && !PLAIN.test(name)) {
         const having = this.index.having(name).filter((one) => one.kind !== "interface");
         if (having.length <= 3) for (const one of having) follow(this.methods(one, name));
       }
@@ -497,7 +505,8 @@ class LaravelReader {
       const one = this.index.find(name);
       if (one && this.index.ancestors(one).some((each) => /FormRequest$/.test(each))) follow(["authorize", "prepareForValidation", "rules", "withValidator", "passedValidation"].flatMap((each) => this.methods(one, each)));
     }
-    const placed = (list: string[]) => [...new Set(list)].map((one) => `${one} in ${file.path}`);
+    const home = phpPackageOf(file.path);
+    const placed = (list: string[]) => [...new Set(list)].map((one) => `${one} in ${home === null ? file.path : `the package ${home}`}`);
     return { writes: placed(own.writes), passed: placed(own.passed), next };
   }
 
@@ -552,6 +561,8 @@ export interface LaravelSource {
   missed: string[];
   /** Routes that a class answers which is not in the repository. */
   elsewhere: number;
+  /** Installed packages whose code was followed. */
+  packagesRead: string[];
 }
 
 /** A write that more routes than this come to is listed once. */
@@ -567,9 +578,9 @@ function meet(a: SourceRoute, b: SourceRoute): boolean {
   return true;
 }
 
-/** `php`: the files of the app, without packages. `views`: its templates. */
-export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, most?: number): LaravelSource {
-  const index = new PhpIndex(php);
+/** `php`: the files of the app, without packages. `views`: its templates. `installed`: the classes of its packages, by name in lower case. */
+export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, installed?: Map<string, SourceFile>, most?: number): LaravelSource {
+  const index = new PhpIndex(php, installed);
   const reader = new LaravelReader(index, views, most);
   const { routes: defined, missed } = laravelRoutes(index);
   const { named, always } = middlewareOf(index);
@@ -685,5 +696,6 @@ export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, m
     },
     missed,
     elsewhere,
+    packagesRead: [...new Set(index.packageFiles.flatMap((file) => phpPackageOf(file) ?? []))],
   };
 }

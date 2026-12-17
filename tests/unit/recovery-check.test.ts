@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { recoveryDrafts } from "@/lib/engine/recovery-findings";
 import { createMailReader, type ProxyConfig, type ProxyLogEntry, recoveryOf } from "@/scanner-images/egress-proxy/proxy";
 import { type Mail, tokenIn } from "@/scanner-images/egress-proxy/recovery-check";
-import { isNobodysAddress, RECOVERY_CHECKS, type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
+import { isNobodysAddress, type LeftToken, RECOVERY_CHECKS, type RecoveryConfig, type RecoveryFacts, recoveryProblem, waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
 import { createWriteApp, type FixtureMail, RECOVERY_WEAK, SECOND_THROWAWAY, THROWAWAY } from "../fixtures/write-app.mjs";
 
 import { testLedger } from "./write-setup";
@@ -37,7 +37,8 @@ function fakeMailpit() {
     if (one) return json({ ID: one.id, To: to(one), Text: one.text, HTML: one.html });
     res.writeHead(404).end();
   });
-  return { server, asked, add: (mail: FixtureMail) => void held.push({ ...mail, id: `m${held.length + 1}` }) };
+  let count = 0;
+  return { server, asked, empty: () => void held.splice(0), add: (mail: FixtureMail) => void held.push({ ...mail, id: `m${++count}` }) };
 }
 
 const signIn: RecoveryConfig["signIn"] = { kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password", checkPath: "/me" };
@@ -122,6 +123,93 @@ describe("the recovery check", () => {
       for (const secret of app.planted.secrets) expect(JSON.stringify([log, facts]).includes(secret)).toBe(false);
     }
   });
+  it("tries as many wrong codes as a person asked for, and stops at the first limit", async () => {
+    const resets = (log: ProxyLogEntry[]) => log.filter((entry) => entry.path === "/api/reset").length;
+    const bad = await run({ weak: ["guessing"], codes: true }, { token: { place: "code" }, wrongCodes: 100 });
+    expect(bad.facts.results.find((one) => one.check === "guessing")).toMatchObject({ outcome: "weak", detail: expect.stringContaining("After 100 wrong codes in a row") as string });
+    expect(resets(bad.log)).toBeGreaterThan(100);
+    expect(resets(bad.log)).toBeLessThanOrEqual(112);
+    const good = await run({ weak: [], codes: true }, { token: { place: "code" }, wrongCodes: 100 });
+    expect(outcomes(good.facts)).toMatchObject({ guessing: "sound" });
+    const limited = await run({ weak: [], codes: true, refusal: 429 }, { token: { place: "code" }, wrongCodes: 100 });
+    expect(limited.facts.results.find((one) => one.check === "guessing")).toMatchObject({ outcome: "sound", detail: expect.stringContaining("asked to wait") as string });
+    expect(resets(limited.log)).toBeLessThan(30);
+  });
+
+  describe("with a lifetime longer than a scan waits", () => {
+    const DAY = 24 * 60;
+    const HOUR_MS = 3_600_000;
+    /** One application and one mailbox, scanned again and again. Its clock and that of the check are the same. */
+    async function scans(options: Parameters<typeof createWriteApp>[1], over: Partial<RecoveryConfig> = {}) {
+      const box = fakeMailpit();
+      const mailbox = `http://localhost:${await listen(box.server)}`;
+      let at = Date.parse("2026-12-17T10:00:00Z");
+      const app = createWriteApp(0, { ...options, now: () => at, deliver: box.add });
+      const port = await listen(app);
+      const waits: number[] = [];
+      const log: ProxyLogEntry[] = [];
+      const scan = (earlier?: LeftToken, now: Partial<RecoveryConfig> = {}) =>
+        recoveryOf(
+          { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET"], recovery: { ...settings, lifetimeMinutes: DAY, mailbox, origin: `http://localhost:${port}`, mailboxVia: "127.0.0.1", ...over, ...now, ...(earlier ? { earlier } : {}) } },
+          (entry) => void log.push(entry), testLedger().gate, async (ms) => void waits.push(ms), () => at,
+        );
+      return { app, box, log, waits, scan, later: (hours: number) => void (at += hours * HOUR_MS) };
+    }
+    const lifetime = (facts: RecoveryFacts) => facts.results.filter((one) => one.check === "lifetime");
+
+    it("leaves a token and waits for nothing, and the next scan finds out", async () => {
+      for (const weak of [true, false]) {
+        const { app, log, waits, scan, later } = await scans({ weak: weak ? ["lifetime"] : [], lifetimeMs: DAY * 60_000 });
+        const first = await scan();
+        expect(lifetime(first)).toMatchObject([{ outcome: "unknown", detail: expect.stringContaining("The first scan after 2026-12-18 10:00 UTC tries it.") as string }]);
+        expect(first.left).toEqual({ mail: expect.stringMatching(/^[0-9a-f]{64}$/) as string, at: "2026-12-17T10:00:00.000Z" });
+        later(25);
+        const second = await scan(first.left);
+        expect(lifetime(second), String(weak)).toMatchObject([{ outcome: weak ? "weak" : "sound", detail: expect.stringContaining(weak ? "still set a new password 25 hours after" : "no longer worked after 25 hours, and a fresh one did") as string }]);
+        // And it leaves one for the scan after it.
+        expect(second.left?.mail).not.toBe(first.left?.mail);
+        expect(second.notes.join(" ")).toContain("left unused in the test mailbox");
+        expect(waits.every((ms) => ms < 1000)).toBe(true);
+        for (const secret of app.planted.secrets) expect(JSON.stringify([log, first, second]).includes(secret)).toBe(false);
+      }
+    });
+    it("says nothing when the scan came too early, the message is gone, or another one was asked for since", async () => {
+      const early = await scans({ weak: ["lifetime"] });
+      const one = await early.scan();
+      early.later(23);
+      const two = await early.scan(one.left);
+      expect(lifetime(two)).toMatchObject([{ outcome: "unknown", detail: expect.stringContaining("so the wait starts again") as string }]);
+      expect(two.left?.at).toBe("2026-12-18T09:00:00.000Z");
+
+      const gone = await scans({ fixed: true });
+      const { left } = await gone.scan();
+      gone.later(25);
+      gone.box.empty();
+      expect(lifetime(await gone.scan(left))).toMatchObject([{ outcome: "unknown", detail: expect.stringContaining("no longer in the mailbox") as string }]);
+
+      const other = await scans({ fixed: true });
+      const before = await other.scan();
+      other.later(25);
+      other.box.add({ to: THROWAWAY, text: "http://localhost/reset?token=another", html: "" });
+      expect(lifetime(await other.scan(before.left))).toMatchObject([{ outcome: "unknown", detail: expect.stringContaining("Somebody asked for another reset") as string }]);
+    });
+    it("strikes the token of the last scan out of the log of this one", async () => {
+      const { app, log, scan, later } = await scans({ fixed: true });
+      const { left } = await scan();
+      later(25);
+      log.splice(0);
+      await scan(left, { reset: { path: "/api/reset/{token}", type: "json", fields: { password: "{password}" } } });
+      // The old one, and then the fresh one that this scan asked for.
+      expect(log.filter((entry) => entry.path === "/api/reset/****").length).toBe(2);
+      for (const secret of app.planted.secrets) expect(JSON.stringify(log).includes(secret)).toBe(false);
+    });
+    it("blames no age when fresh tokens do not work either", async () => {
+      const { scan, later } = await scans({ fixed: true, dead: true });
+      const first = await scan();
+      later(25);
+      expect(await scan(first.left ?? { mail: "0".repeat(64), at: "2026-12-17T10:00:00.000Z" })).toMatchObject({ worked: false, results: [] });
+    });
+  });
   it("judges an application that refuses with a server error, as crAPI does", async () => {
     const code = { token: { place: "code" } } as const;
     const bad = await run({ weak: ["guessing"], codes: true, refusal: 500 }, code);
@@ -200,7 +288,9 @@ describe("the recovery settings", () => {
     expect(problem({})).toBeNull();
     expect(problem({ second: "someone@gmail.com" })).toContain("never be a person's");
     expect(problem({ second: THROWAWAY.toUpperCase() })).toContain("another one than the first");
-    for (const lifetimeMinutes of [0, 61, 1.5, Number.NaN]) expect(problem({ lifetimeMinutes }), String(lifetimeMinutes)).toContain("from 1 to 60");
+    for (const lifetimeMinutes of [0, 10_081, 1.5, Number.NaN]) expect(problem({ lifetimeMinutes }), String(lifetimeMinutes)).toContain("from 1 to 10080");
+    for (const wrongCodes of [0, 9, 101, 10.5, Number.NaN]) expect(problem({ wrongCodes }), String(wrongCodes)).toContain("from 10 to 100");
+    expect([problem({ lifetimeMinutes: 10_080, wrongCodes: 100 }), waitedMinutes({ lifetimeMinutes: 60 }), waitedMinutes({ lifetimeMinutes: 61 }), waitedMinutes({})]).toEqual([null, 60, 0, 0]);
     expect(problem({ mailbox: "http://localhost:8025/api" })).toContain("nothing after it");
     expect(problem({ mailbox: "https://localhost:8025" })).not.toBeNull();
     expect(problem({ request: { ...settings.request, fields: { email: "someone@gmail.com" } } })).not.toBeNull();

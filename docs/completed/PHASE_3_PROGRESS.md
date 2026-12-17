@@ -594,9 +594,9 @@ were caught.
 - **GraphQL:** no values inside the document, fragments, aliases or directives, no stored queries, and no
   record that is made by GraphQL and read another way. A person has to shorten such a document first.
 - **Bodies:** no files (multipart), and no objects or lists as fields outside GraphQL. No ids in a query
-  string.
+  string. *Closed since, see "3F: the last limits" below.*
 - **Recovery:** 10 wrong codes show that there is no early limit, not that there is none. A lifetime can be
-  tested up to 60 minutes. Not tried: security questions, text messages, accounts with two-factor codes,
+  tested up to 60 minutes. *Both widened since, see the same section.* Not tried: security questions, text messages, accounts with two-factor codes,
   and a mailbox other than Mailpit.
 - **One owner per recipe**, and functions for administrators that are sent by POST, stay as they were.
 - **A record that is only readable as HTML** cannot be a recipe.
@@ -676,7 +676,8 @@ by what a link says only while signed in.
 
 ### What it still cannot do
 
-- **Installed packages are not read.** Only the name of what is called in them is known.
+- **Installed packages are not read.** Only the name of what is called in them is known. *Closed since, see "3F: the
+  last limits" below.*
 - **Middleware that writes for some addresses only** is taken to write for all that its matcher covers.
 - **Where middleware rewrites an address by itself,** the new address is not known.
 - **A write that is harmless but removes something,** such as clearing old tokens, cannot be allowed. That route
@@ -710,7 +711,8 @@ are refused.
 ### What it still cannot do
 
 - **Laravel's own list was not asked.** `artisan route:list` runs the app, so it needs a container and a go-ahead.
-- **Installed packages are not read,** and routes that they add are not in the list. Known ones are named.
+- **Installed packages are not read,** *(closed since, see "3F: the last limits" below)* and routes that they add are not
+  in the list. Known ones are named.
 - **What happens behind a model is not seen:** model events and observers, view composers and `Route::bind`.
 - **A variable whose type is not written** goes by the name of the method, and only where few classes have it.
 - **A POST to another system does not count,** as with Next.js, because many only read that way.
@@ -817,3 +819,52 @@ yes for that one scan. **None is reviewed as that yet, so on a real target this 
 - **Qaphela keeps no copy** of what is overwritten or deleted, and cannot say what was there before.
 - **The limits of step 5** hold here too. One that did change something and reported no match is not put before a person.
 - **UAT has no setting yet** (step 7). So the tests show the policy's answer for it, and that a remote address is refused.
+
+## 3F: the last limits (built and approved 2026-12-17)
+
+Three items of 3F that waited for nothing else. Egress proxy 0.19.0, no migration.
+
+**Installed packages** (`lib/engine/source-changes.ts`, `laravel-changes.ts`, `lib/scan/source-routes.ts`)
+
+- From a call in the app the code of the package is followed, also compiled code, and a write in it is said as
+  "... in the package shop/kit". Nothing is read outside the package's own folder in the repository.
+- Frameworks, database clients, mail, payment and sign-in libraries still go by the names of what is called in them.
+- Inside a package a name alone proves nothing, so only clear writes count there. A name in the app's own code counts as before.
+- The scan page says how many packages were followed, and names those where something could not be.
+
+**Write tests** (`recipes.ts` and `ledger.ts` in the proxy)
+
+- **Uploads:** the request that makes the record can send one small file of our own, a text, a PNG or a PDF.
+- **Objects and lists** in a JSON body, up to five levels and 50 fields. Every name inside is held to the same list of
+  what is never sent. A change cannot name another id, a list of ids, "all" or an empty filter.
+- **Ids in the query string,** such as `/api/notes?id={id}`. A change may say nothing else there but an action word.
+
+**Account recovery** (`recovery-check.ts`)
+
+- **Wrong codes:** 10 to 100, as a person sets it. It stops at the first limit. The right code is never among them.
+- **Lifetime:** up to a week. Up to 60 minutes the scan waits, as before. Beyond that it leaves an unused token in the test
+  mailbox as its last act, and the first scan after the lifetime tries it before it asks for anything. Qaphela keeps only
+  a hash of the message's id and the time, never the token. Each of the two scans needs its own yes.
+
+### How it was proven
+
+- `npm run check`: 854 unit tests. `tests/e2e/phase3d-writes.spec.ts`: every planted flaw of the vulnerable copy, with the five
+  new ones, and nothing on the fixed copy.
+- 43 safeguards were broken on purpose, one at a time. 41 were caught. The other two: the right code is kept out of the
+  wrong ones in two places, so breaking one changes nothing. And the limit on the number of requests of a recovery check
+  is above what any check can reach, so no test reaches it.
+- **The lifetime over two scans and more than 10 wrong codes** are proven in unit tests only, against the real proxy code
+  and the planted app with a clock that is moved.
+- **Real apps, read only:** in five Next.js apps with 479 routes no route was refused because of a package alone. BookStack: 26 of
+  257 routes refused, the same as without packages. Monica: 15 of 730, and 13 without. The two more are false alarms, see below.
+
+### What it still cannot do
+
+- **In PHP only packages that the app itself asks for are read,** not the packages of those. `create()` on a class that
+  was not read counts as a write, also where it only makes an object. That is so for two routes of Monica, behind
+  `laravel/passkeys`. A person can allow such a route.
+- **Routes that a Laravel package adds by itself** are still not in the list.
+- **The content of an uploaded file is not compared,** and no update can send one.
+- **A list in a body** holds one object at most.
+- **A lifetime over an hour needs a second scan,** with the message still in the mailbox and no other reset asked for since.
+- **100 wrong codes show that there is no limit up to 100,** not that there is none.

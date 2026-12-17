@@ -10,8 +10,14 @@ import { GraphqlError, graphqlRoot, nested, readGraphql, variableProblem } from 
 import { decidesRoute, fieldName, METHOD_FIELD_LIKE, METHOD_FIELDS } from "./routing-names.ts";
 
 export type FieldValue = string | number | boolean | null;
-/** `graphql`: JSON with a document and its variables. The fields are the variables, dotted for one inside another. */
-export type SendType = "json" | "form" | "graphql";
+/** What a field of a JSON body can hold. A value inside it goes by its dotted name, with a number for a place in a list: `lines.0.text`. */
+export type FieldTree = FieldValue | FieldTree[] | { [name: string]: FieldTree };
+export type Fields = Record<string, FieldTree>;
+/** `graphql`: JSON with a document and its variables. The fields are the variables, dotted for one inside another. `multipart`: a form that can carry a file, for a create only. */
+export type SendType = "json" | "form" | "graphql" | "multipart";
+/** The files Qaphela can send. It makes them itself, they are tiny, and nothing in them runs. */
+export const FILE_KINDS = ["txt", "png", "pdf"] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
 
 /** One request of a recipe. `{id}` in a path stands for the record. */
 export interface RecipeSend {
@@ -20,16 +26,18 @@ export interface RecipeSend {
   type: SendType;
   /** For `graphql`: the document. */
   query?: string;
-  fields: Record<string, FieldValue>;
+  fields: Fields;
   /** The record is named by this field of the body, and not by `{id}` in the path. */
   idField?: string;
+  /** For `multipart`: the field that carries the file. The file's name holds the marker. */
+  file?: { field: string; kind: FileKind };
 }
 
 /** The body of a request that names its record there. The value given for `idField` is an example: it says whether the id is sent as a number or as text. */
 export interface IdBody {
   type: SendType;
   query?: string;
-  fields: Record<string, FieldValue>;
+  fields: Fields;
   idField: string;
 }
 
@@ -58,7 +66,7 @@ export interface WriteRecipe {
   create: RecipeSend;
   /** Where the answer to the create names the new record: a field, dotted, or the Location header. */
   idFrom: { place: "json"; field: string } | { place: "location" };
-  /** The field the marker is written in, in the create and in the update. */
+  /** The field the marker is written in, in the create and in the update. The file's field: the marker is in the file's name only. */
   markerField: string;
   /** Where the owner reads the record, and the field of that answer the marker is in. `post`: the address is read with a POST, and the body names the record. */
   read: { path: string; field: string; post?: IdBody };
@@ -124,7 +132,7 @@ const NEVER_PATH: [RegExp, string][] = [
   [/^(graphql|rpc|batch)$/, "one address there does many different things"],
 ];
 /** The kind of record an address is about: its last word that is not the record's number. */
-const NEVER_KIND = /^(user|account|member|membership|me|self|profile|customer|employee|person|people|identity|team|organisation|organization|org|tenant|workspace|company|setting|config|configuration|preference)$/;
+const NEVER_KIND = /^(user|avatar|account|member|membership|me|self|profile|customer|employee|person|people|identity|team|organisation|organization|org|tenant|workspace|company|setting|config|configuration|preference)$/;
 const NEVER_FIELD: [RegExp, string][] = [
   [/^(password|passwd|passcode|passphrase|pwd|credential|secret|otp|pin|token|apikey|csrf|xsrf|session|auth|authorization)$/, "it holds a secret or a form token"],
   [/^(role|permission|privilege|admin|administrator|superuser|staff|grant|acl|scope|group|access)$/, "it decides what somebody may do"],
@@ -148,8 +156,9 @@ export function neverPath(path: string): string | null {
     const why = has(NEVER_PATH, wordsOf(segment));
     if (why) return why;
   }
-  const named = segments.filter((part) => !/^\d+$/.test(part) && !VERB.test(part)).at(-1) ?? "";
-  return wordsOf(named).some((word) => NEVER_KIND.test(word)) ? "it is the record of a person, an account or the settings" : null;
+  const last = (parts: string[]) => parts.filter((part) => part !== "{id}" && !/^\d*$/.test(part) && !VERB.test(part)).at(-1) ?? "";
+  const [place = "", ...rest] = path.split(/[?#]/);
+  return [last(place.split("/")), ...rest].flatMap(wordsOf).some((word) => NEVER_KIND.test(word)) ? "it is the record of a person, an account or the settings" : null;
 }
 
 /** Words that say what is done with a record or how it is found. What is left of an address without them is the kind of record. */
@@ -161,7 +170,7 @@ const GENERIC = /^(api|apis|v\d+|rest|app|web|ajax|service|public|internal|backe
  * `/api/note/update` are all "api note". Null when the address does not name a kind.
  */
 export function kindOf(path: string): string | null {
-  const segments = path.split("/").filter((part) => part !== "" && part !== "{id}");
+  const segments = (path.split("?")[0] ?? "").split("/").filter((part) => part !== "" && part !== "{id}");
   const words = segments.flatMap((segment, n) => {
     const all = wordsOf(segment).map((word) => word.replace(/ie$/, "y"));
     return n === segments.length - 1 ? all.filter((word) => !ACTION.test(word)) : all;
@@ -180,7 +189,7 @@ function neverSend(send: { path: string; type?: SendType; query?: string }): str
 const many = (send: { path: string; query?: string }) => [...send.path.split("/"), graphqlRoot(send.query ?? "") ?? ""].some((part) => wordsOf(part).some((word) => MANY.test(word)));
 
 /** Why Qaphela never writes this field, or null. */
-export function neverField(name: string, value: FieldValue = null): string | null {
+export function neverField(name: string, value: FieldTree = null): string | null {
   const why = has(NEVER_FIELD, wordsOf(name));
   if (why) return why;
   if (METHOD_FIELDS.has(fieldName(name)) || METHOD_FIELD_LIKE.test(fieldName(name)) || decidesRoute(name)) return "it asks for another method, path or site";
@@ -193,10 +202,32 @@ export function neverField(name: string, value: FieldValue = null): string | nul
 export const NEVER = "Never done by Qaphela:";
 
 const PATH = /^\/[A-Za-z0-9_~.-]+(?:\/(?:[A-Za-z0-9_~.-]+|\{id\}))*$/;
+const PARAMS = /^[A-Za-z0-9_.-]{1,80}=(?:[A-Za-z0-9_~.-]{0,100}|\{id\})(?:&[A-Za-z0-9_.-]{1,80}=(?:[A-Za-z0-9_~.-]{0,100}|\{id\})){0,5}$/;
 const DOTTED = /^[A-Za-z0-9_$-]{1,80}(?:\.[A-Za-z0-9_$-]{1,80}){0,4}$/;
 
+const paramsOf = (path: string) => (path.includes("?") ? path.slice(path.indexOf("?") + 1).split("&") : []).map((pair): [string, string] => [pair.split("=")[0] ?? "", pair.split("=").slice(1).join("=")]);
+/** The parameter of the query string that names the record, or null: `id` in `/note?id={id}`. */
+export const idParam = (path: string) => paramsOf(path).find(([, value]) => value === "{id}")?.[0] ?? null;
+/** Names the record itself, and not what it belongs to. */
+const ITSELF = /^_?(id|uuid|guid)$/i;
+
+/** What is wrong with the query string of an address, or null. A `change` says nothing there but the id and what is done: any other value could lead to another kind of record. */
+function paramProblem(path: string, change: boolean): string | null {
+  const params = paramsOf(path);
+  for (const [name, value] of params) {
+    const why = neverNamed(name, value);
+    if (why) return `${NEVER} the parameter ${name.slice(0, 80)}: ${why}.`;
+    if (value === "{id}") continue;
+    if (ITSELF.test(name)) return `The parameter ${name} names a record that the scan did not make. Write ${name}={id}, or leave it out.`;
+    if (change && !wordsOf(value).every((word) => ACTION.test(word) && !/^\d+$/.test(word))) return `"${path.slice(0, 80)}" says more than the record and what is done with it. Leave out ${name}.`;
+  }
+  return new Set(params.map(([name]) => fieldName(name))).size < params.length ? `"${path.slice(0, 80)}" has a parameter twice.` : null;
+}
+
 function pathProblem(path: string, record: boolean, what = "The address that creates a record"): string | null {
-  if (path.length > 500 || !PATH.test(path) || path.split("/").some((part) => /^\.+$/.test(part))) return `"${path.slice(0, 80)}" is not a plain path. A query string, an escape or a dot segment cannot be used.`;
+  const [plain = "", query] = [path.split("?")[0], path.includes("?") ? path.slice(path.indexOf("?") + 1) : undefined];
+  if (path.length > 500 || !PATH.test(plain) || plain.split("/").some((part) => /^\.+$/.test(part))) return `"${path.slice(0, 80)}" is not a plain path. An escape or a dot segment cannot be used.`;
+  if (query !== undefined && (!record || !PARAMS.test(query) || idParam(path) === null)) return `"${path.slice(0, 80)}" has a query string that cannot be used. It can only name the record, such as ?id={id}, with at most five plain values beside it.`;
   const ids = path.split("{id}").length - 1;
   if (record && ids !== 1) return `"${path.slice(0, 80)}" must hold {id} once, where the record's id goes.`;
   if (!record && ids !== 0) return `${what} cannot hold {id}.`;
@@ -213,7 +244,7 @@ function formTokenProblem(token: FormToken, recipe: WriteRecipe): string | null 
   if (to.place === "header" && (!/^[A-Za-z0-9-]+$/.test(to.name) || decidesRoute(to.name) || /^(authorization|cookie|proxy-)/i.test(to.name))) return `The form token cannot be sent in the header ${to.name}.`;
   const sends = [recipe.create, recipe.update, recipe.read.post, recipe.remove?.body, ...(recipe.lookups ?? [])];
   if (to.place === "field" && METHOD_FIELDS.has(fieldName(to.name))) return `The form token cannot be sent in the field ${to.name}.`;
-  if (to.place === "field" && sends.some((send) => send && Object.hasOwn(send.fields, to.name))) return `${to.name} is filled in with the form token, so it cannot be one of the fields.`;
+  if (to.place === "field" && (recipe.create.file?.field === to.name || sends.some((send) => send && Object.hasOwn(send.fields, to.name)))) return `${to.name} is filled in with the form token, so it cannot be one of the fields.`;
   if (to.place === "field" && sends.some((send) => send?.type === "graphql")) return "With GraphQL the form token has to be sent in a header.";
   return null;
 }
@@ -227,7 +258,7 @@ function graphqlProblem(recipe: WriteRecipe): string | null {
     ...(update ? [{ what: "The update", kind: "mutation", path: update.path, send: update }] : []),
     ...(remove?.body ? [{ what: "The delete", kind: "mutation", path: remove.path, send: remove.body }] : []),
     ...lookups.map((one) => ({ what: "A read by POST", kind: "query", path: one.path, send: one })),
-  ] as { what: string; kind: string; path: string; send: { type: SendType; query?: string; fields: Record<string, FieldValue>; idField?: string | null } }[];
+  ] as { what: string; kind: string; path: string; send: { type: SendType; query?: string; fields: Fields; idField?: string | null } }[];
   if (sends.every((one) => one.send.type !== "graphql")) return null;
   if (!read.post || (remove && !remove.body) || sends.some((one) => one.send.type !== "graphql")) return "With GraphQL, the record is created, read, changed and deleted by GraphQL.";
   if (new Set(sends.map((one) => one.path)).size > 1) return "With GraphQL, every request goes to the same address.";
@@ -259,6 +290,72 @@ function graphqlProblem(recipe: WriteRecipe): string | null {
 }
 const idFromLocation = (recipe: WriteRecipe) => recipe.idFrom.place === "location";
 
+const isTree = (value: FieldTree): value is Exclude<FieldTree, FieldValue> => value !== null && typeof value === "object";
+/** Everything in a body by its dotted name, the lists and objects themselves included. */
+function everything(fields: Fields): [string, FieldTree][] {
+  const within = (name: string, value: FieldTree): [string, FieldTree][] => [[name, value], ...(isTree(value) ? Object.entries(value).flatMap(([key, one]) => within(`${name}.${key}`, one)) : [])];
+  return Object.entries(fields).flatMap(([name, value]) => within(name, value));
+}
+/** The single values of a body by their dotted names. */
+export const valuesOf = (fields: Fields): [string, FieldValue][] => everything(fields).flatMap(([name, value]) => (isTree(value) ? [] : [[name, value] as [string, FieldValue]]));
+const fieldAt = (fields: Fields, name: string) => valuesOf(fields).find(([one]) => one === name)?.[1];
+/** The body again, with each single value as `put` gives it. */
+export function withValues(fields: Fields, put: (name: string, value: FieldValue) => FieldValue): Fields {
+  const within = (name: string, value: FieldTree): FieldTree =>
+    Array.isArray(value) ? value.map((one, n) => within(`${name}.${n}`, one)) : isTree(value) ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, within(`${name}.${key}`, one)])) : put(name, value);
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, within(name, value)]));
+}
+/** Why a field is never written, by its whole name and by each part of it: `note.apiKey` is an API key wherever it is. */
+function neverNamed(name: string, value: FieldTree): string | null {
+  return [name, ...name.split(".")].map((part) => neverField(part, value)).find((why) => why !== null) ?? null;
+}
+
+const IDS = /^(ids|uuids?|guids?)$/;
+const ALL = /^(all|every|everything|bulk|many|multiple)$/i;
+/** What is wrong with the fields of one request, or null. `change`: it changes or deletes a record, so it may name that one only. */
+function fieldsProblem(send: { type: SendType; fields: Fields; idField?: string | null }, kind: "create" | "change" | "read"): string | null {
+  const all = everything(send.fields);
+  const { idField } = send;
+  if (all.length > 50) return "Use at most 50 fields, those inside others included.";
+  if (new Set(all.map(([name]) => name)).size < all.length) return "Two fields have the same name. Write one inside another, or with a dot, and not both.";
+  for (const [name, value] of all) {
+    const key = name.split(".").at(-1) ?? "";
+    if (name.split(".").some((part) => part === "" || part.length > 80 || ["__proto__", "constructor", "prototype"].includes(part))) return "A field needs a name under 80 characters.";
+    if (typeof value === "string" && value.length > 2000) return `The value of ${name} is too long.`;
+    if (isTree(value)) {
+      if (send.type === "form" || send.type === "multipart") return `The field ${name} holds a list or an object, and a form has no such thing. Write it as the form does, such as tags[].`;
+      if (name.split(".").length >= 5) return `The field ${name} is too deep. Use at most five levels.`;
+      const list = Array.isArray(value) ? value : null;
+      if (kind === "change" && Object.keys(value).length === 0) return `The field ${name} is empty, and to some servers that means every record. Leave it out.`;
+      // Each of them could become, or be, a record of its own, and only one can hold the marker.
+      if (kind !== "read" && list && list.filter(isTree).length > 1) return `The list ${name} holds more than one object. Leave one in it.`;
+      if (kind === "change" && list && IDS.test(wordsOf(key).at(-1) ?? "") && !(list.length === 1 && idField === `${name}.0`)) return `The field ${name} can name more than the one record. Leave it out.`;
+    } else if (value !== null && !["string", "number", "boolean"].includes(typeof value)) return `The field ${name} holds something that cannot be checked.`;
+    if (kind !== "change" || name === idField) continue;
+    if (ALL.test(key) && value !== false) return `The field ${name} can name more than the one record. Leave it out.`;
+    if (ITSELF.test(key)) return `The field ${name} names a record that the scan did not make. Leave it out, or make it the id field.`;
+  }
+  if (idField === undefined || idField === null) return null;
+  return ["string", "number"].includes(typeof fieldAt(send.fields, idField)) ? null : `"${idField.slice(0, 80)}" has to be one of the fields, with an example of an id as its value: a number or a text.`;
+}
+
+const FILE_FIELD = /^[A-Za-z0-9_.\-[\]]{1,80}$/;
+/** What is wrong with an upload, or null. */
+function uploadProblem(recipe: WriteRecipe): string | null {
+  const { create, update, read, remove, lookups = [] } = recipe;
+  if ([update, read.post, remove?.body, ...lookups].some((send) => send?.type === "multipart" || (send && Object.hasOwn(send, "file")))) return "Only the create can send a file.";
+  if (create.type !== "multipart") return create.file === undefined ? null : "A file is sent with a form that can carry one.";
+  if (Object.keys(create.fields).some((name) => !FILE_FIELD.test(name))) return "With a file, the name of a field holds only letters, digits and _ . - [ ].";
+  if (create.file === undefined) return null;
+  if (!FILE_FIELD.test(create.file.field) || !(FILE_KINDS as readonly string[]).includes(create.file.kind)) return "Say which field carries the file, and what kind of file it is.";
+  if (Object.hasOwn(create.fields, create.file.field)) return `${create.file.field} carries the file, so it cannot be one of the fields.`;
+  return markerInFile(recipe) && update ? "When the marker is in the file's name, an update cannot be tested. Choose a text field for the marker, or leave the update out." : null;
+}
+/** Is the marker only in the name of the file? A server may put words around it, so there it is looked for inside the text. */
+const markerInFile = ({ create, markerField }: WriteRecipe) => create.file !== undefined && create.file.field === markerField;
+/** Does the record, as its owner reads it, hold this marker in the place the recipe names? */
+export const holdsMarker = (recipe: WriteRecipe, text: unknown, marker: string): boolean => (markerInFile(recipe) ? typeof text === "string" && MARKER.test(marker) && text.includes(marker) : markerIn(text) === marker);
+
 /** What is wrong with a recipe, as a sentence, or null. The same answer in the browser, on the server, in the worker and in the proxy. */
 export function recipeProblem(recipe: WriteRecipe): string | null {
   const { create, read, update, remove, markerField, idFrom } = recipe;
@@ -273,8 +370,8 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   }
   const wide = changes.find(many);
   if (wide) return `${NEVER} ${(wide.query && graphqlRoot(wide.query)) || wide.path}: it can reach more than one record.`;
-  for (const [name, value] of bodies.flatMap((send) => Object.entries(send?.fields ?? {}))) {
-    const why = neverField(name, value);
+  for (const [name, value] of [...bodies.flatMap((send) => everything(send?.fields ?? {})), ...(create.file ? [[create.file.field, null] as [string, FieldTree]] : [])]) {
+    const why = neverNamed(name, value);
     if (why) return `${NEVER} the field ${name.slice(0, 80)}: ${why}.`;
   }
   if (!recipe.id || !recipe.name.trim() || recipe.name.length > 120) return "Give the recipe a name under 120 characters.";
@@ -293,6 +390,10 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   ];
   const shape = pathProblem(create.path, false) ?? [...asked.map((one) => pathProblem(one.path, one.body === undefined, "An address whose body names the record")), ...lookups.map((one) => pathProblem(one.path, false, "A read by POST"))].find((one) => one !== null);
   if (shape) return shape;
+  const params = asked.map((one, n) => paramProblem(one.path, n > 0)).find((one) => one !== null);
+  if (params) return params;
+  const upload = uploadProblem(recipe);
+  if (upload) return upload;
   const document = graphqlProblem(recipe);
   if (document) return document;
   // The marker is looked for where the record is read. Elsewhere the same id could be another kind of record.
@@ -300,11 +401,14 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   const recordAt = read.post ? `${home}/{id}` : read.path;
   const kind = kindOf(create.path);
   const same = (path: string) => kind !== null && kindOf(path) === kind;
-  for (const one of asked.slice(1)) if (!one.body && one.path !== recordAt && !one.path.startsWith(`${recordAt}/`) && !(read.post && same(one.path))) return `"${one.path}" is not under "${recordAt}", so reading the record back would not prove that it is the one that is changed.`;
-  const inBody = [...asked.filter((one) => one.body), ...lookups];
-  // An id in a body is the same text for every kind of record. Only the addresses say that it is this kind. With GraphQL the documents do.
+  /** Its path does not hold the id, so only the words in it say what kind of record it is about. */
+  const loose = (one: { path: string; body?: unknown }) => Boolean(one.body) || one.path.includes("?");
+  const looseRead = loose({ path: read.path, body: read.post });
+  for (const one of asked.slice(1)) if (!loose(one) && one.path !== recordAt && !one.path.startsWith(`${recordAt}/`) && !(looseRead && same(one.path))) return `"${one.path}" is not under "${recordAt}", so reading the record back would not prove that it is the one that is changed.`;
+  const inBody = [...asked.filter(loose), ...lookups];
+  // An id in a body or a query string is the same text for every kind of record. Only the addresses say that it is this kind. With GraphQL the documents do.
   if (inBody.length > 0 && !graphql) {
-    if (kind === null) return "The address that creates the record does not say what kind of record it is, so an id in a body could name another kind.";
+    if (kind === null) return "The address that creates the record does not say what kind of record it is, so an id in a body or a query string could name another kind.";
     for (const path of [read.path, ...inBody.map((one) => one.path)]) if (!same(path)) return `"${path}" does not say that it is about the same kind of record as "${create.path}", so the id could name another kind.`;
   }
   if (recipe.formToken) {
@@ -317,19 +421,11 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   if (!DOTTED.test(read.field)) return "Say in which field of the record the marker is read back.";
   for (const send of bodies) {
     if (!send) continue;
-    const entries = Object.entries(send.fields);
-    if (!["json", "form", "graphql"].includes(send.type)) return "The fields are sent as JSON, as a form or with GraphQL.";
-    if (entries.length > 50) return "Use at most 50 fields.";
-    if ((send === create || send === update) && typeof send.fields[markerField] !== "string") return `"${markerField.slice(0, 80)}" has to be a text field of the create, and of the update if there is one.`;
-    for (const [name, value] of entries) {
-      if (name === "" || name.length > 80 || name === "__proto__") return "A field needs a name under 80 characters.";
-      if (value !== null && !["string", "number", "boolean"].includes(typeof value)) return `The field ${name} holds a list or an object. Only single values can be checked.`;
-      if (typeof value === "string" && value.length > 2000) return `The value of ${name} is too long.`;
-    }
-    const { idField } = send as { idField?: string | null };
-    if (idField === undefined || idField === null) continue;
-    if (idField === markerField && (send as unknown) === update) return "The id and the marker cannot be in the same field.";
-    if (!Object.hasOwn(send.fields, idField) || !["string", "number"].includes(typeof send.fields[idField])) return `"${idField.slice(0, 80)}" has to be one of the fields, with an example of an id as its value: a number or a text.`;
+    if (!["json", "form", "graphql", "multipart"].includes(send.type)) return "The fields are sent as JSON, as a form or with GraphQL.";
+    if ((send === create || send === update) && !(send === create && markerInFile(recipe)) && typeof fieldAt(send.fields, markerField) !== "string") return `"${markerField.slice(0, 80)}" has to be a text field of the create, and of the update if there is one.`;
+    if (send === update && update?.idField === markerField) return "The id and the marker cannot be in the same field.";
+    const wrong = fieldsProblem(send, send === create ? "create" : send === update || send === remove?.body ? "change" : "read");
+    if (wrong) return wrong;
   }
   return null;
 }
@@ -337,25 +433,60 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
 /** The address a kind of record lives under: where it is created, without a last word such as "create". */
 export const homeOf = (createPath: string) => createPath.replace(/\/(create|new|add|save|store)$/i, "");
 
-const written = ({ type, query }: { type: SendType; query?: string }, fields: [string, FieldValue][]) =>
-  type === "graphql" ? JSON.stringify({ query, variables: nested(fields) }) : type === "json" ? JSON.stringify(Object.fromEntries(fields)) : new URLSearchParams(fields.map(([name, value]) => [name, value === null ? "" : String(value)])).toString();
+/** Not a secret, and always the same, so that a body can be compared letter by letter. No field can hold it: it is longer than any marker, and nobody else writes it. */
+const BOUNDARY = "----qaphela-5f2c9b7e41d84c06a3d1";
+/** Text as the bytes it is sent as, one character for each. A body with a file is kept like this, because a picture is not text. */
+const asBytes = (text: string) => Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join("");
+const part = (name: string, value: string, extra = "") => `--${BOUNDARY}\r\ncontent-disposition: form-data; name="${name}"${extra}\r\n\r\n${value}\r\n`;
+const FILE_TYPES: Record<FileKind, string> = { txt: "text/plain", png: "image/png", pdf: "application/pdf" };
+
+function pdfOf(text: string): string {
+  const page = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", `<</Length ${page.length}>>stream\n${page}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  let out = "%PDF-1.4\n";
+  const places = objects.map((object, n) => {
+    const at = String(out.length).padStart(10, "0");
+    out += `${n + 1} 0 obj\n${object}\nendobj\n`;
+    return `${at} 00000 n \n`;
+  });
+  return `${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.join("")}trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${out.length}\n%%EOF\n`;
+}
+/** One white dot. */
+const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC";
+const fileOf = (kind: FileKind, marker: string) => (kind === "png" ? atob(DOT) : kind === "pdf" ? pdfOf(`Test file made by Qaphela: ${marker}`) : `Test file made by Qaphela: ${marker}\n`);
+
+/** A body with a file, with one more field in it. */
+export const withPart = (body: string, name: string, value: string) => part(name, asBytes(value)) + body;
+/** Is this the type of a body that can carry a file? */
+export const isUpload = (contentType: string | undefined) => /^multipart\/form-data/i.test(contentType ?? "");
+
+const plain = (value: FieldTree) => (value === null ? "" : String(value as FieldValue));
+const written = ({ type, query, file }: { type: SendType; query?: string; file?: RecipeSend["file"] }, fields: Fields, marked = "") => {
+  const entries = Object.entries(fields);
+  if (type === "graphql") return JSON.stringify({ query, variables: nested(entries) });
+  if (type === "json") return JSON.stringify(fields);
+  if (type === "form") return new URLSearchParams(entries.map(([name, value]) => [name, plain(value)])).toString();
+  const marker = markerIn(marked) ?? "qaphela";
+  const upload = file ? part(file.field, fileOf(file.kind, marker), `; filename="${marker}.${file.kind}"\r\ncontent-type: ${FILE_TYPES[file.kind]}`) : "";
+  return `${entries.map(([name, value]) => part(name, asBytes(plain(value)))).join("")}${upload}--${BOUNDARY}--\r\n`;
+};
 /** An id as the example has it: a number stays a number. */
 const likeExample = (example: FieldValue | undefined, id: string): FieldValue => (typeof example === "number" && /^\d{1,15}$/.test(id) ? Number(id) : id);
 
 /** The body of a create or an update, with the marker in its place. The one way it is written, so it can be compared letter by letter. */
 export function recipeBody(send: RecipeSend, markerField: string, marked: string, id = ""): string {
-  return written(send, Object.entries(send.fields).map(([name, value]) => [name, name === markerField ? marked : name === send.idField ? likeExample(value, id) : value]));
+  return written(send, withValues(send.fields, (name, value) => (name === markerField ? marked : name === send.idField ? likeExample(value, id) : value)), marked);
 }
 
 /** The body of a read or a delete that names its record there. */
 export function idBody(body: Omit<IdBody, "idField"> & { idField: string | null }, id: string): string {
-  return written(body, Object.entries(body.fields).map(([name, value]) => [name, name === body.idField ? likeExample(value, id) : value]));
+  return written(body, withValues(body.fields, (name, value) => (name === body.idField ? likeExample(value, id) : value)));
 }
 
 /** The id of a record that does not exist, as the example has it. */
-export const noSuchId = (body: { fields: Record<string, FieldValue>; idField: string | null }) => (body.idField !== null && typeof body.fields[body.idField] === "number" ? "2147480017" : "qaphela-no-such-record");
+export const noSuchId = (body: { fields: Fields; idField: string | null }) => (body.idField !== null && typeof fieldAt(body.fields, body.idField) === "number" ? "2147480017" : "qaphela-no-such-record");
 
-export const recipeType = (send: { type: SendType }) => (send.type === "form" ? "application/x-www-form-urlencoded" : "application/json");
+export const recipeType = (send: { type: SendType }) => (send.type === "multipart" ? `multipart/form-data; boundary=${BOUNDARY}` : send.type === "form" ? "application/x-www-form-urlencoded" : "application/json");
 /** A request of a recipe as a person reads it: the address, and for GraphQL what it calls there. */
 export const requestName = (method: string, path: string, query?: string) => `${method} ${path}${query ? ` ${graphqlRoot(query) ?? ""}` : ""}`;
 export const recordPath = (path: string, id: string) => path.replace("{id}", id);

@@ -15,7 +15,7 @@ export function sourceSentences(source: SourceSummary): string[] {
       "So the scan went by the names in addresses and by what links say. That narrows the risk of opening an address that changes something under a harmless name. It does not rule it out.",
     ];
   }
-  const { places = source.changing, lapsed = [], unfinished = [], rewrites, laravel, letThroughTotal = 0, letThrough = [] } = source;
+  const { places = source.changing, lapsed = [], unfinished = [], rewrites, laravel, letThroughTotal = 0, letThrough = [], packages } = source;
   // Middleware can run for addresses that are no route, so a place can be refused where no route is.
   const nothing = source.changing === 0 && places === 0;
   return [
@@ -34,6 +34,7 @@ export function sourceSentences(source: SourceSummary): string[] {
     ...(laravel && laravel.packages.length > 0 ? [`Installed packages that can add routes of their own, which are not in this list: ${laravel.packages.join(", ")}.`] : []),
     ...(source.unread > 0 ? [`Source files that could not be read: ${source.unread} (${source.unreadFiles.join(", ")}${source.unread > source.unreadFiles.length ? ", and more" : ""}).`] : []),
     ...(source.cut ? ["The folder has more files than are read, so routes can be missing."] : []),
-    "The source is read and not run. An installed package is not read: only the name of what is called in it is known. A change made in a way that is not recognised is not seen, and the folder may differ from what runs on the target. So this too narrows the risk and does not rule it out.",
+    ...(packages?.unread.length ? [`Installed packages of which some code could not be followed: ${packages.unread.join(", ")}. What is called there goes by its name.`] : []),
+    `The source is read and not run. ${packages ? `${packages.read > 0 ? `The code that it calls in ${count(packages.read, "installed package")} was followed. ` : ""}Database clients, frameworks and the like go by the names of what is called in them.` : "An installed package is not read: only the name of what is called in it is known."} A change made in a way that is not recognised is not seen, and the folder may differ from what runs on the target. So this too narrows the risk and does not rule it out.`,
   ];
 }

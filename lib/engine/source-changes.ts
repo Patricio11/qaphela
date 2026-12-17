@@ -9,11 +9,11 @@ import { closing, cut, type Masked, maskSource, methodOf } from "./source-text";
  *
  * It starts at what answers a GET, the layouts around a page and the middleware before it, and follows the
  * functions that are called from there, also into other files. It looks for a write to a database, a PUT, PATCH or DELETE to another system, and a message that
- * is sent. It is a reader and no compiler: what it finds is a good reason not to open a route, and what it
+ * is sent. Installed packages are followed as well, as far as their code can be read. It is a reader and no compiler: what it finds is a good reason not to open a route, and what it
  * does not find proves nothing. The scan page says so.
  */
 
-/** Opens a file that another one imports. Null: it is not in the repository, such as a package, or it cannot be read. */
+/** Opens a file that another one imports. Null: it is not there, is a package that goes by the names of what is called in it, or cannot be read. */
 export type LoadImport = (specifier: string, from: string) => Promise<SourceFile | null>;
 
 /** Files that only pass a name on. */
@@ -21,11 +21,23 @@ const MAX_HOPS = 20;
 /** Pieces of code looked at for one route. Where there are more, the scan page says so. */
 export const MAX_PIECES = 5000;
 
+/** The same inside installed packages, for one route. A library can be endless. */
+export const MAX_PACKAGE_PIECES = 1500;
+/** The installed package that a file belongs to, or null: it is the application's own. */
+export function packageOf(file: string): string | null {
+  const at = file.lastIndexOf("node_modules/");
+  return at < 0 ? null : (/^(?:@[^/]+\/)?[^/]+/.exec(file.slice(at + 13))?.[0] ?? null);
+}
+
 const TOP = /(?:export|async|function|const|let|var|class|abstract|type|interface|enum|import|declare|module)\b/y;
+/** What a compiled file starts a statement with as well. */
+const TOP_COMPILED = /(?:export|async|function|const|let|var|class|module|exports|Object|__export|__exportStar|tslib_\d+)\b/y;
 const NAMED = /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s+([\w$]+)/;
 
 interface Module {
   file: string;
+  /** See `packageOf`. */
+  pkg: string | null;
   client: boolean;
   /** Declarations at the top of the file, by name. `default` is what the file exports by default. */
   pieces: Map<string, Masked>;
@@ -53,16 +65,73 @@ const names = (inside: string): [string, string][] =>
     return name === "" ? [] : [[name, as]];
   });
 
+/** `(0, orders_1.touch)(id)` is how a compiler writes `touch(id)`. As long as it was. */
+function withoutWraps(masked: Masked): Masked {
+  let { code, text } = masked;
+  for (const match of masked.code.matchAll(/\(0,\s*([\w$]+(?:\.[\w$]+)?)\)(?=\s*\()/g)) {
+    const name = match[1] ?? "";
+    const plain = ` ${name}`.padEnd(match[0].length);
+    code = code.slice(0, match.index) + plain + code.slice(match.index + plain.length);
+    text = text.slice(0, match.index) + plain + text.slice(match.index + plain.length);
+  }
+  return { code, text };
+}
+
+/** One statement of a compiled file (CommonJS): what it takes in and what it gives out. False: it is neither. */
+function readCompiled(mod: Module, piece: Masked): boolean {
+  const { text } = piece;
+  const taken = /^(?:const|let|var)\s+(?:([\w$]+)|\{([^}]*)\})\s*=\s*(?:[\w$.]+\s*\(\s*){0,2}require\s*\(\s*["']([^"'\n]+)["']\s*\)(?:\s*\.\s*([\w$]+))?/.exec(text);
+  if (taken) {
+    const from = taken[3] ?? "";
+    if (taken[1]) mod.imports.set(taken[1], { from, name: taken[4] ?? "*" });
+    for (const [name, as] of names((taken[2] ?? "").replace(/:/g, " as "))) mod.imports.set(as, { from, name });
+    return true;
+  }
+  /** `orders_1.touch`, `touch`: where what is given out comes from. */
+  const give = (as: string, what: string) => {
+    const [object = "", name] = what.split(".");
+    const imported = name === undefined ? undefined : mod.imports.get(object);
+    if (name === undefined) mod.exports.set(as, { from: null, name: object });
+    else if (imported?.name === "*") mod.exports.set(as, { from: imported.from, name });
+  };
+  const all = /^(?:[\w$]+\.)?__exportStar\s*\(\s*require\s*\(\s*["']([^"'\n]+)["']/.exec(text)?.[1] ?? /^module\.exports\s*=\s*require\s*\(\s*["']([^"'\n]+)["']\s*\)\s*;?\s*$/.exec(text)?.[1];
+  if (all) return mod.all.push(all) > 0;
+  const getter = /^Object\.defineProperty\s*\(\s*(?:module\.)?exports\s*,\s*["']([\w$]+)["'][\s\S]*?\breturn\s+([\w$]+(?:\.[\w$]+)?)/.exec(text);
+  if (getter) return (give(getter[1] ?? "", getter[2] ?? ""), true);
+  if (/^__export\s*\(/.test(text)) {
+    for (const match of text.matchAll(/([\w$]+)\s*:\s*\(\)\s*=>\s*([\w$]+)/g)) give(match[1] ?? "", match[2] ?? "");
+    return true;
+  }
+  const named = /^(?:module\.)?exports\.([\w$]+)\s*=\s*/.exec(text);
+  if (named) {
+    const rest = text.slice(named[0].length).trim().replace(/;$/, "");
+    if (/\bvoid 0$/.test(rest)) return true;
+    if (/^[\w$]+(?:\.[\w$]+)?$/.test(rest)) give(named[1] ?? "", rest);
+    else if (!mod.pieces.has(named[1] ?? "")) mod.pieces.set(named[1] ?? "", piece);
+    return true;
+  }
+  const whole = /^module\.exports\s*=\s*/.exec(text);
+  if (!whole) return /^Object\b/.test(text);
+  const rest = text.slice(whole[0].length).trim().replace(/;$/, "");
+  if (/^[\w$]+$/.test(rest)) give("default", rest);
+  else mod.pieces.set("default", piece);
+  if (rest.startsWith("{")) for (const match of rest.matchAll(/[{,]\s*([\w$]+)\s*(?::\s*([\w$]+)\s*)?(?=[,}])/g)) give(match[1] ?? "", match[2] ?? match[1] ?? "");
+  return true;
+}
+
 export function readModule(file: SourceFile): Module {
-  const masked = withoutActions(maskSource(file.text));
+  const pkg = packageOf(file.path);
+  const read = maskSource(file.text);
+  const masked = withoutActions(pkg === null ? read : withoutWraps(read));
+  const top = pkg === null ? TOP : TOP_COMPILED;
   const { code, text } = masked;
-  const mod: Module = { file: file.path, client: /^\s*["']use client["']/.test(text), pieces: new Map(), imports: new Map(), exports: new Map(), all: [] };
+  const mod: Module = { file: file.path, pkg, client: /^\s*["']use client["']/.test(text), pieces: new Map(), imports: new Map(), exports: new Map(), all: [] };
   const starts: number[] = [];
   let depth = 0;
   for (let i = 0; i < code.length; i++) {
-    if (depth === 0 && (i === 0 || code[i - 1] === "\n" || code[i - 1] === ";")) {
-      TOP.lastIndex = i;
-      if (TOP.test(code)) starts.push(i);
+    if (depth === 0 && (i === 0 || code[i - 1] === "\n" || code[i - 1] === ";" || (pkg !== null && code[i - 1] === "}"))) {
+      top.lastIndex = i;
+      if (top.test(code)) starts.push(i);
     }
     if ("({[".includes(code[i] ?? "")) depth++;
     else if (")}]".includes(code[i] ?? "")) depth = Math.max(0, depth - 1);
@@ -85,10 +154,17 @@ export function readModule(file: SourceFile): Module {
       for (const [name, as] of names(listed)) mod.exports.set(as, { from, name });
       continue;
     }
+    const space = /^export\s*\*\s*as\s+([\w$]+)/.exec(piece.code)?.[1];
+    if (space && from !== null) {
+      mod.imports.set(space, { from, name: "*" });
+      mod.exports.set(space, { from: null, name: space });
+      continue;
+    }
     if (/^export\s*\*/.test(piece.code)) {
       if (from !== null) mod.all.push(from);
       continue;
     }
+    if (pkg !== null && !/^export\b/.test(piece.code) && readCompiled(mod, piece)) continue;
     const name = NAMED.exec(piece.code)?.[1];
     if (name) mod.pieces.set(name, piece);
     if (/^export\s+default\b/.test(piece.code)) {
@@ -113,6 +189,8 @@ const DIRECT: RegExp[] = [
   /\b(?:axios|got|ky)\s{0,4}\.\s{0,4}(?:delete|put|patch)\s{0,4}\(/g,
   /\b[\w$]*(?:resend|mailer|transporter|sendgrid|sgmail|mailgun|twilio)\b(?:\s{0,4}\.\s{0,4}[\w$]{1,40}){0,3}?\s{0,4}\.\s{0,4}(?:send|sendMail|create)\s{0,4}\(/gi,
 ];
+/** In a library, `collection.delete()` and `context.save()` are mostly about memory. There only what says by itself that it leaves the process counts. */
+const IN_PACKAGE: RegExp[] = [new RegExp(`\\b[\\w$]*(?:prisma|db|database|knex)\\b${CHAIN}\\s{0,40}[?!]?\\.\\s{0,40}(?:insert|insertInto|insertMany|update|updateTable|updateMany|upsert|delete|deleteFrom|deleteMany|create|createMany|createManyAndReturn|truncate|increment|decrement|\\$executeRaw|\\$executeRawUnsafe)\\s{0,4}[(\`]`, "gi"), ...DIRECT.filter((_one, n) => n !== 0 && n !== 2)];
 const LOGS = /^(?:log|logs|auditlog|auditlogs|accesslog|accesslogs|audit|audits|metric|metrics|analytics|telemetry|visit|visits|pageview|pageviews)$/;
 const SESSIONS = /^sessions?$/;
 /** Many applications add a line to a log, or move the end of the session, on every visit. That is not what the guard is for. Anything taken out of a log still is. */
@@ -158,12 +236,12 @@ export function addSql(piece: Masked, own: Own): Set<number> {
 }
 
 /** The writes in this piece of code itself. */
-function direct(piece: Masked): Own {
+function direct(piece: Masked, patterns = DIRECT): Own {
   const own: Own = { writes: [], passed: [] };
   const sql = addSql(piece, own);
   // Two patterns can see the same call.
   const ends = new Set<number>();
-  for (const pattern of DIRECT) {
+  for (const pattern of patterns) {
     for (const match of piece.code.matchAll(pattern)) {
       const end = match.index + match[0].length;
       if (ends.has(end)) continue;
@@ -286,6 +364,8 @@ export class Reader {
   private readonly modules = new Map<string, Module>();
   /** By the piece itself and the name of the method in it, so that two names for one function are one, and two functions under one name are two. */
   private readonly steps = new Map<Masked, Map<string, Step>>();
+  /** Installed packages in which something is called that could not be found, or that went on for too long. */
+  readonly lost = new Set<string>();
 
   constructor(load: LoadImport, most = MAX_PIECES) {
     this.load = load;
@@ -322,9 +402,32 @@ export class Reader {
     const piece = mod.pieces.get(name);
     if (piece) return { mod, piece };
     const imported = mod.imports.get(name);
-    if (imported) return through(imported.from, imported.name);
+    // A whole module that is called as one function.
+    if (imported) return through(imported.from, imported.name === "*" ? "default" : imported.name);
     for (const from of exported ? mod.all : []) {
       const found = await through(from, name);
+      if (found) return found;
+    }
+    // `module.exports = { touch(id) { ... } }`
+    const whole = mod.pkg !== null && exported && name !== "default" ? mod.pieces.get("default") : undefined;
+    const inside = whole && methodOf(whole, name);
+    if (!inside) return null;
+    // Kept, so that it is one piece however often it is asked for.
+    mod.pieces.set(name, inside);
+    return { mod, piece: inside };
+  }
+
+  /** The module that a name stands for as a whole: `import * as orders`, also when another file passes it on. */
+  private async whole(mod: Module, name: string, exported = false, hops = 0): Promise<Module | null> {
+    if (hops > MAX_HOPS || (!exported && mod.pieces.has(name))) return null;
+    const given = exported ? mod.exports.get(name) : undefined;
+    if (given?.from === null) return this.whole(mod, given.name, false, hops + 1);
+    const next = given ?? (exported ? undefined : mod.imports.get(name));
+    const file = next?.from ? await this.load(next.from, mod.file) : null;
+    if (next && file) return next.name === "*" ? this.mod(file) : this.whole(this.mod(file), next.name, true, hops + 1);
+    for (const from of exported ? mod.all : []) {
+      const passed = await this.load(from, mod.file);
+      const found = passed && (await this.whole(this.mod(passed), name, true, hops + 1));
       if (found) return found;
     }
     return null;
@@ -339,13 +442,17 @@ export class Reader {
     let cut = false;
     // The nearest code first. A set takes what is added while it is gone through.
     const steps = new Set([first]);
+    let inPackages = 0;
     for (const step of steps) {
       const read = await this.read(step, mode);
       for (const one of read.writes) writes.add(one);
       for (const one of read.passed) passed.add(one);
       for (const next of read.next) {
         if (steps.has(next)) continue;
-        if (steps.size >= this.most) cut = true;
+        if (next.mod.pkg !== null) {
+          if (inPackages >= MAX_PACKAGE_PIECES) this.lost.add(next.mod.pkg);
+          else if (steps.add(next)) inPackages++;
+        } else if (steps.size - inPackages >= this.most) cut = true;
         else steps.add(next);
       }
     }
@@ -365,8 +472,17 @@ export class Reader {
     if (mod.client) return { writes: [], passed: [], next: [] };
     const signing = mode.signIn ? whole : withoutSignIn(whole);
     const piece = mode.byMethod ? onlyGet(signing) : signing;
-    const own = direct(piece);
-    const writes = own.writes.map((one) => `${one} in ${mod.file}`);
+    const own = direct(piece, mod.pkg === null ? DIRECT : IN_PACKAGE);
+    const place = mod.pkg === null ? mod.file : `the package ${mod.pkg}`;
+    const writes = own.writes.map((one) => `${one} in ${place}`);
+    /** Something in a package that is called and was not found, although the package could be opened. */
+    const missed = async (name: string) => {
+      const from = mod.imports.get(name)?.from;
+      const pkg = from === undefined ? null : packageOf((await this.load(from, mod.file))?.path ?? "");
+      if (pkg !== null) this.lost.add(pkg);
+    };
+    /** A name counts where the code behind it cannot be read, and also where it is in a package: not everything in there is understood. */
+    const byName = (name: string, found: boolean, outside: boolean) => mod.pkg === null && (!found || outside) && sounds(name);
     const next: Step[] = [];
     const follow = (step: Step | null) => {
       if (step) next.push(step);
@@ -380,8 +496,11 @@ export class Reader {
       if (called.has(name) || KEYWORDS.has(name) || /\bfunction\s*\*?\s*$/.test(piece.code.slice(Math.max(0, match.index - 12), match.index))) continue;
       called.add(name);
       const found = await this.find(mod, name);
-      if (found) follow(this.step(found.mod, found.piece));
-      else if (sounds(name)) writes.push(`${name} in ${mod.file}`);
+      // Making an object of a package's class runs its constructor, and not all of its methods.
+      if (found) follow(this.step(found.mod, found.piece, found.mod.pkg !== null && /^(?:export\s+)?(?:default\s+)?(?:(?:const|let|var)\s+[\w$]+\s*=\s*)?class\b/.test(found.piece.code) ? "constructor" : ""));
+      // `z` in `z.object()` is a whole module, and what is called of it is looked at below.
+      else if (!(mentions && (await this.whole(mod, name)))) await missed(name);
+      if (byName(name, found !== null, (found?.mod.pkg ?? null) !== null)) writes.push(`${name} in ${place}`);
     }
     const asked = new Set<string>();
     for (const match of piece.code.matchAll(/(?<![.\w$])([\w$]+)\s*[?!]?\.\s*([\w$]+)\s*\(/g)) {
@@ -390,20 +509,29 @@ export class Reader {
       asked.add(`${object}.${method}`);
       const imported = mod.imports.get(object);
       let known = false;
-      if (imported?.name === "*") {
-        const file = await this.load(imported.from, mod.file);
-        const found = file ? await this.find(this.mod(file), method, true) : null;
-        known = found !== null && follow(this.step(found.mod, found.piece));
-      } else {
+      let outside = false;
+      const ofModule = async (home: Module | null) => {
+        const found = home && (await this.find(home, method, true));
+        outside = (found?.mod.pkg ?? null) !== null;
+        return found !== null && follow(this.step(found.mod, found.piece));
+      };
+      const space = imported ? await this.whole(mod, object) : null;
+      if (imported?.name === "*" || space) known = await ofModule(space);
+      else {
         const found = object === "this" ? (self ? { mod, piece: self } : null) : await this.find(mod, object);
         // `const orders = new OrderService()`: the method is in the class.
         const kind = found && object !== "this" ? /=\s*new\s+([\w$]+)/.exec(found.piece.code)?.[1] : undefined;
         const home = (kind && found ? await this.find(found.mod, kind) : null) ?? found;
         known = home !== null && follow(this.step(home.mod, home.piece, method));
+        outside = (home?.mod.pkg ?? null) !== null;
+        // `import orders from "orders"` is the whole of a package that has no default.
+        const file = !known && imported?.name === "default" ? await this.load(imported.from, mod.file) : null;
+        if (file && packageOf(file.path) !== null) known = await ofModule(this.mod(file));
       }
-      if (!known && sounds(method)) writes.push(`${object}.${method} in ${mod.file}`);
+      if (!known && imported) await missed(object);
+      if (byName(method, known, outside)) writes.push(`${object}.${method} in ${place}`);
     }
-    return { writes, passed: own.passed.map((one) => `${one} in ${mod.file}`), next };
+    return { writes, passed: own.passed.map((one) => `${one} in ${place}`), next };
   }
 }
 
@@ -437,8 +565,7 @@ const SHARED = ["layout", "template"];
 const PAGES = /^(?:src\/)?pages\//;
 
 /** Every place whose code was read, with what it does on a GET. `files`: the files of the route trees by path, the routes' own with their text. */
-export async function readPlaces(routes: SourceRoute[], files: Map<string, SourceFile>, load: LoadImport, basePath = "", most?: number): Promise<Place[]> {
-  const reader = new Reader(load, most);
+export async function readPlaces(routes: SourceRoute[], files: Map<string, SourceFile>, load: LoadImport, basePath = "", reader = new Reader(load)): Promise<Place[]> {
   const found = new Map<string, Place>();
   const add = (place: string, file: string, route: SourceRoute | null, ...visits: Visit[]) => {
     const one = found.get(place) ?? { place, file, routes: [], writes: [], passed: [], cut: false };

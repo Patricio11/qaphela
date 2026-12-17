@@ -17,7 +17,7 @@ import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import { cleanUpCanaries } from "@/lib/writes/canaries";
 import { changeLedger } from "@/lib/writes/changes";
 import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
-import { confirmedRecovery, signInNames } from "@/lib/writes/recovery";
+import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
@@ -188,7 +188,7 @@ const MOST_LISTED = 50;
 /** For the scan page: what the guard knew from the source, and what it did not. */
 export function summariseSource(reading: SourceReading | undefined): SourceSummary {
   if (!reading) return { state: "none", routes: 0, changing: 0, changingRoutes: [], unread: 0, unreadFiles: [], cut: false };
-  const { routes, places, allowed, lapsed, rewrites, laravel, unread, cut } = reading;
+  const { routes, places, allowed, lapsed, rewrites, laravel, unread, packages, cut } = reading;
   const ok = new Set(allowed.map((one) => one.place));
   const refused = places.filter((one) => one.writes.length > 0 && !ok.has(one.place));
   // What every page shares comes first: allowing or changing it there settles the most.
@@ -209,6 +209,7 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
     unfinished: places.filter((one) => one.cut).map((one) => one.place).slice(0, MOST_LISTED),
     rewrites,
     ...(laravel ? { laravel: { missed: laravel.missed.length, missedList: laravel.missed.slice(0, 10), elsewhere: laravel.elsewhere, packages: laravel.packages, crowded: laravel.crowded } } : {}),
+    packages: { read: packages.read.length, unread: packages.unread.slice(0, MOST_LISTED) },
     unread: unread.length,
     unreadFiles: unread.slice(0, MOST_LISTED),
     cut,
@@ -381,7 +382,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // Every scan has a ledger: a sign-in is written down too, and what the scanners send on Deep. Without one the proxy sends nothing but reads.
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl, templates: state.changeTemplates.templates });
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: state.recoveryCheck.recovery, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
+      const earlier = state.recoveryCheck.recovery ? await leftToken(db, targetId) : null;
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);

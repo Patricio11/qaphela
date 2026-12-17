@@ -312,7 +312,7 @@ test.describe("with a real proxy, database and worker", () => {
     const made = await setup("Turned off");
     await db.update(schema.targets).set({ disposableConfirmedAt: null }).where(eq(schema.targets.id, made.target.id));
     await runScan({ ...deps(), workerStartedAt: systemClock.now() }, made.scanId);
-    expect(await proxyLog(made.scanId)).toContain("Write tests: not allowed. The target, its recipes or its recovery check were changed after the scan was approved.");
+    expect(await proxyLog(made.scanId)).toContain("Write tests: not allowed. The target, its recipes, its recovery check or the reviewed templates were changed after the scan was approved.");
     expect(changes).toEqual([]);
   });
 

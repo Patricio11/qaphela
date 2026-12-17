@@ -9,6 +9,8 @@ export interface RecoveryInput {
   second: string;
   /** Empty: not tested. */
   lifetimeMinutes: string;
+  /** Empty: ten. */
+  wrongCodes: string;
   mailbox: string;
   identityId: string;
   requestPath: string;
@@ -28,6 +30,7 @@ export const EMPTY_RECOVERY: RecoveryInput = {
   email: "",
   second: "",
   lifetimeMinutes: "",
+  wrongCodes: "",
   mailbox: "http://localhost:8025",
   identityId: "",
   requestPath: "",
@@ -46,6 +49,7 @@ export function recoveryInputOf(config: RecoveryConfig, identityId: string | nul
     email: config.email,
     second: config.second ?? "",
     lifetimeMinutes: String(config.lifetimeMinutes ?? ""),
+    wrongCodes: String(config.wrongCodes ?? ""),
     mailbox: config.mailbox,
     identityId: identityId ?? "",
     requestPath: request.path,
@@ -65,11 +69,12 @@ export function recoveryOf(input: RecoveryInput, signIn: RecoveryConfig["signIn"
   const send = (path: string, type: string, text: string, name: string): RecoverySend => {
     const fields = fieldsOf(text);
     if (!fields) errors[name] = 'Enter one JSON object, for example {"email": "{email}"}.';
-    return { path: path.trim(), type: type === "form" ? "form" : "json", fields: fields ?? {} };
+    // `recoveryProblem` refuses a list or an object.
+    return { path: path.trim(), type: type === "form" ? "form" : "json", fields: (fields ?? {}) as RecoverySend["fields"] };
   };
   const request = send(input.requestPath, input.requestType, input.requestFields, "requestFields");
   const reset = send(input.resetPath, input.resetType, input.resetFields, "resetFields");
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   const token: RecoveryConfig["token"] = input.tokenPlace === "path" || input.tokenPlace === "code" ? { place: input.tokenPlace } : { place: "query", name: input.tokenName.trim() };
-  return { ok: true, config: { email: input.email.trim(), ...(input.second.trim() ? { second: input.second.trim() } : {}), ...(input.lifetimeMinutes.trim() ? { lifetimeMinutes: Number(input.lifetimeMinutes) } : {}), mailbox: input.mailbox.trim().replace(/\/$/, ""), request, reset, token, signIn } };
+  return { ok: true, config: { email: input.email.trim(), ...(input.second.trim() ? { second: input.second.trim() } : {}), ...(input.lifetimeMinutes.trim() ? { lifetimeMinutes: Number(input.lifetimeMinutes) } : {}), ...(input.wrongCodes.trim() ? { wrongCodes: Number(input.wrongCodes) } : {}), mailbox: input.mailbox.trim().replace(/\/$/, ""), request, reset, token, signIn } };
 }

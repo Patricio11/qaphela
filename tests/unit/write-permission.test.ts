@@ -8,7 +8,7 @@ import { fromOpenApi, fromTraffic, type SeenRequest, SpecError } from "@/lib/wri
 import { EMPTY_RECOVERY, recoveryInputOf, recoveryOf } from "@/lib/writes/recovery-input";
 import { WriteRefused, type WriteAsk, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
 import { NEVER, recipeProblem, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
-import { files, memos, pagesWithToken, sketches } from "../fixtures/write-recipes";
+import { attachments, clips, files, memos, pagesWithToken, photos, sheets, sketches } from "../fixtures/write-recipes";
 
 const recipe: WriteRecipe = {
   id: "r1",
@@ -130,6 +130,26 @@ describe("recipes from recorded traffic", () => {
     expect(recipeProblem({ ...file, id: "x" })).toContain("only tested when nobody but the owner");
     expect(recipeProblem({ ...file, id: "x", ownerOnly: true })).toBeNull();
   });
+  it("finds fields inside others, an id in the query string, and an upload", () => {
+    const found = fromTraffic([
+      seen("POST", "/api/notes", { note: { title: "Milk", tags: ["a"] } }, { status: 201 }),
+      seen("GET", "/api/notes?id=41&lang=en"),
+      seen("PATCH", "/api/notes?id=41", { id: 41, note: { done: true } }),
+      seen("POST", "/api/notes?action=delete&id=41", {}),
+      seen("POST", "/photos", null, { requestHeaders: { "content-type": "multipart/form-data; boundary=xx" }, requestBody: '--xx\r\nContent-Disposition: form-data; name="caption"\r\n\r\nBoat\r\n--xx\r\nContent-Disposition: form-data; name="photo"; filename="b.jpg"\r\nContent-Type: image/jpeg\r\n\r\n...\r\n--xx--\r\n' }),
+    ]);
+    expect(found.map((one) => one.create.path)).toEqual(["/api/notes", "/photos"]);
+    expect(found[0]).toMatchObject({
+      markerField: "note.title",
+      read: { path: "/api/notes?id={id}" },
+      // The id of the recording is left out: it is somebody's record.
+      update: { method: "PATCH", path: "/api/notes?id={id}", fields: { note: { done: true, title: "" } } },
+      remove: { method: "POST", path: "/api/notes?id={id}&action=delete" },
+    });
+    expect(found[0]?.update?.fields).not.toHaveProperty("id");
+    expect(found[1]).toMatchObject({ create: { type: "multipart", fields: { caption: "Boat" }, file: { field: "photo", kind: "png" } }, markerField: "caption" });
+    for (const one of found) expect(recipeProblem({ ...one, id: "x", ownerOnly: true }), one.name).toBeNull();
+  });
   it("sorts out what is never done, and does not take a change of one record for a create", () => {
     const found = fromTraffic([seen("POST", "/users", { name: "x" }), seen("POST", "/notes", { title: "x", role: "admin" }), seen("DELETE", "/notes/1"), seen("DELETE", "/users/1"), seen("POST", "/notes/1", { title: "y" })]);
     expect(found.map((one) => one.create.path)).toEqual(["/users", "/notes"]);
@@ -154,8 +174,8 @@ describe("recipes from an OpenAPI file", () => {
     expect(rest).toEqual([]);
     expect(notes).toMatchObject({ create: { path: "/api/notes", fields: { count: 3, title: "Qaphela test" } }, markerField: "title", update: { method: "PUT", path: "/api/notes/{id}" }, remove: { method: "DELETE" } });
     expect(notes && Object.keys(notes.create.fields).sort()).toEqual(["count", "tags", "title"]);
-    // A list cannot be checked field by field, so a person has to take it out.
-    expect(notes && recipeProblem({ ...notes, id: "x" })).toContain("tags holds a list or an object");
+    // The specification does not say what is in the list. Empty in a change, it could mean every record.
+    expect(notes && recipeProblem({ ...notes, id: "x" })).toContain("tags is empty");
     expect(JSON.stringify(notes)).not.toContain("elsewhere");
     expect(users && recipeProblem({ ...users, id: "x" })).not.toBeNull();
   });
@@ -168,6 +188,20 @@ describe("recipes from an OpenAPI file", () => {
     expect(rest).toEqual([]);
     expect(file).toMatchObject({ read: { path: "/api/files/get", post: { fields: { file_id: 1 }, idField: "file_id" } }, update: null, remove: { path: "/api/files/delete", body: { idField: "file_id" } }, lookups: [{ path: "/api/files/list", fields: {}, idField: null }] });
     expect(file && recipeProblem({ ...file, id: "x", ownerOnly: true })).toBeNull();
+  });
+  it("reads fields inside others, an id in the query string, and an upload", () => {
+    const body = (type: string, schema: object) => ({ requestBody: { content: { [type]: { schema } } } });
+    const id = { in: "query", name: "id", schema: { type: "integer" } };
+    const note = { required: ["note"], properties: { note: { type: "object", required: ["title", "tags"], properties: { title: { type: "string" }, tags: { type: "array", items: { type: "string" } } } } } };
+    const photo = { required: ["photo", "caption"], properties: { caption: { type: "string" }, photo: { type: "string", format: "binary" } } };
+    const [notes, photos, scans, ...rest] = fromOpenApi(
+      JSON.stringify({ openapi: "3.0.0", paths: { "/notes": { post: body("application/json", note), get: { parameters: [id] }, put: { parameters: [id], ...body("application/json", note) }, delete: { parameters: [id] } }, "/photos": { post: body("multipart/form-data", photo) }, "/sheets": { post: { parameters: [{ in: "formData", name: "title", type: "string" }, { in: "formData", name: "upfile", type: "file" }] } } } }),
+    );
+    expect(rest).toEqual([]);
+    expect(notes).toMatchObject({ create: { fields: { note: { title: "Qaphela test", tags: ["Qaphela test"] } } }, markerField: "note.title", read: { path: "/notes?id={id}" }, update: { method: "PUT", path: "/notes?id={id}" }, remove: { method: "DELETE", path: "/notes?id={id}" } });
+    expect(notes && recipeProblem({ ...notes, id: "x" })).toBeNull();
+    expect(photos).toMatchObject({ create: { type: "multipart", fields: { caption: "Qaphela test" }, file: { field: "photo", kind: "png" } } });
+    expect(scans).toMatchObject({ create: { type: "multipart", fields: { title: "Qaphela test" }, file: { field: "upfile", kind: "txt" } } });
   });
   it("reads Swagger 2, survives a reference to itself, and says what it cannot read", () => {
     const swagger = { swagger: "2.0", basePath: "/v1", paths: { "/tasks": { post: { parameters: [{ in: "body", schema: { required: ["name"], properties: { name: { type: "string" } } } }] } } } };
@@ -219,7 +253,7 @@ describe("the confirm dialog", () => {
     for (const one of [recipe, { ...recipe, update: null }, { ...recipe, idFrom: { place: "location" as const }, remove: null }]) expect(recipeOf("r1", inputOf(one))).toEqual({ ok: true, recipe: one });
   });
   it("gives back a recipe whose bodies name the record, and drops the extra reads when others may read it too", () => {
-    for (const one of [files, memos, sketches, pagesWithToken]) expect(recipeOf(one.id, inputOf(one)), one.id).toEqual({ ok: true, recipe: one });
+    for (const one of [files, memos, sketches, pagesWithToken, sheets, clips, photos, attachments]) expect(recipeOf(one.id, inputOf(one)), one.id).toEqual({ ok: true, recipe: one });
     const rest = { ...files, ownerOnly: undefined, lookups: undefined };
     expect(recipeOf("files", { ...inputOf(files), ownerOnly: "no" })).toEqual({ ok: true, recipe: rest });
     expect(recipeOf("files", { ...inputOf(files), lookups: [{ path: "/api/files/search", fields: "x", idField: "", query: "" }] })).toMatchObject({ ok: false, fieldErrors: { "lookups.0": expect.any(String) as string } });
