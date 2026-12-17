@@ -19,7 +19,7 @@ export interface ChangePlan {
   containerName: string | null;
   recipes: WriteRecipe[];
   recovery: RecoveryConfig | null;
-  /** nuclei templates that make something new. Each with the hash of its file and the words that were shown. */
+  /** nuclei templates that make something new, or change what is there. Each with its class, the hash of its file and the words that were shown. */
   templates: ChangeTemplate[];
 }
 

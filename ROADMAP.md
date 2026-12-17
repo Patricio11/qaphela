@@ -448,7 +448,7 @@ listed. No write test fitted crAPI, so those are proven on our own app only. **P
       *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
       a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
       not send without saying so now run.*
-- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 to 5 of 7 built).** Hundreds of
+- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 to 6 of 7 built).** Hundreds of
       nuclei's templates show signs of uploading a file, making an account or changing something on a target
       that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
       change something" below. 14 raw templates with a POST stay held back until they are reviewed.
@@ -464,10 +464,10 @@ held, not thrown away, and it runs only under controls that fit what it does.*
 
 | | |
 |---|---|
-| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). The ledger (step 3). Verified containment and the confirmation (step 4). The step and the port for additive templates (step 5). |
+| **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). The ledger (step 3). Verified containment and the confirmation (step 4). The step and the port for additive templates (step 5). The same for state-modifying ones (step 6). |
 | **Assessed, not built** | A count by keywords, which is wrong in both directions: 325 of the 2,461 POST templates that Deep can run show signs of writing, 233 of them by an upload. nuclei's tag `intrusive` is missing on 79 of the 325. |
-| **Approved, not built** | Steps 6 and 7. Each is built and reviewed by itself. |
-| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. No template is reviewed as additive, so the step of 5 has nothing to run yet. |
+| **Approved, not built** | Step 7. |
+| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. No template is reviewed as additive or as state-modifying, so the step of 5 and 6 has nothing to run yet. |
 
 **The steps**
 - [x] **1. Quarantine.** Twenty templates that send only GET and still write or delete something no longer run on
@@ -557,7 +557,19 @@ held, not thrown away, and it runs only under controls that fit what it does.*
         CVE-2026-39808. Their file name is now chosen by Qaphela, once for each run. The template files are unchanged.
       - **Limits:** the same can happen in the ordinary nuclei step to a reviewed template of that form. There it can miss a
         finding, and was not looked into. A way out that opens while a template runs stops the next one, not that one.
-- [ ] **6. State-modifying templates** on a verified contained target.
+- [x] **6. State-modifying templates** on a verified contained target. *(Built and approved 2026-12-17. **No template is
+      reviewed as state-modifying, so it runs nothing yet.** The tests make their reviews in memory.)*
+      - **What can run:** a template that a person reviewed as state-modifying, with a word on what it changes or deletes
+        (`--leaves`). On a verified contained target only. The mark for UAT does nothing for this class.
+      - **The same step, port and controls as in 5.** One template at a time, in the order of their files, additive or not.
+      - **The confirmation** shows them apart and first: what each does, what it changes or deletes, and that Qaphela does not
+        revert it. The yes is bound to the class as well, so one approved as additive does not run as state-modifying.
+      - **After a match or a lost answer** one entry asks a person to put back what was there. Qaphela does not know what that
+        was and keeps no copy of it.
+      - **A template that lost an answer sends nothing more.** The ledger refuses its later requests. Until this step only the
+        next template was stopped, so one with several requests went on. It holds for additive ones too.
+      - **Limits:** as in 5. A way out that opens while a template runs stops the next one, not that one. And a deletion whose
+        proof did not match is not put before a person: the step only says that no match is not proof.
 - [ ] **7. UAT:** the few templates that a reviewer marked as fit for it, with the warning. Not before the ledger of
       step 3 is proven to work. Rule 7 in `TO_START_EVERY_SESSION.md` allows writes on a disposable target only, so
       it has to be changed, by a decision of its own, before this is built.

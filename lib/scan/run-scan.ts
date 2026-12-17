@@ -117,7 +117,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       subjectId: scan.id,
       userId: input.userId,
       projectId: target.projectId,
-      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, templates: (config.changeTemplates ?? []).map(({ id, sha256 }) => ({ id, sha256 })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
+      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, templates: (config.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
     });
   return scan.id;
 }
@@ -367,7 +367,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         // `closed` has compared each of them, with its hash, to what a person approved and to what is reviewed now.
         const refused = closed ?? (route && scan.targetSnapshot?.disposable ? null : "The target is not a container that was checked.");
         state.changeTemplates = { templates: refused ? [] : changeTemplates, refused };
-        proxyStep.logger.system(refused ? `Templates that make something new: not allowed. ${refused}` : `Templates that make something new: allowed for this scan are ${changeTemplates.map((one) => `${one.id} (${one.sha256.slice(0, 12)})`).join(", ")}.`);
+        proxyStep.logger.system(refused ? `Templates that change the target: not allowed. ${refused}` : `Templates that change the target: allowed for this scan are ${changeTemplates.map((one) => `${one.id} (${one.class}, ${one.sha256.slice(0, 12)})`).join(", ")}.`);
       }
       // Before the first request: the guard must know these routes before anything can open one.
       const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);

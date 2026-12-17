@@ -17,7 +17,7 @@
  * And nothing runs that a person has not reviewed as only reading (nuclei-policy.ts, nuclei-reviewed.ts). That
  * comes first. The rest of this is a second line, and what a profile can hold at most.
  *
- * One that a person reviewed as making something new has a command of its own (`nucleiChangeCommand`), for the
+ * One that a person reviewed as making something new, or as changing what is there, has a command of its own (`nucleiChangeCommand`), for the
  * controlled change step: one template, one run, through a port that exists only for it.
  *
  * Which templates a profile can hold is a list file written when the image is built, where every

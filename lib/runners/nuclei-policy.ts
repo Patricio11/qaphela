@@ -12,6 +12,10 @@ import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 export const TEMPLATE_CLASSES = ["read-only", "additive", "state-modifying", "never"] as const;
 export type TemplateClass = (typeof TEMPLATE_CLASSES)[number];
 
+/** Those that change the target, and so run only in the controlled change step. */
+export const CHANGE_CLASSES = ["additive", "state-modifying"] as const satisfies readonly TemplateClass[];
+export type ChangeClass = (typeof CHANGE_CLASSES)[number];
+
 /**
  * "uat" is what an operator says, "contained" is what Qaphela checked. `targetKind` never
  * answers with either, because an address proves neither. "contained" is asked for by `selectChanges` only, for
@@ -22,7 +26,7 @@ export type TargetKind = "public" | "private" | "this-computer" | "uat" | "conta
 /** What was decided about one template. Null: nobody has reviewed it. `current`: the file is still the one that was read. */
 export type Decided = { class: TemplateClass; current: boolean; standard: boolean; uat?: boolean } | null;
 
-/** "approval": only in the controlled change step, with a person's yes for that one scan. It runs additive templates (lib/scan/tools/change-templates.ts). */
+/** "approval": only in the controlled change step, with a person's yes for that one scan. It runs additive templates, and state-modifying ones on a contained target only (lib/scan/tools/change-templates.ts). */
 export type Verdict = { decision: "run" | "approval" | "blocked"; reason: string };
 
 const blocked = (reason: string): Verdict => ({ decision: "blocked", reason });

@@ -122,6 +122,8 @@ login screen until Phase 11.
 - **Templates that make something new have a step of their own** (Phase 3F, step 5, built and approved 2026-12-17):
   `lib/scan/tools/change-templates.ts`, and a port in the proxy that is open for one approved template at a time. None is
   reviewed as additive (`nuclei-reviewed.json` is empty), so it runs nothing yet. A test makes its reviews in memory.
+  Templates that change or delete what is there (step 6, built and approved 2026-12-17) run in the same step under the same
+  controls. `ChangeTemplate.class` tells the two apart, in the confirmation, the ledger and what a person is asked to do.
   With a new nuclei image, look again at `ROLLED_HERE` in `lib/runners/nuclei.ts`: an end-to-end test fails when it does not fit.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or

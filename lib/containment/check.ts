@@ -6,7 +6,7 @@ import { targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan } from "@/lib/docker/run";
-import { selectChanges } from "@/lib/runners/nuclei-reviewed";
+import { type ChangeTemplate, selectChanges } from "@/lib/runners/nuclei-reviewed";
 import { confirmedRecovery } from "@/lib/writes/recovery";
 import { fullStop } from "@/lib/writes/change-words";
 import { confirmedRecipes } from "@/lib/writes/store";
@@ -60,7 +60,20 @@ export interface ChangeOffer {
   group: string[];
   checkedAt: string;
   checks: Containment["checks"];
-  tests: { name: string; what: string; leaves: string }[];
+  /** `modifies`: it changes or deletes what is already on the target. It is shown apart, and what it does there is not undone. */
+  tests: { name: string; what: string; leaves: string; modifies?: string }[];
+}
+
+/** In the words of its class. One that changes what is there is never described as one that only adds. */
+export function templateWords(one: ChangeTemplate): Pick<ChangeOffer["tests"][number], "what" | "leaves" | "modifies"> {
+  const reviewed = `${one.reviewer} reviewed it on ${one.date}: ${fullStop(one.reason)}`;
+  if (one.class === "state-modifying")
+    return {
+      what: `Uses the flaw it looks for, and so changes or deletes something that is already on a target that has it. ${reviewed}`,
+      modifies: fullStop(one.leaves),
+      leaves: "Qaphela does not revert this automatically. You have to put back what was there yourself.",
+    };
+  return { what: `Uses the flaw it looks for, and so makes something new on a target that has it. ${reviewed}`, leaves: `It leaves: ${fullStop(one.leaves)} Qaphela does not remove it.` };
 }
 
 /** `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run. */
@@ -88,8 +101,7 @@ export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ 
         ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: "The new passwords are thrown away." }] : []),
         ...plan.templates.map((one) => ({
           name: `nuclei template ${one.id}`,
-          what: `Uses the flaw it looks for, and so makes something new on a target that has it. ${one.reviewer} reviewed it on ${one.date}: ${fullStop(one.reason)}`,
-          leaves: `It leaves: ${fullStop(one.leaves)} Qaphela does not remove it.`,
+          ...templateWords(one),
         })),
       ],
     },

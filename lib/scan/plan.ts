@@ -106,7 +106,7 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   // After everything that reads, so no test record is ever crawled or compared, and before the sessions are tested.
   const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
-  const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that make something new on the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
+  const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
   return [...anonymous(false), ...signedIn, ...access, headers, ...writes, ...sessions, ...recovery, ...anonymous(true), ...templates];
 }
 

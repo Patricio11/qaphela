@@ -255,8 +255,8 @@ does not nag once Docker is back.
   the profile would have run, and says that the target was not checked for them. "Changes to the target", its clean-up
   and what needs a person are built for the write tests and the account recovery, and so are the containment panel and the
   confirmation for a contained target. Templates that make something new are built too: they are named in the confirmation, have a
-  step of their own, and their requests are in "Changes to the target". None is reviewed yet, so none is offered. The warning for UAT and
-  templates that change or delete what is there are approved and not built, and no screen may suggest otherwise.*
+  step of their own, and their requests are in "Changes to the target". None is reviewed yet, so none is offered. Templates that change or delete what is
+  there are built in the same way. None is reviewed yet either. The warning for UAT is approved and not built, and no screen may suggest otherwise.*
   - **Two lines, never one.** "Disposable, according to the operator" and "Containment: verified, not verified or not
     checked". The first never colours or ticks the second. A local or private address says nothing about either.
     Below it, "Next scan: It only reads" with the reason, when there are tests that cannot run.
@@ -270,6 +270,10 @@ does not nag once Docker is back.
     leaves: ... Qaphela does not remove it." The scan page lists the ones that were approved. The step says how many ran, how many
     requests were sent and which matched. A match says "what it leaves is probably on the target", and no match says
     "That does not prove that nothing was made". In "Changes to the target" a row is "Request of the nuclei template (id)".
+  - **Templates that change or delete what is there** are in the same dialog, in a ruled block of their own above the others, under
+    "Changes or deletes what is already there". Each says "What it does", "What it changes or deletes", and in the weight of a
+    name "Qaphela does not revert this automatically. You have to put back what was there yourself." They are never in the
+    list of those that only add. In "Changes to the target" a person is asked to put back what was there, and not to remove something.
   - **The warning for UAT** is a dialog of its own, in the ruled warning block of the Deep setting. It is offered only for
     a target that the operator named as staging or UAT, and only when a template fit for UAT is there to run.
     - Title: "This test will change the target".

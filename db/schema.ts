@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { ChangeApproval } from "@/lib/containment/approval";
 import type { Containment } from "@/lib/containment/rules";
+import type { ChangeClass } from "@/lib/runners/nuclei-policy";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
@@ -199,7 +200,7 @@ export type SourceSummary = {
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */
 export type IdentityRef = { id: string; label: string; role: string };
-/** `changeTemplates`: the nuclei templates that a person reviewed as making something new. The same. */
+/** `changeTemplates`: the nuclei templates that a person reviewed as making something new, or as changing what is there. The same. */
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
 /** `approval`: a person's yes to the changes of this one scan. Without it the scan only reads, whatever else is there. */
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
@@ -464,7 +465,8 @@ export type ChangeState = "attempted" | "not_sent" | "response_received" | "effe
  */
 export type CleanupState = "none" | "pending" | "removed" | "manual" | "reported";
 
-export type TemplateNote = { id: string; path: string; sha256: string; reviewer: string; leaves: string };
+/** `class`: absent on entries from before step 6, when only additive ones ran. */
+export type TemplateNote = { id: string; path: string; sha256: string; reviewer: string; leaves: string; class?: ChangeClass };
 
 /**
  * The ledger of changes (Phase 3F): one row for every request that could change a target, saved before it

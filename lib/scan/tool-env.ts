@@ -32,7 +32,7 @@ export interface ScanState {
   /** The confirmed recipes the proxy was started with, or why it was started without any. */
   writes: { recipes: WriteRecipe[]; refused: string | null };
   recoveryCheck: { recovery: RecoveryConfig | null; refused: string | null };
-  /** The nuclei templates that may make something new, as they were approved, or why none may. */
+  /** The nuclei templates that may change the target, as they were approved, or why none may. */
   changeTemplates: { templates: ChangeTemplate[]; refused: string | null };
   /** Look again whether the target is still contained, the way it was approved. Why nothing more may be changed, or null. */
   stillContained: () => Promise<string | null>;

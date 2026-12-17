@@ -72,6 +72,9 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
   /** One thing after the other for each entry: its end is never stored before its beginning. */
   const chains = new Map<string, Promise<unknown>>();
   const open = new Set<string>();
+  /** The file each request of a template belongs to, and the files of those that lost an answer. Such a one sends nothing more in this scan. */
+  const fileOf = new Map<string, string>();
+  const lost = new Set<string>();
   let closed = false;
   const inTurn = <T>(id: string, run: () => Promise<T>): Promise<T> => {
     const next = (chains.get(id) ?? Promise.resolve()).then(run);
@@ -177,6 +180,11 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
     async save(change) {
       if (closed) return "the scan has ended";
       if (change.kind === "template" && !approved(change)) return "that template was not approved for this scan";
+      if (change.kind === "template" && change.template) {
+        // Asked of what was told, not of the database: the loss is told before the template hears of it, and may not be stored yet.
+        if (lost.has(change.template.sha256)) return "an answer to this template was lost, so it sends nothing more";
+        fileOf.set(change.id, change.template.sha256);
+      }
       open.add(change.id);
       if (change.kind === "scan") {
         probes.add(change.id);
@@ -210,6 +218,8 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
       }
     },
     ended(id, end) {
+      const file = fileOf.get(id);
+      if (file !== undefined && end.outcome === "lost") lost.add(file);
       if (probes.delete(id)) return enqueue({ id, end });
       void inTurn(id, async () => {
         await store(eq(changeAttempts.id, id), end);
@@ -240,22 +250,22 @@ export function changeLedger(db: Db, clock: Clock, owner: LedgerOwner): ChangeLe
   };
 }
 
-const noteOf = (one: ChangeTemplate | undefined): TemplateNote | null => (one ? { id: one.id, path: one.path, sha256: one.sha256, reviewer: one.reviewer, leaves: one.leaves } : null);
+const noteOf = (one: ChangeTemplate | undefined): TemplateNote | null => (one ? { id: one.id, path: one.path, sha256: one.sha256, reviewer: one.reviewer, leaves: one.leaves, class: one.class } : null);
 
 /**
- * A template reported a match, so what it leaves is probably there, and nothing removes it by itself. One entry is
- * put before a person, and not all of them: the last that was answered, which is the one that found it.
+ * A template reported a match, so what it leaves is probably there, or what it changes is probably changed, and
+ * nothing undoes that by itself. One entry is put before a person, and not all of them: the last that was answered, which is the one that found it.
  */
 export async function templateMatched(db: Db, clock: Clock, of: { scanId: string; path: string; matchedAt: string }): Promise<boolean> {
   const [last] = await db
-    .select({ id: changeAttempts.id })
+    .select({ id: changeAttempts.id, template: changeAttempts.template })
     .from(changeAttempts)
     .where(and(eq(changeAttempts.scanId, of.scanId), eq(changeAttempts.kind, "template"), sql`${changeAttempts.template}->>'path' = ${of.path}`, eq(changeAttempts.state, "response_received")))
     .orderBy(desc(changeAttempts.createdAt))
     .limit(1);
   if (!last) return false;
   const where = URL.canParse(of.matchedAt) ? cleanUrl(of.matchedAt) : redactSecrets(of.matchedAt);
-  const note = sentence(`The template reported a match at ${where.slice(0, 300)}, so what it leaves is probably there`);
+  const note = sentence(`The template reported a match at ${where.slice(0, 300)}, so ${last.template?.class === "state-modifying" ? "what it changes or deletes is probably changed or gone" : "what it leaves is probably there"}`);
   return (await move(db, clock, and(eq(changeAttempts.id, last.id), eq(changeAttempts.cleanup, "none")), { cleanup: "manual", note }, note)) > 0;
 }
 

@@ -142,7 +142,7 @@ describe("the approval", () => {
     const shown = { ...plan, templates: [template, { ...template, id: "other", path: "/b.yaml" }] };
     const same = { ...shown, templates: [...shown.templates].reverse() };
     expect(planDigest(same)).toBe(planDigest(shown));
-    for (const other of [{ sha256: "b".repeat(64) }, { leaves: "Two files." }, { posts: true }, { path: "/c.yaml" }]) expect(planDigest({ ...plan, templates: [{ ...template, ...other }, shown.templates[1]!] }), JSON.stringify(other)).not.toBe(planDigest(shown));
+    for (const other of [{ sha256: "b".repeat(64) }, { leaves: "Two files." }, { posts: true }, { path: "/c.yaml" }, { class: "state-modifying" as const }]) expect(planDigest({ ...plan, templates: [{ ...template, ...other }, shown.templates[1]!] }), JSON.stringify(other)).not.toBe(planDigest(shown));
   });
   it("is not given without both boxes, a check that is fresh and good, and the same plan", () => {
     const no = (input: object, other: object = {}) => expect(approve({ ...yes, ...input }, { ...now, ...other }).ok, JSON.stringify([input, other])).toBe(false);

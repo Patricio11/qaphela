@@ -4,7 +4,7 @@ import type { Scope } from "@/lib/scope";
 import { CATALOGUE } from "./nuclei-catalogue";
 import { THIRD_PARTY } from "./nuclei";
 import { NUCLEI_LEFT_OUT, NUCLEI_RAW } from "./nuclei-left-out";
-import { targetKind, type TargetKind, type TemplateClass, templatePolicy, type Verdict } from "./nuclei-policy";
+import { CHANGE_CLASSES, type ChangeClass, targetKind, type TargetKind, type TemplateClass, templatePolicy, type Verdict } from "./nuclei-policy";
 import { NUCLEI_QUARANTINED } from "./nuclei-quarantine";
 import reviewed from "./nuclei-reviewed.json";
 
@@ -31,7 +31,7 @@ export interface Review {
   reviewer: string;
   /** YYYY-MM-DD. */
   date: string;
-  /** What it leaves on the target, and where. Null for a template that only reads. */
+  /** What it leaves on the target, and where. Of one that is state-modifying: what it changes or deletes there. Null for a template that only reads. */
   leavesBehind: string | null;
   /** Fit for a test system (ROADMAP, UAT). Means nothing for any class but additive. */
   uat: boolean;
@@ -76,22 +76,26 @@ function decidedAs(decision: Verdict["decision"], target: TargetKind, profile: P
 
 /** A template that changes the target, with what a person is told before they approve it. */
 export interface ChangeTemplate extends ReviewedTemplate {
-  class: TemplateClass;
+  class: ChangeClass;
   reason: string;
   reviewer: string;
   date: string;
+  /** Of an additive one, what it leaves. Of a state-modifying one, what it changes or deletes. */
   leaves: string;
 }
 
+const isChange = (one: TemplateClass): one is ChangeClass => CHANGE_CLASSES.some((name) => name === one);
+
 /**
- * The templates that make something new on a target. Only what could run: whoever asks must have verified the
- * containment, and have a person's yes for that one scan. Those that change or delete what is there are step 6.
+ * The templates that make something new on a target (additive), and those that change or delete what is there
+ * (state-modifying). `templatePolicy` is asked for a contained target, the only kind on which both may run.
+ * Only what could run: whoever asks must have verified the containment, and have a person's yes for that one scan.
  */
 export function selectChanges(profile: Profile, reviews: Review[] = REVIEWS): ChangeTemplate[] {
   if (profile === "recon") return [];
   return decidedAs("approval", "contained", profile, reviews).flatMap(({ template: { id, path, sha256, standard, posts }, review }) =>
-    // Without a word on what it leaves nobody could approve it, or find it afterwards.
-    review.class === "additive" && review.leavesBehind?.trim() ? [{ id, path, sha256, standard, posts, class: review.class, reason: review.reason, reviewer: review.reviewer, date: review.date, leaves: review.leavesBehind.trim() }] : [],
+    // Without a word on what it leaves or changes nobody could approve it, or find it afterwards.
+    isChange(review.class) && review.leavesBehind?.trim() ? [{ id, path, sha256, standard, posts, class: review.class, reason: review.reason, reviewer: review.reviewer, date: review.date, leaves: review.leavesBehind.trim() }] : [],
   );
 }
 

@@ -16,7 +16,7 @@ export const CHANGE_WORD: Record<ChangeState, string> = {
 
 /**
  * The changes that Qaphela means to make, each on something it knows, and the requests of a nuclei template that a
- * person approved, because its review says what it leaves. A lost one has to be settled. What a
+ * person approved, because its review says what it leaves or changes. A lost one has to be settled. What a
  * scanner makes up and a sign-in are kept in the same ledger and are unresolved in the same way, but nobody
  * can say where to look, and losing one is usual on Deep. So those are listed, and stop nothing.
  */
@@ -52,6 +52,8 @@ export function whatToDo(change: Change): string | null {
     const about = { "reset-request": "A message with a reset link may be in the test mailbox, and a token may wait to be used.", reset: "The password of the throwaway account may be another one now.", "sign-in": "A session of the throwaway account may be open." } as Partial<Record<Change["op"], string>>;
     return `${about[change.op] ?? "The throwaway account may have changed."} Only the throwaway account is concerned. Check that the application works for it, or make a new one, and then say so here.`;
   }
+  if (change.template?.class === "state-modifying")
+    return `Look at what this template changes or deletes: ${fullStop(change.template.leaves)} If it was changed or is gone, put back what was there, and then look again that it is right. Qaphela does not revert it automatically.`;
   if (change.template) return `Look for what this template leaves: ${fullStop(change.template.leaves)} If it is there, remove it, and then look again that it is gone. Qaphela does not remove it.`;
   const where = change.artefact ? `Open ${change.artefact}.` : change.marker ? `Search the application and its database for ${change.marker}.` : `Look at what ${change.method} ${change.url} changes.`;
   if (change.op === "create") return `${where} If the record is there, delete it, and then look again that it is gone.`;

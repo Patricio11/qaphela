@@ -58,6 +58,50 @@ export function ScanButton({ targetId, name, busy, offer }: { targetId: string; 
   );
 }
 
+/** Those that change or delete what is there come first and apart, so that nobody takes one for a test that only adds. */
+export function OfferedTests({ tests }: { tests: ChangeOffer["tests"] }) {
+  const modifying = tests.filter((one) => one.modifies !== undefined);
+  const others = tests.filter((one) => one.modifies === undefined);
+  return (
+    <>
+      {modifying.length > 0 ? (
+        <div className="rounded-panel border border-sev-high bg-sev-high-soft px-4 py-3">
+          <h3 className="font-semibold text-ink">Changes or deletes what is already there</h3>
+          <ul aria-label="Tests that change or delete what is already there" className="mt-1 max-h-60 overflow-y-auto">
+            {modifying.map((one) => (
+              <li key={one.name} className="border-b border-rule py-2 text-[13px] break-words text-ink-2 last:border-b-0">
+                <p className="text-[14px] font-medium text-ink">{one.name}</p>
+                <p>
+                  <span className="font-medium text-ink">What it does:</span> {one.what}
+                </p>
+                <p>
+                  <span className="font-medium text-ink">What it changes or deletes:</span> {one.modifies}
+                </p>
+                <p className="font-medium text-ink">{one.leaves}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {others.length > 0 ? (
+        <div>
+          <h3 className="font-semibold text-ink">What it does</h3>
+          <ul aria-label="Tests that change something" className="mt-1 max-h-48 overflow-y-auto">
+            {others.map((one) => (
+              <li key={one.name} className="border-b border-rule py-2 last:border-b-0">
+                <p className="font-medium break-words text-ink">{one.name}</p>
+                <p className="text-[13px] break-words text-ink-2">
+                  {one.what} {one.leaves}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function Approve({ offer, pending, start }: { offer: ChangeOffer; pending: boolean; start: (approval?: ApprovalInput) => void }) {
   const [noRealData, setNoRealData] = useState(false);
   const [approved, setApproved] = useState(false);
@@ -80,19 +124,7 @@ function Approve({ offer, pending, start }: { offer: ChangeOffer; pending: boole
           Verified <LocalTime iso={offer.checkedAt} />. The worker checks it again before it changes anything.
         </dd>
       </dl>
-      <div>
-        <h3 className="font-semibold text-ink">What it does</h3>
-        <ul aria-label="Tests that change something" className="mt-1 max-h-48 overflow-y-auto">
-          {offer.tests.map((one) => (
-            <li key={one.name} className="border-b border-rule py-2 last:border-b-0">
-              <p className="font-medium break-words text-ink">{one.name}</p>
-              <p className="text-[13px] break-words text-ink-2">
-                {one.what} {one.leaves}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <OfferedTests tests={offer.tests} />
       <details>
         <summary className="cursor-pointer text-ink-2">What was checked</summary>
         <ul className="mt-1 text-[13px] text-ink-2">

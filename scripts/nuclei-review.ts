@@ -10,8 +10,9 @@
  *   npm run nuclei:review -- check                   do the proposals and the decisions still fit the image?
  *
  * A template in quarantine can be shown and decided like any other, but never as read-only, because it was seen
- * to write. Decided as additive it runs only in the controlled change step: on a target whose containment was
- * checked, after a yes for that one scan.
+ * to write. Decided as additive or as state-modifying it runs only in the controlled change step: on a target whose
+ * containment was checked, after a yes for that one scan. For one that is state-modifying, `--leaves` says what it
+ * changes or deletes. The person who approves a scan reads it, and has to put that back by hand.
  *
  * A person approves. `--count` is the number that `show` ends with, so that nobody approves a group without
  * having seen it, or one that has grown since.
@@ -166,7 +167,8 @@ if (command === "propose") {
   const leaves = flags.get("leaves")?.trim() || null;
   if (as === "read-only" && matches[0]?.held) fail(`It is in quarantine, because it writes: ${matches[0].held.observed}`);
   if (as === "read-only" && leaves) fail("A template that leaves something behind is not read-only.");
-  if ((as === "additive" || as === "state-modifying") && !leaves) fail('Say what it leaves on the target, and where: --leaves "<what, where>".');
+  if (as === "additive" && !leaves) fail('Say what it leaves on the target, and where: --leaves "<what, where>".');
+  if (as === "state-modifying" && !leaves) fail('Say what it changes or deletes on the target, and where: --leaves "<what, where>".');
   if (flags.has("uat") && as !== "additive") fail("Only an additive template can be fit for a test system.");
   add({ class: as as TemplateClass, leavesBehind: leaves, uat: flags.has("uat"), templates: matches.map(short) }, id!);
 } else if (command === "withdraw") {

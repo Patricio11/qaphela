@@ -788,5 +788,32 @@ application on this computer, a lost answer, a way out that opens between two te
 - **The ordinary nuclei step** can miss a finding for the same reason, in a reviewed template of that form. Not looked into.
 - **A way out that opens while a template runs** stops the next template, and not the one that is running.
 - **"No match" is not proof** that nothing was made. The step says so.
-- **`phase3f-nuclei.spec.ts`, Deep, fails since step 3** (proxy 0.16.0), and was not repaired here. It runs the proxy without
-  a worker, and such a proxy sends no POST any more. The test still expects them to arrive.
+- **`phase3f-nuclei.spec.ts`, Deep, failed since step 3** (proxy 0.16.0). *Repaired with step 6, see below.*
+
+## 3F, step 6: templates that change or delete what is there (built and approved 2026-12-17)
+
+A nuclei template that a person reviewed as state-modifying can run, on a container whose containment was checked, after a
+yes for that one scan. **None is reviewed as that yet, so on a real target this runs nothing.** No new proxy image and no migration.
+
+- **The choice:** `selectChanges()` takes both classes and asks `templatePolicy()` for a contained target. One without a word
+  on what it changes is not chosen.
+- **The confirmation** shows these apart and first, with what each changes or deletes, and says that Qaphela does not revert it.
+- **The step, the change port and the ledger** are those of step 5. The ledger's entry now holds the class, so that a person is
+  asked to put something back and not to remove something.
+- **Found by the end-to-end test:** after a lost answer the next template was stopped, but the one that lost it still sent its
+  second request. Now the ledger refuses every later request of that template, additive ones included.
+- **The Deep test of `phase3f-nuclei.spec.ts`** shows both rules now: without a ledger no POST arrives, and with one every
+  probe does, each POST after its entry.
+
+### How it was proven
+
+- `tests/e2e/phase3f-templates.spec.ts`, with the real nuclei and proxy: `topsec-topacm-rce` overwrites
+  `config_application.txt` on the flawed copy of `flawed-app.mjs`, and not on the repaired one. Nothing is sent without a yes, after a
+  yes to it as additive, or on a public, private, local or UAT address. A lost answer and a way out that opens stop the step.
+- 21 safeguards were broken on purpose, one at a time. A unit test failed each time.
+
+### What it still cannot do
+
+- **Qaphela keeps no copy** of what is overwritten or deleted, and cannot say what was there before.
+- **The limits of step 5** hold here too. One that did change something and reported no match is not put before a person.
+- **UAT has no setting yet** (step 7). So the tests show the policy's answer for it, and that a remote address is refused.

@@ -129,6 +129,27 @@ describe("the change port", () => {
   });
 });
 
+it("a template that lost an answer sends nothing more, and another one still may", async () => {
+  // A database that takes everything, and is slow to store an end. The answer must not wait for it.
+  const inserted: string[] = [];
+  const tx = {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => [] as unknown[] }) }) }),
+    insert: () => ({ values: async (row: { id?: string }) => void (row.id && inserted.push(row.id)) }),
+    update: () => ({ set: () => ({ where: () => ({ returning: () => new Promise((resolve) => setTimeout(() => resolve([]), 200)) }) }) }),
+  };
+  const of = (one: typeof A) => ({ ...one, path: `/${one.id}.yaml`, standard: true, posts: false, class: "state-modifying" as const, reason: "", reviewer: "", date: "", leaves: "A file." });
+  const ledger = changeLedger({ transaction: (run: (with_: typeof tx) => unknown) => run(tx) } as never, { now: () => new Date(0) }, { projectId: "p", targetId: "t", scanId: "s", targetName: "Shop", baseUrl: "http://shop/", withoutScan: true, templates: [of(A), of(B)] });
+  const save = (id: string, template: typeof A) => ledger.save({ id, kind: "template", op: "probe", method: "GET", url: "http://shop/", template });
+  expect(await save("1", A)).toBeNull();
+  ledger.ended("1", { outcome: "answered", status: 200 });
+  expect(await save("2", A)).toBeNull();
+  ledger.ended("2", { outcome: "lost", reason: "the time ran out" });
+  expect(await save("3", A)).toBe("an answer to this template was lost, so it sends nothing more");
+  expect(await save("4", B)).toBeNull();
+  expect(inserted).toEqual(["1", "2", "4"]);
+  await ledger.settled();
+});
+
 it("the ledger takes no entry of a template that was not approved for the scan", async () => {
   // Without a database: it must say no before it asks one.
   const ledger = changeLedger(null as never, { now: () => new Date(0) }, { projectId: "p", targetId: "t", scanId: "s", targetName: "Shop", baseUrl: "http://shop/", templates: [{ ...A, path: "/a.yaml", standard: true, posts: false, class: "additive", reason: "", reviewer: "", date: "", leaves: "" }] });

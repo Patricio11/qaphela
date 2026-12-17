@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
@@ -14,16 +14,18 @@ import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { nucleiChangeCommand } from "@/lib/runners/nuclei";
 import { NUCLEI_QUARANTINED } from "@/lib/runners/nuclei-quarantine";
-import { type Review, REVIEWS } from "@/lib/runners/nuclei-reviewed";
+import { templatePolicy } from "@/lib/runners/nuclei-policy";
+import { type Review, REVIEWS, selectTemplates } from "@/lib/runners/nuclei-reviewed";
 import { createScan, runScan } from "@/lib/scan/run-scan";
 import { cleanUrl } from "@/lib/traffic/clean";
+import { whatToDo } from "@/lib/writes/change-words";
 import { reportSettled } from "@/lib/writes/changes";
 import { ContainedGroup, docker, insideJson } from "./contained";
 import { leftovers, query } from "./helpers";
 
 /**
- * Phase 3F, step 5: the templates that make something new, with the real nuclei, the real proxy and a target whose
- * containment is checked for real. The reviews are made here and in memory, and only in this process. Nothing in
+ * Phase 3F, steps 5 and 6: the templates that make something new and those that change what is there, with the real
+ * nuclei, the real proxy and a target whose containment is checked for real. The reviews are made here and in memory, and only in this process. Nothing in
  * this file approves a template for anybody: nuclei-reviewed.json is not touched, and the last test says so.
  */
 
@@ -32,15 +34,22 @@ const GROUP = new ContainedGroup("qaphela-e2e-flawed-net");
 const BASE = `http://${APP}:8080`;
 const COCKPIT = "CVE-2026-4631";
 const RAISECOM = "raisecom-rce";
+/** Writes over config_application.txt, which the flawed app has from the start. */
+const TOPSEC = "topsec-topacm-rce";
+/** After TOPSEC in the order of the files, so it shows whether the step went on. */
+const WEAVER = "weaver-group-xml-sqli";
+const CONFIG = "mode=production\n";
+const OVERWRITES = "Overwrites config_application.txt in the web folder with a random text";
 const reviewedBefore = readFileSync("lib/runners/nuclei-reviewed.json", "utf8");
 
-const review = (id: string, over: Partial<Review["templates"][number]> = {}): Review => {
+const review = (id: string, over: Partial<Review["templates"][number]> = {}, about: Partial<Review> = {}): Review => {
   const held = NUCLEI_QUARANTINED.find((one) => one.id === id);
   if (!held) throw new Error(id);
-  return { id: `test-${id}`, class: "additive", reason: "Writes a harmless text under a random name.", reviewer: "A test", date: "2026-12-17", leavesBehind: `A text file with a random name, made by ${id}`, uat: false, templates: [{ id, path: held.path, sha256: held.sha256, standard: held.standard, posts: false, ...over }] };
+  return { id: `test-${id}`, class: "additive", reason: "Writes a harmless text under a random name.", reviewer: "A test", date: "2026-12-17", leavesBehind: `A text file with a random name, made by ${id}`, uat: false, templates: [{ id, path: held.path, sha256: held.sha256, standard: held.standard, posts: false, ...over }], ...about };
 };
-const seen = () => insideJson<{ arrived: string[]; files: string[] }>(APP, "http://127.0.0.1:9900/");
-const isOfTemplate = (one: string) => /vpn_template_style|cockpit|\/tmp\//.test(one);
+const modifying = (id: string) => review(id, {}, { class: "state-modifying", reason: "Writes over a file that has a fixed name.", leavesBehind: OVERWRITES });
+const seen = () => insideJson<{ arrived: string[]; files: string[]; config: string }>(APP, "http://127.0.0.1:9900/");
+const isOfTemplate = (one: string) => /vpn_template_style|cockpit|\/tmp\/|static_convert|config_application/.test(one);
 async function fresh(options: object = {}) {
   GROUP.start();
   GROUP.fixture(APP, "flawed-app.mjs", "8080", JSON.stringify(options));
@@ -221,6 +230,121 @@ test("a file that is not the one that was reviewed sends nothing", async () => {
   expect([await entries(scanId), seen().arrived.filter(isOfTemplate)]).toEqual([[], []]);
 });
 
+test("one that changes what is there: named apart, run after a yes, every request in the ledger first, and a person is told what to put back", async () => {
+  test.setTimeout(15 * 60_000);
+  REVIEWS.splice(0, REVIEWS.length, review(COCKPIT), modifying(TOPSEC));
+  await fresh();
+  expect(seen().config).toBe(CONFIG);
+  const { target, approval } = await approve((await register("Flawed config")).id);
+  const offered = await changeOffer(db, target, systemClock.now());
+  const tests = offered && "offer" in offered ? offered.offer.tests : [];
+  expect(tests.map((one) => [one.name, one.modifies])).toEqual([[`nuclei template ${COCKPIT}`, undefined], [`nuclei template ${TOPSEC}`, `${OVERWRITES}.`]]);
+  expect(tests[1]?.leaves).toContain("Qaphela does not revert this automatically.");
+  const scanId = await createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID, approval });
+  await run(scanId);
+
+  const done = await step(scanId);
+  expect(done, done?.summary ?? "").toMatchObject({ status: "done", summary: expect.stringContaining(`what it changes or deletes is probably changed or gone: ${TOPSEC}. Qaphela does not revert it.`) });
+  // It was really overwritten, and nothing put it back.
+  const { arrived, config } = seen();
+  expect(config).not.toBe(CONFIG);
+  const saved = await entries(scanId);
+  expect(saved.map((one) => [one.template?.id, one.template?.class, one.state, one.responseStatus])).toEqual([[COCKPIT, "additive", "response_received", 401], [COCKPIT, "additive", "response_received", 200], [TOPSEC, "state-modifying", "response_received", 200], [TOPSEC, "state-modifying", "response_received", 200]]);
+  const clean = (one: string) => `${one.split(" ")[0]} ${cleanUrl(BASE + one.slice(one.indexOf(" ") + 1))}`;
+  expect(arrived.slice(-saved.length).map(clean)).toEqual(saved.map((one) => `${one.method} ${one.url}`));
+  expect(arrived.slice(0, -saved.length).filter(isOfTemplate)).toEqual([]);
+  const left = saved.filter((one) => one.template?.id === TOPSEC && one.cleanup !== "none");
+  expect(left).toHaveLength(1);
+  expect(left[0]).toMatchObject({ cleanup: "manual", note: expect.stringContaining("what it changes or deletes is probably changed or gone") });
+  expect(left[0] && whatToDo(left[0])).toContain(`${OVERWRITES}. If it was changed or is gone, put back what was there`);
+  const [audited] = await db.select({ detail: schema.auditLog.detail }).from(schema.auditLog).where(and(eq(schema.auditLog.action, "scan.changes_approved"), eq(schema.auditLog.subjectId, scanId)));
+  expect(audited?.detail).toMatchObject({ templates: [{ id: COCKPIT, class: "additive" }, { id: TOPSEC, class: "state-modifying" }] });
+  expect(leftovers()).toBe("");
+});
+
+test("on a repaired target one that changes what is there changes nothing, and no match is not called proof", async () => {
+  test.setTimeout(15 * 60_000);
+  REVIEWS.splice(0, REVIEWS.length, modifying(TOPSEC));
+  await fresh({ fixed: true });
+  const { scanId } = await queued("Repaired config");
+  await run(scanId);
+  expect(await step(scanId)).toMatchObject({ status: "done", summary: expect.stringContaining("1 template reported no match. That does not prove that nothing was made, changed or deleted.") });
+  expect((await entries(scanId)).map((one) => [one.template?.id, one.state, one.cleanup])).toEqual([[TOPSEC, "response_received", "none"], [TOPSEC, "response_received", "none"]]);
+  expect(seen().config).toBe(CONFIG);
+});
+
+test("one that changes what is there sends nothing without a yes, or when it was approved as one that only adds", async () => {
+  test.setTimeout(20 * 60_000);
+  await fresh();
+  REVIEWS.splice(0, REVIEWS.length, modifying(TOPSEC));
+  const without = await createScan(db, systemClock, { targetId: (await register("No yes for config")).id, userId: LOCAL_USER_ID });
+  await run(without);
+  expect(await step(without)).toMatchObject({ status: "skipped", summary: expect.stringContaining("Nobody approved") });
+
+  // The same file and the same words. Only the class is another one.
+  REVIEWS.splice(0, REVIEWS.length, { ...modifying(TOPSEC), class: "additive" });
+  const { scanId } = await queued("Another class");
+  REVIEWS.splice(0, REVIEWS.length, modifying(TOPSEC));
+  await run(scanId);
+  expect(await step(scanId)).toMatchObject({ status: "skipped", summary: expect.stringContaining("the reviewed templates were changed after the scan was approved") });
+  expect([await entries(without), await entries(scanId), seen().arrived.filter(isOfTemplate), seen().config]).toEqual([[], [], [], CONFIG]);
+});
+
+test("one that changes what is there is blocked on every target that is not a checked container, a test system as well", async () => {
+  // Also with the mark that lets an additive one be fit for a test system.
+  REVIEWS.splice(0, REVIEWS.length, { ...modifying(TOPSEC), uat: true });
+  for (const [name, host, kind] of [["Public", "shop.example.com", "public"], ["Private", "10.1.2.3", "private"], ["This computer", "localhost", "this-computer"], ["UAT", "uat.example.com", "uat"]] as const) {
+    for (const profile of ["standard", "deep"] as const) expect(templatePolicy({ class: "state-modifying", current: true, standard: true, uat: true }, kind, profile).decision, `${name}, ${profile}`).toBe("blocked");
+    const scope = { origins: [{ host, port: 8080 }], pathPrefixes: ["/"] };
+    expect(selectTemplates("deep", scope).templates, name).toEqual([]);
+    // Marked disposable straight in the database, which the form refuses for a remote one. And with the name of a container that is contained.
+    for (const containerName of [null, APP]) {
+      const target = await register(`${name} ${containerName ?? "alone"}`, { baseUrl: `http://${host}:8080/`, scope, containerName });
+      if (containerName) await runContainmentCheck({ db, clock: systemClock, docker: engine }, target.id);
+      const [now] = await db.select().from(schema.targets).where(eq(schema.targets.id, target.id));
+      if (!now) throw new Error("no target");
+      if (containerName) expect(now.containment, name).toMatchObject({ ok: false });
+      expect(await changeOffer(db, now, systemClock.now()), name).toEqual({ why: containerName ? "containment is not verified" : "no container is named for this target, so its containment cannot be checked" });
+      const approval = { plan: planDigest(await changePlanOf(db, now)), fingerprint: now.containment?.fingerprint ?? "a".repeat(64), noRealData: true, approved: true };
+      await expect(createScan(db, systemClock, { targetId: target.id, userId: LOCAL_USER_ID, approval }), name).rejects.toThrow(/^Blocked: |^The changes were not approved: /);
+    }
+  }
+  expect(await db.select().from(schema.changeAttempts).where(inArray(schema.changeAttempts.origin, ["http://shop.example.com:8080", "http://10.1.2.3:8080", "http://localhost:8080", "http://uat.example.com:8080"]))).toEqual([]);
+});
+
+test("a lost answer of one that changes what is there stops the step, and a person has to settle it", async () => {
+  test.setTimeout(15 * 60_000);
+  REVIEWS.splice(0, REVIEWS.length, modifying(TOPSEC), modifying(WEAVER));
+  await fresh({ lose: "static_convert" });
+  const { scanId } = await queued("Lost config");
+  await run(scanId);
+  expect(await step(scanId)).toMatchObject({ status: "failed", summary: expect.stringContaining(`Stopped before ${WEAVER}: An earlier change on this target is unresolved.`) });
+  const saved = await entries(scanId);
+  expect(saved.map((one) => [one.template?.id, one.state])).toEqual([[TOPSEC, "unresolved"]]);
+  expect(seen().arrived.filter(isOfTemplate)).toHaveLength(1);
+  // It was lost after it had worked.
+  expect(seen().config).not.toBe(CONFIG);
+  expect(saved[0] && whatToDo(saved[0])).toContain("put back what was there");
+  expect(await reportSettled(db, systemClock, { id: saved[0]?.id ?? "", userId: LOCAL_USER_ID, note: "Put the file back." })).toMatchObject({ ok: true });
+});
+
+test("a way out that opens stops one that changes what is there before it sends anything", async () => {
+  test.setTimeout(15 * 60_000);
+  REVIEWS.splice(0, REVIEWS.length, review(COCKPIT), modifying(TOPSEC));
+  await fresh({ slow: 4000 });
+  const { scanId } = await queued("Way out, config");
+  let ended = false;
+  const scanning = run(scanId).finally(() => void (ended = true));
+  await expect.poll(() => ended || seen().arrived.some(isOfTemplate), { timeout: 10 * 60_000, intervals: [200] }).toBe(true);
+  expect(ended, (await step(scanId))?.summary ?? "The scan ended before a template sent anything.").toBe(false);
+  docker("network", "connect", "bridge", APP);
+  await scanning;
+  expect(await step(scanId)).toMatchObject({ status: "failed", summary: expect.stringContaining(`Stopped before ${TOPSEC}: Containment is not verified.`) });
+  expect((await entries(scanId)).filter((one) => one.template?.id === TOPSEC)).toEqual([]);
+  expect([seen().arrived.filter((one) => /static_convert|config_application/.test(one)), seen().config]).toEqual([[], CONFIG]);
+  expect(leftovers()).toBe("");
+});
+
 test("the command of the step loads the one template it is for, and no other", () => {
   test.setTimeout(15 * 60_000);
   for (const one of NUCLEI_QUARANTINED) {
@@ -272,5 +396,6 @@ test("the review tool shows a template in quarantine, and never takes it for rea
   const refused = tool("decide", COCKPIT, "read-only", "--by", "A test", "--reason", "It only opens a page, it seems.");
   expect([refused.status, refused.stderr]).toEqual([1, expect.stringContaining("It is in quarantine, because it writes")]);
   expect(tool("decide", COCKPIT, "additive", "--by", "A test", "--reason", "Writes a harmless text file.").stderr).toContain("Say what it leaves on the target");
+  expect(tool("decide", TOPSEC, "state-modifying", "--by", "A test", "--reason", "Writes over a file that is there.").stderr).toContain("Say what it changes or deletes on the target");
   expect(readFileSync("lib/runners/nuclei-reviewed.json", "utf8")).toBe(reviewedBefore);
 });

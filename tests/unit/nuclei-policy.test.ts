@@ -92,7 +92,7 @@ describe("the templates of a scan", () => {
   it("that make something new are chosen apart, and only those that a person reviewed as additive", () => {
     const additive = (about: Partial<Review>) => review({ class: "additive", leavesBehind: "A text file in /tmp.", ...about });
     const changes = (reviews: Review[], profile: "recon" | "standard" | "deep" = "deep") => selectChanges(profile, reviews).map((one) => one.id);
-    const others = (["read-only", "state-modifying", "never"] as const).map((one) => review({ id: one, class: one, leavesBehind: "Something.", templates: [template(one)] }));
+    const others = (["read-only", "never"] as const).map((one) => review({ id: one, class: one, leavesBehind: "Something.", templates: [template(one)] }));
     expect(changes([...others, additive({ templates: [template("makes"), template("deep-only", { standard: false })] })])).toEqual(["deep-only", "makes"]);
     // A yes is asked for it by name, so it does not go by the list of a profile. Recon sends no probes at all.
     expect(changes([additive({ templates: [template("deep-only", { standard: false })] })], "standard")).toEqual(["deep-only"]);
@@ -107,6 +107,25 @@ describe("the templates of a scan", () => {
     expect(changes([additive({ templates: held })])).toHaveLength(20);
     expect(run([additive({ templates: held })])).toEqual([]);
     expect(selectChanges("deep", [additive({ templates: [template("a")] })])[0]).toMatchObject({ sha256: "a".repeat(64), leaves: "A text file in /tmp.", reviewer: "A Person" });
+  });
+
+  it("that change or delete what is there are chosen with them, under the same rules and with their class", () => {
+    const modifying = (about: Partial<Review>) => review({ class: "state-modifying", leavesBehind: " Overwrites config.txt. ", ...about });
+    const changes = (reviews: Review[], profile: "recon" | "standard" | "deep" = "deep") => selectChanges(profile, reviews);
+    const both = [modifying({ templates: [template("b-changes"), template("deep-only", { standard: false })] }), review({ id: "adds", class: "additive", leavesBehind: "A file.", templates: [template("a-adds")] })];
+    expect(changes(both, "standard").map((one) => [one.id, one.class, one.leaves])).toEqual([["a-adds", "additive", "A file."], ["b-changes", "state-modifying", "Overwrites config.txt."], ["deep-only", "state-modifying", "Overwrites config.txt."]]);
+    expect(changes(both, "recon")).toEqual([]);
+    // Nobody could approve it without a word on what it changes.
+    for (const leavesBehind of [null, "", " "]) expect(changes([modifying({ leavesBehind, templates: [template("a")] })])).toEqual([]);
+    // Two decisions on one template, also when they differ only in the class.
+    expect(changes([modifying({ templates: [template("a")] }), review({ id: "r2", class: "additive", leavesBehind: "A file.", templates: [template("a")] })])).toEqual([]);
+    for (const id of [NUCLEI_LEFT_OUT[0]!.id, "gradio-ssrf"]) expect(changes([modifying({ templates: [template(id)] })]), id).toEqual([]);
+    // Marked as fit for a test system by mistake, it is so nowhere.
+    expect(TARGETS.filter((target) => templatePolicy({ class: "state-modifying", current: true, standard: true, uat: true }, target, "deep").decision !== "blocked")).toEqual(["contained"]);
+    // It is in no ordinary run, whatever the target, in quarantine or not.
+    const held = NUCLEI_QUARANTINED.map(({ id, path, sha256 }) => template(id, { path, sha256 }));
+    for (const host of ["shop.example", "uat.example.com", "10.1.2.3", "localhost"]) expect(run([modifying({ uat: true, templates: [...held, template("a")] })], "deep", host), host).toEqual([]);
+    expect(changes([modifying({ templates: held })])).toHaveLength(20);
   });
 
   it("decide what the proxy lets through: POST only when one of them has it", () => {
@@ -141,7 +160,7 @@ describe("the decisions", () => {
     }
     const held = new Set(NUCLEI_QUARANTINED.map((one) => one.path));
     for (const one of REVIEWS.filter((review) => review.class === "read-only")) expect(one.templates.filter((file) => held.has(file.path)), one.id).toEqual([]);
-    for (const one of REVIEWS.filter((review) => review.class === "additive")) expect(one.leavesBehind, one.id).toBeTruthy();
+    for (const one of REVIEWS.filter((review) => review.class === "additive" || review.class === "state-modifying")) expect(one.leavesBehind, one.id).toBeTruthy();
     const paths = REVIEWS.flatMap((one) => one.templates.map((file) => file.path));
     expect(new Set(paths).size).toBe(paths.length);
   });

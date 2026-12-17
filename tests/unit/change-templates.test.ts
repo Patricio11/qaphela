@@ -15,14 +15,16 @@ vi.mock("@/lib/writes/changes", async (original) => ({
   templateSent: async () => ledger.sent,
 }));
 
-const template = (id: string): ChangeTemplate => ({ id, path: `/opt/nuclei-templates/http/${id}.yaml`, sha256: "a".repeat(64), standard: true, posts: false, class: "additive", reason: "Writes a harmless text.", reviewer: "A Person", date: "2026-12-17", leaves: "A text file in /tmp" });
+const template = (id: string, over: Partial<ChangeTemplate> = {}): ChangeTemplate => ({ id, path: `/opt/nuclei-templates/http/${id}.yaml`, sha256: "a".repeat(64), standard: true, posts: false, class: "additive", reason: "Writes a harmless text.", reviewer: "A Person", date: "2026-12-17", leaves: "A text file in /tmp", ...over });
+const modifying = (id: string) => template(id, { class: "state-modifying", leaves: "Overwrites config.txt" });
 
-describe("the step for templates that make something new", () => {
+describe("the step for templates that change the target", () => {
   const events: string[] = [];
+  const said: string[] = [];
   let contained: (string | null)[] = [];
   const env = (templates = [template("one"), template("two")], refused: string | null = null) =>
     ({
-      ctx: {}, baseUrl: "http://shop:8080/", targetId: "t", scanId: "s", scope: { origins: [{ host: "shop", port: 8080 }], pathPrefixes: ["/"] }, signal: new AbortController().signal, log: { system: () => {} },
+      ctx: {}, baseUrl: "http://shop:8080/", targetId: "t", scanId: "s", scope: { origins: [{ host: "shop", port: 8080 }], pathPrefixes: ["/"] }, signal: new AbortController().signal, log: { system: (line: string) => void said.push(line) },
       state: { changeTemplates: { templates, refused }, stillContained: async () => (events.push("checked"), contained.shift() ?? null) },
       proxy: { proxyUrl: "http://egress:8080", entries: [], changePort: async (one: { id: string } | null) => (events.push(one ? `open ${one.id}` : "close"), one ? `http://egress:4${one.id.length}000` : null) },
       store: async (drafts: unknown[]) => ({ observations: drafts.length, findingsNew: drafts.length, findingsSeenBefore: 0 }),
@@ -31,6 +33,7 @@ describe("the step for templates that make something new", () => {
   const hit = (id: string) => JSON.stringify({ "template-id": id, "matched-at": "http://shop:8080/tmp/x.txt", url: "http://shop:8080/", info: { name: id, severity: "critical", tags: ["rce"] } });
   beforeEach(() => {
     events.length = 0;
+    said.length = 0;
     contained = [];
     Object.assign(ledger, { unsettled: [], matched: [], sent: 2 });
     runTool.mockReset().mockImplementation(async (_env, { cmd }) => (events.push(`nuclei through ${cmd[cmd.indexOf("-proxy") + 1]}`), answer()));
@@ -42,6 +45,31 @@ describe("the step for templates that make something new", () => {
     expect(events).toEqual([...one, ...one.map((event) => event.replace("open one", "open two"))]);
     expect(done.summary).toContain("2 of 2 approved templates run, 4 requests sent.");
     expect(done.summary).toContain("2 templates reported no match. That does not prove that nothing was made.");
+  });
+  it("holds one that changes what is there to the same controls", async () => {
+    const done = await changeTemplatesStep(env([template("one"), modifying("two")]));
+    const one = ["checked", "open one", "nuclei through http://egress:43000", "close"];
+    expect(events).toEqual([...one, ...one.map((event) => event.replace("open one", "open two"))]);
+    expect(said).toEqual([expect.stringContaining("It leaves: A text file in /tmp"), expect.stringContaining("It changes or deletes: Overwrites config.txt")]);
+    expect(done.summary).toContain("2 templates reported no match. That does not prove that nothing was made, changed or deleted.");
+    for (const [problem, at] of [["Containment is not verified.", () => (contained = [null, "Containment is not verified."])], ["An earlier change on this target is unresolved.", () => (ledger.unsettled = [null, "An earlier change on this target is unresolved."])]] as const) {
+      events.length = 0;
+      at();
+      await expect(changeTemplatesStep(env([template("one"), modifying("two")]))).rejects.toThrow(`Stopped before two: ${problem}`);
+      expect(events.filter((event) => event.startsWith("open")), problem).toEqual(["open one"]);
+    }
+    contained = ["Containment is not verified."];
+    events.length = 0;
+    await expect(changeTemplatesStep(env([modifying("two")]))).rejects.toThrow("Not run: Containment is not verified.");
+    await expect(changeTemplatesStep(env([modifying("two")], "Nobody approved changes for this scan."))).rejects.toThrow("Not run: Nobody approved");
+    expect(events).toEqual(["checked"]);
+  });
+  it("says of a match of such a one that it has to be put back, and never that something is left", async () => {
+    runTool.mockResolvedValueOnce(answer(hit("one"))).mockResolvedValueOnce(answer(hit("two")));
+    const { summary } = await changeTemplatesStep(env([template("one"), modifying("two")]));
+    expect(ledger.matched).toEqual([template("one").path, template("two").path]);
+    expect(summary).toContain("what it leaves is probably on the target: one. A person has to remove it.");
+    expect(summary).toContain("what it changes or deletes is probably changed or gone: two. Qaphela does not revert it. A person has to put it back.");
   });
   it("starts nothing that was refused, is not contained, or while a change is unresolved", async () => {
     await expect(changeTemplatesStep(env(undefined, "Nobody approved changes for this scan."))).rejects.toThrow("Not run: Nobody approved");
@@ -95,6 +123,9 @@ it("a lost request of a template needs a person, who is told what to look for", 
   expect([isUnsettled(change), needsPerson(change)]).toEqual([true, true]);
   expect(whatToDo(change)).toBe("Look for what this template leaves: A text file in /tmp. If it is there, remove it, and then look again that it is gone. Qaphela does not remove it.");
   expect(opWord(change)).toBe("Request of the nuclei template one");
+  // One that changes what is there: nothing is to be removed, something is to be put back.
+  const changed = { ...change, template: { ...change.template!, class: "state-modifying", leaves: "Overwrites config.txt" } } as Change;
+  expect(whatToDo(changed)).toBe("Look at what this template changes or deletes: Overwrites config.txt. If it was changed or is gone, put back what was there, and then look again that it is right. Qaphela does not revert it automatically.");
   const answered = { ...change, state: "response_received" } as Change;
   expect([isUnsettled(answered), needsPerson(answered), needsPerson({ ...answered, cleanup: "manual" })]).toEqual([false, false, true]);
 });
