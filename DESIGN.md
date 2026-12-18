@@ -425,6 +425,9 @@ order, above any severity, with a plain bordered mark "Known to be exploited" an
 a panel of that name above "Why this severity": the sentence, the product and that the match is by the CVE number alone, what CISA asks, and that neither the
 severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
 
+*Built in Phase 4A:* the scan's page has a row "Packages" under "What was scanned" when the scan stored a list of
+packages: how many, in how many files, which tool, and a plain link that saves the document. No row without a list.
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

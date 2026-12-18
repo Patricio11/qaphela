@@ -151,11 +151,14 @@ login screen until Phase 11.
   Next.js, Laravel and Yii 2.
 - **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
-  vulnerabilities. Built 2026-12-18 and waiting for review: ZAP's alerts are compared with the catalogue too, and the
-  fix below for a fetch that fails. What to know before changing it:
+  vulnerabilities, for ZAP's alerts too. Built 2026-12-18 and waiting for review: the list of the packages of the source
+  (SBOM) with syft, stored with the scan. What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
+  - **The SBOM is cleaned before it is stored** (`parseSbom` in `lib/runners/syft.ts`): a lockfile can name a private
+    registry with a token in its address. What the download gives is what was stored, never what syft printed.
+    Nothing reads a stored list yet: checking an old scan against new advisories is not built.
   - **A fetch that fails must not write a new day.** The day a database was fetched is what a scan says about its
     advisories. OSV-Scanner ends with 127 when it cannot fetch and leaves the older database: only an exit of 0 or 1
     writes the note (`osvFetchScript`). This was wrong once, and only a run without a network showed it.

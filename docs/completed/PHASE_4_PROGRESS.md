@@ -78,8 +78,7 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
 - **The two tools' findings are joined by their name only.** Joining what ZAP, nuclei and these tools say about one
   flaw is Phase 5.
 - **A path with unusual characters** is not given to OSV-Scanner. Trivy still reads that lockfile.
-- **The list of known exploited flaws (CISA KEV), the SBOM, secrets and the checks of the live target** are the
-  next items of 4A, and are not built.
+- **Secrets and the checks of the live target** are the next items of 4A, and are not built.
 
 ## 4A: known to be exploited (built and approved 2026-12-18)
 
@@ -131,7 +130,7 @@ first, and says why. Migration 0013 adds one column, `findings.known_exploited`.
   attacks on web applications are not CVEs at all.
 - **A finding that is no longer seen keeps its mark** as it was at its last scan.
 
-## 4A: the limits of the first two items (built 2026-12-18, waiting for review)
+## 4A: the limits of the first two items (built and approved 2026-12-18)
 
 Four things that the two items above could not do or had not proven. No migration, no new image.
 
@@ -168,3 +167,63 @@ Four things that the two items above could not do or had not proven. No migratio
   network and read by the normaliser: every one had findings with CVE numbers (Django 2.2.0 had 49, Rack 2.0.1 had
   42, log4j-core 2.14.1 had 8, one of them CVE-2021-44228).
 - These two were runs by hand, not tests that run again. The trial volumes and files are removed.
+- **Every end-to-end spec that needs no other target was run again on this code,** in one run of two and a half
+  hours: 125 tests of 20 files, all pass. That is every spec of Phases 0 to 3 and `phase4a-deps`.
+- **Juice Shop and crAPI** were run again after the list of packages below was added: see there.
+- **No whole scan has marked a ZAP finding yet.** None of the targets here has a ZAP alert whose CVE is in the
+  catalogue, so that ZAP's alerts are looked up is proven by the unit test only.
+
+## 4A: the list of packages, SBOM (built 2026-12-18, waiting for review)
+
+A software bill of materials (SBOM) is the list of what a project is made of: every package and its version. A scan
+now makes one of the source folder and keeps it. One new image, syft. Migration 0014 adds one table, `scan_sboms`.
+
+### What was built
+
+- **A step "List the packages of the source (SBOM)"** on Standard and Deep, before the two steps that check the
+  packages. syft reads the lockfiles in a container with no network, the source folder read-only, as nobody. It is
+  given no database and nothing else. It builds nothing.
+- **The folders the other steps leave out are left out here too:** `node_modules`, `vendor`, build output. So the
+  list is what the project's own lockfiles name, as for the findings.
+- **The list is stored with the scan,** one for a scan, as a CycloneDX document (version 1.7 with this syft). A scan
+  whose source names no package stores none: an empty list would say that the project is made of nothing.
+- **It is cleaned before it is stored.** A lockfile can name a private registry with a name and a token in the
+  address. Those are taken out of every text of the document, with whatever else looks like a credential, and a text
+  that is far too long is cut.
+- **The scan's page says how many packages** in how many files, and which syft listed them, with a link that saves
+  the document as a `.cdx.json` file. Without a source folder the step is skipped with the reason, and the page has
+  no such row.
+- **It makes no finding.** Its report is never logged, only how many packages each file names.
+- **The image:** `ghcr.io/anchore/syft` v1.57.2, by digest. v1.58.0 was two days old on the day of pinning and was
+  not taken.
+
+### How it was proven
+
+- 12 new unit tests, on syft's real output over the planted folder. 18 safeguards were broken on purpose, one at a
+  time. A unit test failed for 16. Of the other two, one was a check that could never matter and was removed. The
+  other showed a case no test had, a package that two files name. The test was added, and then it failed too.
+- `tests/e2e/phase4a-deps.spec.ts`, whole Standard scans:
+  - The step lists 10 packages from 3 files, and the row in the database says the same.
+  - The scan's page shows the sentence and the link. The saved file is a CycloneDX document with every planted
+    package and its version, and with nothing from `node_modules` or `vendor`.
+  - A scan that does not exist answers 404, and an id that is none answers 400.
+  - The step's log has the files and their counts, and not the document.
+  - A project without a source folder: the step is skipped with the reason, nothing is stored, no link, 404.
+- By hand before that: syft ran with no network over the planted folder in four seconds.
+- **Juice Shop and crAPI, on this code:** Juice Shop on Standard 2 tests and on Deep 2, crAPI 3, all pass. They
+  have no source folder, so the three steps of the source are skipped there with the reason.
+
+### What it still cannot do
+
+- **Nothing reads a stored list yet.** The roadmap's reason for keeping it is that a new advisory can be compared
+  with old scans without scanning again. That is not built. It is a new kind of work, not a step of a scan: which
+  scans to look at, when, and where a finding goes that no scan saw. It needs a design and a decision first.
+- **Only what lockfiles and manifests name.** A file copied into the source by hand is not on the list, and neither
+  is what the target runs but the source folder does not hold, such as the web server.
+- **It is not compared with what Trivy and OSV-Scanner read.** The three read the same lockfiles in their own way,
+  so the counts can differ.
+- **A list can be several megabytes** for a large project, and every scan keeps its own. Nothing removes old ones
+  but the removal of the scan or the project.
+- **The time and the serial number in the document are syft's.** Two scans of the same source give two documents
+  that differ in those.
+- **Only npm and Composer lockfiles were run here.**

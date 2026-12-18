@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, PLANTED_EXPLOITED, writePlantedRepo } from "../fixtures/planted-repo.mjs";
+import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, PLANTED_COMPOSER, PLANTED_EXPLOITED, PLANTED_NPM, writePlantedRepo } from "../fixtures/planted-repo.mjs";
 import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
@@ -36,6 +36,8 @@ test.afterAll(() => {
   rmSync(repo, { recursive: true, force: true });
 });
 
+const sbomStep = (scanId: string) => query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'syft'", [scanId]);
+
 const stepsOf = (scanId: string) => query<{ tool: string; status: string; summary: string }>("select tool, status, summary from scan_steps where scan_id = $1 and tool in ('trivy', 'osv-scanner') order by position", [scanId]);
 
 test("a Standard scan finds every planted advisory with both tools, as one finding each", async ({ page, context }) => {
@@ -62,6 +64,29 @@ test("a Standard scan finds every planted advisory with both tools, as one findi
   ]);
   expect(steps[0]?.summary).toMatch(/^3 lockfiles read, \d+ known vulnerabilities in their packages\. \d+ configuration problems in Dockerfiles and infrastructure files\. Advisories as of 20\d\d-/);
   expect(steps[1]?.summary).toMatch(/^3 lockfiles checked, \d+ known vulnerabilities in 3 of them\. Advisories as fetched 20\d\d-/);
+
+  // The list of packages (SBOM): made before the two steps, stored with the scan, and it can be saved.
+  expect(await sbomStep(id)).toEqual([{ status: "done", summary: "10 packages listed from 3 files. Stored with this scan as a CycloneDX 1.7 document, which can be saved from the scan's page." }]);
+  expect(await query("select spec_version, tool, packages, files from scan_sboms where scan_id = $1", [id])).toEqual([{ spec_version: "1.7", tool: "syft 1.57.2", packages: 10, files: ["composer.lock", "package-lock.json", "tools/package-lock.json"] }]);
+  await page.reload();
+  await expect(page.getByText("10 packages of the source, named in 3 files, as syft 1.57.2 listed them.")).toBeVisible();
+  const link = page.getByRole("link", { name: "Save the list (SBOM, CycloneDX 1.7)" });
+  await expect(link).toHaveAttribute("href", `/api/scans/${id}/sbom`);
+  const saved = await page.request.get(`/api/scans/${id}/sbom`);
+  expect(saved.status()).toBe(200);
+  expect(saved.headers()["content-type"]).toContain("application/vnd.cyclonedx+json");
+  expect(saved.headers()["content-disposition"]).toBe(`attachment; filename="sbom-${id.slice(0, 8)}.cdx.json"`);
+  const document = (await saved.json()) as { bomFormat: string; components: { type: string; name: string; version?: string }[] };
+  expect(document.bomFormat).toBe("CycloneDX");
+  const listed = document.components.filter((one) => one.type === "library").map((one) => `${one.name} ${one.version}`);
+  for (const [name, version] of [...Object.entries(PLANTED_NPM), ...Object.entries(PLANTED_COMPOSER)]) expect(listed).toContain(`${name} ${version}`);
+  for (const name of NOT_THE_PROJECTS) expect(JSON.stringify(document)).not.toContain(name);
+  expect((await page.request.get("/api/scans/00000000-0000-4000-8000-000000000000/sbom")).status()).toBe(404);
+  expect((await page.request.get("/api/scans/nothing/sbom")).status()).toBe(400);
+  const sbomLog = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'syft'", [id])).map((one) => one.line).join("\n");
+  expect(sbomLog).toContain("Read composer.lock: 5 packages.");
+  expect(sbomLog).not.toContain("bomFormat");
+  await page.screenshot({ path: "screenshots/phase-4/p4a-sbom.png", fullPage: true });
 
   const found = await query<{ title: string; severity: string; category: string; tools: string[]; location: { kind: string; value: string } }>(
     "select f.title, f.severity, f.category, f.location, array_agg(distinct o.tool order by o.tool) as tools from findings f join observations o on o.finding_id = f.id where o.scan_id = $1 and f.category in ('deps', 'config') group by f.id",
@@ -147,5 +172,11 @@ test("without a source folder both steps say why they did not run", async ({ pag
     ["trivy", "skipped", "Not run: the project has no source folder. Add one to the project to have its packages checked."],
     ["osv-scanner", "skipped", "Not run: the project has no source folder. Add one to the project to have its packages checked."],
   ]);
+  // No list of packages either: none is stored, the page has no row for it, and there is nothing to save.
+  expect(await sbomStep(id)).toEqual([{ status: "skipped", summary: "Not run: the project has no source folder. Add one to the project to have its packages checked." }]);
+  await page.reload();
+  await expect(page.getByText("What was scanned")).toBeVisible();
+  await expect(page.getByText("Save the list")).toHaveCount(0);
+  expect((await page.request.get(`/api/scans/${id}/sbom`)).status()).toBe(404);
   expect(leftovers()).toBe("");
 });

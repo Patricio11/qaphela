@@ -716,10 +716,14 @@ inventory for Laravel, the other items of 3F, then 3E.
       is listed first and says why. (EPSS and the rest of the risk scoring stay in Phase 5.)
       *(Built and approved 2026-12-18. A finding whose CVE number is in the catalogue is listed first and
       has a panel that says why, in CISA's words. No severity changes. The CVE numbers come from Trivy,
-      OSV-Scanner, nuclei and testssl.sh. Migration 0013. Built the same day and waiting for review: ZAP's
-      alerts are looked up too, and a fetch that fails no longer gives an old OSV database a new day.)*
-- [ ] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
+      OSV-Scanner, nuclei, testssl.sh and ZAP. Migration 0013. A fetch that fails does not give an old OSV
+      database a new day.)*
+- [x] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
       be checked against old scans without rescanning.
+      *(Built 2026-12-18, waiting for review. A step lists the packages of the source without a network, and
+      the list is stored with the scan and can be saved from the scan's page. Migration 0014.
+      **Not built: checking a stored list again.** Nothing reads a stored list yet, so an old scan is not
+      compared with a new advisory. That needs its own design: see `docs/completed/PHASE_4_PROGRESS.md`.)*
 - [ ] **Import-level reachability:** for each vulnerable package, record whether the source
       actually imports it. An unimported package is marked and ranked lower, never hidden.
 - [ ] **Secrets:** `gitleaks` over the repo and its history. Category `secrets`, with the match

@@ -280,6 +280,25 @@ export const scanStepLogs = pgTable(
   (t) => [index("scan_step_logs_scan_idx").on(t.scanId, t.id)],
 );
 
+/**
+ * The packages of the source as one scan listed them: a software bill of materials (SBOM) in the CycloneDX
+ * format, one for a scan. It says what the project was made of on that day, without the source.
+ */
+export const scanSboms = pgTable("scan_sboms", {
+  scanId: uuid("scan_id").primaryKey().references(() => scans.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  /** `1.7`: the version of CycloneDX the document is written in. */
+  specVersion: text("spec_version").notNull(),
+  /** `syft 1.57.2`. */
+  tool: text("tool").notNull(),
+  /** How many packages it lists, and the files that name them. */
+  packages: integer("packages").notNull(),
+  files: jsonb("files").$type<string[]>().notNull().default([]),
+  /** The document, with anything that looks like a credential masked before it was stored. */
+  document: jsonb("document").$type<Record<string, unknown>>().notNull(),
+  createdAt: at("created_at").notNull(),
+});
+
 /** The site map: every in-scope URL a scan discovered or requested. It answers "what did it look at". */
 export const scanUrls = pgTable(
   "scan_urls",

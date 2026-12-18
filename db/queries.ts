@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull,
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import type { Db } from "./client";
-import { accessRoutes, accessRules, exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
+import { accessRoutes, accessRules, exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
@@ -333,6 +333,22 @@ export async function scanSiteMap(db: Db, scanId: string): Promise<SiteMapEntry[
     .where(eq(scanUrls.scanId, scanId))
     .orderBy(asc(scanUrls.id))
     .limit(5000);
+}
+
+/** What a scan's list of packages (SBOM) says about itself, without the document. Null: the scan has none. */
+export async function scanSbomInfo(db: Db, scanId: string) {
+  const [row] = await db
+    .select({ specVersion: scanSboms.specVersion, tool: scanSboms.tool, packages: scanSboms.packages, files: scanSboms.files, createdAt: scanSboms.createdAt })
+    .from(scanSboms)
+    .where(eq(scanSboms.scanId, scanId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** A scan's SBOM, the document itself. Null: the scan has none. */
+export async function scanSbomDocument(db: Db, scanId: string): Promise<Record<string, unknown> | null> {
+  const [row] = await db.select({ document: scanSboms.document }).from(scanSboms).where(eq(scanSboms.scanId, scanId)).limit(1);
+  return row?.document ?? null;
 }
 
 export type { FindingStatus };

@@ -14,7 +14,7 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { LocalTime } from "@/components/ui/local-time";
 import { getDb } from "@/db/client";
 import { users } from "@/db/schema";
-import { findingViews, scanExchanges, scanProgress, scanSiteMap, scanWithTarget } from "@/db/queries";
+import { findingViews, scanExchanges, scanProgress, scanSbomInfo, scanSiteMap, scanWithTarget } from "@/db/queries";
 import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
@@ -47,7 +47,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
   const snapshot = scan.targetSnapshot;
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
-  const [changes, requests] = await Promise.all([changesOfScan(db, id), requestsOfScan(db, id)]);
+  const [changes, requests, sbom] = await Promise.all([changesOfScan(db, id), requestsOfScan(db, id), scanSbomInfo(db, id)]);
   const made = canaries.filter((one) => one.state !== "not_made");
   const removed = canaries.filter((one) => one.state === "removed").length;
   const source = scan.summary?.source;
@@ -142,6 +142,17 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               <>
                 <dt className="text-ink-3">Changes</dt>
                 <dd>Not approved, so this scan ran no test that changes something.</dd>
+              </>
+            ) : null}
+            {sbom ? (
+              <>
+                <dt className="text-ink-3">Packages</dt>
+                <dd className="break-words">
+                  {formatCount(sbom.packages)} package{sbom.packages === 1 ? "" : "s"} of the source, named in {sbom.files.length === 1 ? "one file" : `${formatCount(sbom.files.length)} files`}, as {sbom.tool} listed them.{" "}
+                  <a href={`/api/scans/${id}/sbom`} download>
+                    Save the list (SBOM, CycloneDX {sbom.specVersion})
+                  </a>
+                </dd>
               </>
             ) : null}
             <dt className="text-ink-3">Identities</dt>

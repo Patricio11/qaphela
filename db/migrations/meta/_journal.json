@@ -99,6 +99,13 @@
       "when": 1797569855800,
       "tag": "0013_known_exploited",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797576887497,
+      "tag": "0014_scan_sboms",
+      "breakpoints": true
     }
   ]
 }

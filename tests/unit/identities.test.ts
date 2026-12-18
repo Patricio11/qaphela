@@ -122,7 +122,7 @@ describe("the plan with identities", () => {
     for (const profile of ["recon", "standard", "deep"] as const) {
       const plan = planFor(profile, { identities: [a] });
       const first = plan.findIndex((step) => step.identity);
-      expect(plan.slice(0, first).map((step) => step.tool)).toEqual(["httpx", "katana", "testssl", ...(profile === "recon" ? [] : ["trivy", "osv-scanner"])]);
+      expect(plan.slice(0, first).map((step) => step.tool)).toEqual(["httpx", "katana", "testssl", ...(profile === "recon" ? [] : ["syft", "trivy", "osv-scanner"])]);
       expect(plan.slice(first).filter((step) => step.identity !== a).map((step) => step.tool)).toEqual({ recon: ["headers"], standard: ["access", "headers", "zap", "nuclei", "schemathesis"], deep: ["access", "headers", "zap", "nuclei", "schemathesis", "oob"] }[profile]);
       expect(plan[first]?.tool).toBe("sign-in");
       expect(stepsFor(profile, { identities: [a] }).slice(1).map((step) => step.title)).toEqual(plan.map((step) => step.title));

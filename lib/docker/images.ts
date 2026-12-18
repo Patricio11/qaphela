@@ -75,6 +75,14 @@ export const IMAGES = {
     "sha256:a7fcd4110283d101904d504e612dab7b9d31b6d749282e5d3922dd05d651d143",
     "DAST: API testing from the target's OpenAPI specification, read-only",
   ),
+  syft: remote(
+    "syft",
+    "ghcr.io/anchore/syft",
+    // Not the newest: v1.58.0 was two days old when this was pinned (2026-12-18).
+    "v1.57.2",
+    "sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a",
+    "Supply chain: the list of the packages of the source (SBOM), stored with the scan",
+  ),
   trivy: remote(
     "trivy",
     "ghcr.io/aquasecurity/trivy",
