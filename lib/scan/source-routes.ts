@@ -6,6 +6,7 @@ import { nextBasePath, nextRoutes, type SourceFile, type SourceRoute } from "@/l
 import { type Allowance, guardFor, isAllowed, packageOf, type Place, Reader, readPlaces } from "@/lib/engine/source-changes";
 import { EVERYWHERE, rewritesOf } from "@/lib/engine/source-paths";
 import { maskSource } from "@/lib/engine/source-text";
+import { readYii } from "@/lib/engine/yii-changes";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 
 /**
@@ -13,7 +14,7 @@ import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
  * opened. The folder is one a person chose for the project. The Next.js route trees are walked, and from
  * there the files that they import, also from the repository's own packages and from installed ones.
  * Links are not followed out of the folder, and nothing is run: the files are opened as text, up to
- * a size. Of a Laravel app, all its own PHP and its Blade templates are read.
+ * a size. Of a Laravel or Yii app, all its own PHP and its templates are read.
  */
 
 const ROOTS = ["app", "src/app", "pages", "src/pages"];
@@ -34,7 +35,7 @@ const PACKAGE_EXTENSIONS = ["", ".js", ".mjs", ".cjs", "/index.js", "/index.mjs"
  */
 const BY_NAME = /^(?:next|react|react-dom|react-server-dom-[\w-]+|scheduler|vue|svelte|typescript|webpack|esbuild|sharp|@?prisma|@prisma\/.+|\.prisma|drizzle-orm|typeorm|mongoose|mongodb|knex|kysely|sequelize|@mikro-orm\/.+|pg|pg-[\w-]+|postgres|mysql2?|better-sqlite3|sqlite3?|@libsql\/.+|@neondatabase\/.+|@planetscale\/.+|ioredis|redis|@redis\/.+|@upstash\/.+|@vercel\/.+|firebase|firebase-admin|@firebase\/.+|@google-cloud\/.+|@supabase\/.+|@aws-sdk\/.+|aws-sdk|@azure\/.+|stripe|axios|got|ky|undici|node-fetch|nodemailer|resend|twilio|@sendgrid\/.+|mailgun\.js|next-auth|@auth\/.+|better-auth|@clerk\/.+|@sentry\/.+|@opentelemetry\/.+)$/;
 /** The same for PHP. */
-const PHP_BY_NAME = /^(?:php|ext-.+|laravel\/(?:framework|tinker|sail|pint|telescope|horizon|pulse|octane|reverb|scout|prompts|serializable-closure)|illuminate\/.+|symfony\/.+|doctrine\/.+|guzzlehttp\/.+|psr\/.+|league\/.+|monolog\/.+|nesbot\/.+|ramsey\/.+|aws\/.+|stripe\/.+|google\/.+|sentry\/.+|predis\/.+|phpoffice\/.+|nikic\/.+|phpunit\/.+|twilio\/.+|mongodb\/.+)$/;
+const PHP_BY_NAME = /^(?:php|ext-.+|laravel\/(?:framework|tinker|sail|pint|telescope|horizon|pulse|octane|reverb|scout|prompts|serializable-closure)|illuminate\/.+|symfony\/.+|doctrine\/.+|guzzlehttp\/.+|psr\/.+|league\/.+|monolog\/.+|nesbot\/.+|ramsey\/.+|aws\/.+|stripe\/.+|google\/.+|sentry\/.+|predis\/.+|phpoffice\/.+|nikic\/.+|phpunit\/.+|yiisoft\/.+|twilio\/.+|mongodb\/.+)$/;
 const MAX_PACKAGE_PHP = 6000;
 const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs"];
 
@@ -51,6 +52,8 @@ export interface SourceReading {
   rewrites: { elsewhere: number; unclear: number; middleware: boolean };
   /** Only of a Laravel app. */
   laravel?: LaravelFacts;
+  /** The same of a Yii app. `apps`: the folders that each hold an application, where there are several. */
+  yii?: LaravelFacts & { apps: string[] };
   /** Files that belong to a route and were not read: too large, or not readable. */
   unread: string[];
   /** Installed packages whose code was followed, and those of them where something that is called could not be. */
@@ -147,15 +150,21 @@ const LARAVEL_SKIPPED = new Set(["node_modules", "vendor", "storage", "tests", "
 const ADDS_ROUTES = new Set("laravel/fortify laravel/jetstream laravel/ui laravel/horizon laravel/telescope laravel/nova laravel/pulse laravel/passport laravel/cashier laravel/folio laravel/mcp filament/filament livewire/livewire backpack/crud opcodesio/log-viewer rap2hpoutre/laravel-log-viewer barryvdh/laravel-debugbar knuckleswtf/scribe darkaonline/l5-swagger unisharp/laravel-filemanager tightenco/ziggy".split(" "));
 const MOST_TOLD = 80_000;
 
+/** A Yii app stands in any folder, and its views among them. Here is what holds no page of it. */
+const YII_SKIPPED = new Set(["node_modules", "vendor", "runtime", "tests", "test", "migrations", "messages", "environments", "web", "public"]);
+
 /** Every address is guarded with `/index.php` before it as well: that is the same page where the web server does not hide it. */
 function withIndex(changes: SourceChange[], folder: string): SourceChange[] {
   const all = changes.find((one) => one.route === EVERYWHERE.route && one.rest === "any" && !one.except);
   if (all) return [all];
   const put = (start: string) => changes.map((one): SourceChange => {
     const moved = (route: string) => (route === "/" ? start || "/" : start + route);
-    return { ...one, route: moved(one.route), ...(one.except ? { except: one.except.map((other) => ({ ...other, route: moved(other.route) })) } : {}) };
+    const { query, ...rest } = one;
+    // A parameter names the page without the folder. Once is enough for it.
+    return { ...rest, ...(query && start === "" ? { query } : {}), route: moved(one.route), ...(one.except ? { except: one.except.map((other) => ({ ...other, route: moved(other.route) })) } : {}) };
   });
-  return [...(folder === "" ? changes : put(folder)), ...put(`${folder}/index.php`)];
+  const named = changes.flatMap(({ route, query, why }) => (query && folder !== "" ? [{ route, query, why }] : []));
+  return [...named, ...(folder === "" ? changes : put(folder)), ...put(`${folder}/index.php`)];
 }
 
 /** `targetPath`: the path of the target's own address. A Laravel app can live below it without knowing. */
@@ -188,6 +197,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
 
   const composer = await readText("composer.json");
   const isLaravel = /"laravel\/(?:framework|laravel)"/.test(composer ?? "");
+  const isYii = !isLaravel && /"yiisoft\/yii2"\s*:/.test(composer ?? "");
   const files = new Map<string, SourceFile>();
   let seen = 0;
   let cut = false;
@@ -211,7 +221,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     }
   };
   for (const folder of ROOTS) await walk(folder, 0);
-  const php = isLaravel ? await readPhpFiles() : null;
+  const php = isLaravel || isYii ? await readPhpFiles() : null;
   async function readPhpFiles(): Promise<{ code: SourceFile[]; views: Map<string, SourceFile>; packages: string[] }> {
     let about: { require?: Record<string, unknown>; autoload?: { "psr-4"?: Record<string, unknown>; files?: unknown } } = {};
     try {
@@ -227,8 +237,10 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
       const entries = await fs.readdir(at(relative), { withFileTypes: true }).catch((): Dirent[] => []);
       if (depth > MAX_DEPTH) return void (cut = true);
       for (const entry of entries) {
-        const name = `${relative}/${entry.name}`;
-        if (entry.isDirectory() && (into === views || !LARAVEL_SKIPPED.has(entry.name))) await gather(name, into, depth + 1);
+        const name = relative === "" ? entry.name : `${relative}/${entry.name}`;
+        if (isYii && into !== views && entry.isDirectory() && (YII_SKIPPED.has(entry.name) || entry.name.startsWith("."))) continue;
+        if (entry.isDirectory() && isYii) await gather(name, entry.name === "views" ? views : into, depth + 1);
+        else if (entry.isDirectory() && (into === views || !LARAVEL_SKIPPED.has(entry.name))) await gather(name, into, depth + 1);
         else if (entry.isFile() && entry.name.endsWith(".php") && !into.has(name)) {
           if (into === code && entry.name.endsWith(".blade.php")) continue;
           if (++counted > MAX_PHP) return void (cut = true);
@@ -237,6 +249,10 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
         }
       }
     };
+    if (isYii) {
+      await gather("", code, 0);
+      return { code: [...code.values()], views, packages: [] };
+    }
     // Windows does not tell `Modules` from `modules`.
     const real = new Set((await fs.readdir(/* turbopackIgnore: true */ repoPath).catch((): string[] => [])));
     for (const folder of folders) if (real.has(folder.split("/")[0] ?? "")) await gather(folder, code, 0);
@@ -249,9 +265,11 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
   const ofNext = nextRoutes([...files.values()], basePath);
   const [packagesRead, packagesUnread] = [new Set<string>(), new Set<string>()];
   let packageBytes = 0;
-  const laravel = php ? readLaravel(php.code, php.views, await installedPhp()) : null;
-  for (const name of laravel?.packagesRead ?? []) packagesRead.add(name);
-  const routes = [...ofNext, ...(laravel?.routes ?? [])];
+  const laravel = php && isLaravel ? readLaravel(php.code, php.views, await installedPhp()) : null;
+  const yii = php && isYii ? readYii(php.code, php.views, await installedPhp()) : null;
+  const ofPhp = laravel ?? yii;
+  for (const name of ofPhp?.packagesRead ?? []) packagesRead.add(name);
+  const routes = [...ofNext, ...(ofPhp?.routes ?? [])];
 
   const aliases = aliasesOf((await readText("tsconfig.json")) ?? (await readText("jsconfig.json")));
   const opened = new Map<string, Promise<SourceFile | null>>();
@@ -383,32 +401,37 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     return specifier.startsWith(".") || own.has(name) || alias?.[0] ? null : installed(specifier, from);
   };
   const reader = new Reader(load);
-  const places = [...(await readPlaces(ofNext, files, load, basePath, reader)), ...(laravel?.places ?? [])];
+  const places = [...(await readPlaces(ofNext, files, load, basePath, reader)), ...(ofPhp?.places ?? [])];
   for (const name of reader.lost) packagesUnread.add(name);
   const rewrites = rewritesOf(config, basePath);
   const refused = places.filter((place) => place.writes.length > 0 && !isAllowed(place, allowances));
-  const { changes: found, why } = guardFor(refused, routes, rewrites, laravel && ofNext.length === 0 ? laravel.wins : undefined);
+  const { changes: found, why } = guardFor(refused, routes, rewrites, ofPhp && ofNext.length === 0 ? ofPhp.wins : undefined);
   const base = targetPath.replace(/\/+$/, "").replace(/\/index\.php$/, "");
   const first = base.split("/")[1];
   // A path that one of its routes starts with is a part of the app, and not the folder that it lives in.
   const folder = first === undefined || routes.some((route) => route.template.split("/")[1] === first) ? "" : base;
   // The proxy can take less than everything: see `fitChanges`, which leaves out reasons and exceptions.
-  const tooMuch = (list: SourceChange[]) => Buffer.byteLength(JSON.stringify(list.map(({ route, rest }) => ({ route, rest, why: "see the scan page" })))) > MOST_TOLD;
-  let changes = laravel ? withIndex(found, folder) : found;
-  if (laravel && tooMuch(changes)) changes = [...changes.slice(0, found.length), { route: `${folder}/index.php/{path}`, rest: "any", why: "it may be a route that its source changes something on" }];
-  const crowded = laravel !== null && tooMuch(changes);
+  const tooMuch = (list: SourceChange[]) => Buffer.byteLength(JSON.stringify(list.map(({ route, rest, query }) => ({ route, rest, query, why: "see the scan page" })))) > MOST_TOLD;
+  let changes = ofPhp ? withIndex(found, folder) : found;
+  // `/index.php` alone is the front page, and in Yii every page that a parameter names.
+  if (ofPhp && tooMuch(changes)) changes = [...changes.filter((one) => !one.route.startsWith(`${folder}/index.php/`)), { route: `${folder}/index.php/{path}`, rest: laravel ? "any" : "some", why: "it may be a route that its source changes something on" }];
+  const crowded = ofPhp !== null && tooMuch(changes);
   if (crowded) changes = [{ ...EVERYWHERE, why: "the source has more routes that change something than the proxy can be told" }];
   const middleware = places.filter((place) => place.patterns && CODE.test(place.file));
   const sendsOn = await Promise.all(middleware.map(async ({ file }) => /\.\s*rewrite\s*\(/.test(maskSource((await load(`./${path.posix.basename(file)}`, file))?.text ?? "").code)));
+  const listed = routes.filter((route) => !yii?.unlisted.has(route));
+  const addressOf = (route: SourceRoute) => (yii && !ofNext.includes(route) ? yii.shown(route, folder) : laravel && folder !== "" ? folder + (route.template === "/" ? "" : route.template) : route.template);
   const still = (one: Allowance) => places.some((place) => place.place === one.place && isAllowed(place, [one]));
   return {
-    routes: routes.map((route) => ({ ...route, ...(laravel ? { template: folder === "" ? route.template : folder + (route.template === "/" ? "" : route.template) } : {}), ...(why.has(route) ? { changes: why.get(route) } : {}) })),
+    routes: listed.map((route) => ({ ...route, template: addressOf(route), ...(why.has(route) ? { changes: why.get(route) } : {}) })),
     changes,
-    places,
+    // Other names of a page are guarded, and not counted.
+    places: yii ? places.map((place) => ({ ...place, routes: place.routes.filter((route) => !yii.unlisted.has(route)) })) : places,
     allowed: allowances.filter(still),
     lapsed: allowances.filter((one) => !still(one)),
     rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
     ...(laravel && php ? { laravel: { missed: laravel.missed, elsewhere: laravel.elsewhere, packages: php.packages, crowded } } : {}),
+    ...(yii ? { yii: { missed: yii.missed, elsewhere: yii.elsewhere, packages: yii.modules, crowded, apps: yii.apps } } : {}),
     unread: [...unread].sort(),
     packages: { read: [...packagesRead].sort(), unread: [...packagesUnread].sort() },
     cut,

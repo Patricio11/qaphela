@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { inArray } from "drizzle-orm";
 import { scanIdentities } from "@/db/schema";
-import { routeTemplate } from "@/lib/engine/fingerprint";
+import { pageTemplate } from "@/lib/engine/fingerprint";
 import { checkHeaders, type HeaderInput } from "@/lib/engine/header-checks";
 import { inScope } from "@/lib/scope";
 import { DENIED_HEADER } from "@/scanner-images/egress-proxy/proxy";
@@ -19,16 +19,16 @@ export const headersStep: ToolStep = async (env) => {
   const seen = new Set<string>();
   // One address per route and reader.
   const fresh = (by: string | null, url: string) => {
-    const key = `${by} ${routeTemplate(url)}`;
+    const key = `${by} ${pageTemplate(url)}`;
     return inScope(env.scope, url).allowed && !seen.has(key) && seen.add(key) !== undefined;
   };
   const answered = env.state.reached.filter((one) => one.status >= 200 && one.status < 300 && LOOKS_LIKE_A_PAGE.test(one.contentType));
   const open = [env.baseUrl, ...answered.filter((one) => one.by === null).map((one) => one.url)].filter((url) => fresh(null, url));
-  const visited = new Set(answered.filter((one) => one.by === null).map((one) => routeTemplate(one.url)));
+  const visited = new Set(answered.filter((one) => one.by === null).map((one) => pageTemplate(one.url)));
   const signedIn = answered.flatMap((one) => {
     const identity = identities.find((i) => i.id === one.by);
     // What no visitor opened comes first: that is where a header could make a difference.
-    return identity && fresh(one.by, one.url) ? [{ url: one.url, as: identity.id, label: identity.label, cookie: identity.kind !== "header" && identity.kind !== "json", shared: visited.has(routeTemplate(one.url)) }] : [];
+    return identity && fresh(one.by, one.url) ? [{ url: one.url, as: identity.id, label: identity.label, cookie: identity.kind !== "header" && identity.kind !== "json", shared: visited.has(pageTemplate(one.url)) }] : [];
   });
   signedIn.sort((a, b) => Number(a.shared) - Number(b.shared));
 

@@ -85,7 +85,7 @@ function argumentOf(code: string, at: number, call: RegExp): boolean {
 }
 
 /** Functions without a name. In a service provider they are kept for later, and do not run when the app starts. */
-function withoutClosures(piece: Masked, only?: RegExp): Masked {
+export function withoutClosures(piece: Masked, only?: RegExp): Masked {
   let { code, text } = piece;
   for (const match of piece.code.matchAll(/(?<![\w$>:])(?:function\s*&?\s*\(|fn\s*&?\s*\()/g)) {
     if (code[match.index] === " " || (only && !argumentOf(code, match.index, only))) continue;
@@ -106,7 +106,7 @@ function withoutClosures(piece: Masked, only?: RegExp): Masked {
   return { code, text };
 }
 
-interface Call {
+export interface Call {
   /** What it is called on, as it is written: `$this->orders`, `Order::query()->where(...)`. Empty for a function. */
   on: string;
   onText: string;
@@ -116,7 +116,7 @@ interface Call {
 }
 
 /** Where the expression that ends before `at` begins. */
-function startOf(code: string, at: number): number {
+export function startOf(code: string, at: number): number {
   let i = at;
   for (;;) {
     while (i > 0 && /\s/.test(code[i - 1] ?? "")) i--;
@@ -155,7 +155,7 @@ function callsIn(piece: Masked): Call[] {
 }
 
 /** The names in an expression, without what is in its brackets: `$user`, `roles()`. */
-function partsOf(on: string): string[] {
+export function partsOf(on: string): string[] {
   let depth = 0;
   let flat = "";
   for (const c of on) {
@@ -168,9 +168,9 @@ function partsOf(on: string): string[] {
 }
 
 /** `before`: middleware. `start`: a service provider, which mostly tells packages what to do later. */
-type Mode = "route" | "before" | "start";
+export type Mode = "route" | "before" | "start";
 
-interface Step {
+export interface Step {
   file: PhpFile;
   piece: Masked;
   /** What `$this` is, which may be a class that extends the one that the method stands in. */
@@ -179,9 +179,30 @@ interface Step {
   owner?: PhpClass | undefined;
 }
 
-class LaravelReader {
-  private readonly index: PhpIndex;
-  private readonly views: Map<string, SourceFile>;
+/** What a call is made on, for a framework that adds to the rules: see `special`. */
+export interface Called extends Call {
+  step: Step;
+  piece: Masked;
+  mode: Mode;
+  parts: string[];
+  /** The classes that it may be called on, by name. */
+  names: string[];
+  isStatic: boolean;
+  /** It stands in an installed package. */
+  outside: boolean;
+  own: Own;
+  said: (verb: string, table?: string) => string;
+  write: (verb: string, table: string, said: string) => void;
+  follow: (steps: Step[]) => boolean;
+  typeOf: (on: string) => { names: string[]; itself: boolean };
+  /** A job, by its class: what it does is followed. */
+  sentOn: (name: string) => boolean;
+}
+
+/** Reads what PHP code does. The rules are Laravel's, and another framework adds its own (yii-changes.ts). */
+export class LaravelReader {
+  protected readonly index: PhpIndex;
+  protected readonly views: Map<string, SourceFile>;
   private readonly most: number;
   private readonly steps = new Map<Masked, Map<PhpClass | undefined, Step>>();
   private readonly done = new Map<string, Map<Step, Own & { next: Step[] }>>();
@@ -236,7 +257,7 @@ class LaravelReader {
   }
 
   /** What a template draws: other templates, and components with a class of their own. */
-  private drawn(file: string): Step[] {
+  protected drawn(file: string): Step[] {
     const text = (this.views.get(file)?.text ?? "").replace(/\{\{--[\s\S]*?--\}\}/g, "");
     const next: Step[] = [];
     for (const match of text.matchAll(/@(?:extends|include|includeIf|component|each)\s*\(\s*['"]([\w.\-:/]+)['"]|@include(?:When|Unless)\s*\([^'"]*,\s*['"]([\w.\-:/]+)['"]/g)) next.push(...this.view(match[1] ?? match[2] ?? ""));
@@ -292,7 +313,36 @@ class LaravelReader {
   }
 
   /** The users of the app, whatever their model is called. */
-  private readonly users = () => [...this.index.classes.values()].filter((one) => /\\User$/.test(`\\${one.name}`) && one.kind === "class").map((one) => one.name);
+  protected users(): string[] {
+    return [...this.index.classes.values()].filter((one) => /\\User$/.test(`\\${one.name}`) && one.kind === "class").map((one) => one.name);
+  }
+
+  /** The code as a GET comes to it. */
+  protected prepare(step: Step): Masked {
+    return onlyGet(step.piece);
+  }
+
+  /** What an expression is, where the framework knows more than the code says. */
+  protected typeBy(parts: string[], text: string): { names: string[]; itself: boolean } | null {
+    void [parts, text];
+    return null;
+  }
+
+  /** What else runs because of a call, whatever it does itself. */
+  protected also(call: Called): Step[] {
+    void call;
+    return [];
+  }
+
+  /** A call that the framework has rules of its own for. True: nothing more is asked about it. */
+  protected special(call: Called): boolean {
+    void call;
+    return false;
+  }
+
+  /** The methods that run when a job is taken from the queue, and when an object is made. */
+  protected readonly jobMethods: string[] = ["handle"];
+  protected readonly madeMethods: string[] = ["__construct"];
 
   /** Everything that runs from these steps. */
   visit(first: Step[], mode: Mode = "route"): Visit {
@@ -323,7 +373,7 @@ class LaravelReader {
 
   private readStep(step: Step, mode: Mode): Own & { next: Step[] } {
     const { file, self, owner } = step;
-    const piece = withoutClosures(onlyGet(step.piece), KEPT);
+    const piece = withoutClosures(this.prepare(step), KEPT);
     const own: Own = { writes: [], passed: [] };
     const next: Step[] = [];
     if (this.views.has(file.path)) next.push(...this.drawn(file.path));
@@ -340,8 +390,10 @@ class LaravelReader {
     const short = (name: string) => name.split("\\").at(-1) ?? name;
 
     /** What an expression may be: the classes by name, and whether the last part of it is that object itself. */
-    const typeOf = (on: string): { names: string[]; itself: boolean } => {
+    const typeOf = (on: string, onText = on): { names: string[]; itself: boolean } => {
       const parts = partsOf(on);
+      const known = this.typeBy(parts, onText);
+      if (known) return known;
       const root = parts[0] ?? "";
       const made = /^\(?\s*new\s+([\w\\]+)/.exec(on)?.[1] ?? /^(?:app|resolve)\s*\(\s*([\w\\]+)\s*::\s*class/.exec(on)?.[1];
       if (made) return { names: [fullName(file, made)], itself: parts.length === 1 };
@@ -369,7 +421,7 @@ class LaravelReader {
         const method = each.methods.get("handle") ?? each.methods.get("__invoke");
         return method !== undefined && [...this.typed(method.params, each.file).values()].flat().some((type) => type.toLowerCase() === name.toLowerCase());
       });
-      return [follow(this.methods(one, "handle")), ...listeners.map((each) => follow(this.methods(each, each.methods.has("handle") ? "handle" : "__invoke")))].includes(true) || one !== undefined;
+      return [...this.jobMethods.map((each) => follow(this.methods(one, each))), ...listeners.map((each) => follow(this.methods(each, each.methods.has("handle") ? "handle" : "__invoke")))].includes(true) || one !== undefined;
     };
 
     for (const { on, onText, name, args, at } of callsIn(piece)) {
@@ -384,7 +436,7 @@ class LaravelReader {
         continue;
       }
       const parts = partsOf(on);
-      const { names, itself } = typeOf(on);
+      const { names, itself } = typeOf(on, onText);
       const found = names.flatMap((one) => this.index.find(one) ?? []);
       const classes = found.filter((one) => phpPackageOf(one.file.path) === null);
       const root = short(parts[0] ?? "").replace("()", "");
@@ -398,6 +450,9 @@ class LaravelReader {
         return `${paid ? "payment: " : ""}${shown.replace(/\(\)/g, "").replace(/[^\w$>:\-]/g, "").slice(0, 60)}${isStatic || /^[A-Z\\]/.test(parts[0] ?? "") ? "::" : "->"}${verb}${table ? `(${table.slice(0, 60)})` : ""}`;
       };
 
+      const called: Called = { on, onText, name, args, at, step, piece, mode, parts, names, isStatic, outside, own, said, write, follow, typeOf, sentOn };
+      follow(this.also(called));
+
       // The app's own code, if it has this method. What it does there is what counts.
       let known = false;
       for (const one of found) {
@@ -409,6 +464,7 @@ class LaravelReader {
         }
       }
       if (known && itself) continue;
+      if (this.special(called)) continue;
       if (isStatic && SENDS_ON.test(name) && classes[0] && sentOn(classes[0].name)) continue;
       if (SENDS_ON.test(name) && /^(?:Artisan|Process)$/.test(root)) {
         own.writes.push(`${root}::${name}`);
@@ -494,7 +550,7 @@ class LaravelReader {
       if (DISPATCHES.test(before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.length - 300) + 1))) sentOn(full);
       if (/^Symfony\\Component\\Process\\/.test(full)) own.writes.push("Process::run");
       if (!one) continue;
-      follow([...this.methods(one, "__construct")]);
+      follow(this.madeMethods.flatMap((each) => this.methods(one, each)));
       if (this.index.ancestors(one).some((name) => /JsonResource|ResourceCollection|Responsable|View\\Component/.test(name))) follow(["toArray", "toResponse", "render"].flatMap((name) => this.methods(one, name)));
     }
     // `[$this, 'method']`, handed to something that calls it.
@@ -568,8 +624,22 @@ export interface LaravelSource {
 /** A write that more routes than this come to is listed once. */
 const MOST_APART = 10;
 
+/** One function that many routes come to is one decision, and not one for each route: it is listed by its file. */
+export function shareCommon(places: Map<string, Place>, add: (place: string, file: string, visit: Visit, route: SourceRoute) => unknown): void {
+  const common = new Map<string, Place[]>();
+  for (const place of places.values()) if (place.place !== place.file) for (const write of place.writes) common.set(write, [...(common.get(write) ?? []), place]);
+  for (const [write, at] of common) {
+    if (at.length <= MOST_APART) continue;
+    const file = write.slice(write.lastIndexOf(" in ") + 4);
+    for (const place of at) {
+      for (const route of place.routes) add(file, file, { writes: [write], passed: [], cut: false }, route);
+      place.writes = place.writes.filter((one) => one !== write);
+    }
+  }
+}
+
 /** Can one address fit both? */
-function meet(a: SourceRoute, b: SourceRoute): boolean {
+export function meet(a: SourceRoute, b: SourceRoute): boolean {
   const [left = [], right = []] = [a, b].map((one) => one.template.split("/").filter(Boolean));
   const [fixedLeft, fixedRight] = [a.rest ? left.length - 1 : left.length, b.rest ? right.length - 1 : right.length];
   if (!a.rest && !b.rest && left.length !== right.length) return false;
@@ -672,17 +742,7 @@ export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, i
     }
   }
 
-  // One function that many routes come to is one decision, and not one for each route: it is listed by its file.
-  const common = new Map<string, Place[]>();
-  for (const place of places.values()) if (place.place !== place.file) for (const write of place.writes) common.set(write, [...(common.get(write) ?? []), place]);
-  for (const [write, at] of common) {
-    if (at.length <= MOST_APART) continue;
-    const file = write.slice(write.lastIndexOf(" in ") + 4);
-    for (const place of at) {
-      for (const route of place.routes) add(file, file, { writes: [write], passed: [], cut: false }, route);
-      place.writes = place.writes.filter((one) => one !== write);
-    }
-  }
+  shareCommon(places, add);
 
   const gets = new Map(opened.map(({ route, gets: list }) => [route, list]));
   return {

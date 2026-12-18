@@ -11,11 +11,13 @@ export const sayPlaces = ({ covers, places }: { covers: number; places: string[]
 export function sourceSentences(source: SourceSummary): string[] {
   if (source.state !== "read") {
     return [
-      source.state === "none" ? "No source code was available: the project has no source folder." : "No routes of Next.js or Laravel were found in the source folder. Other frameworks are not read yet.",
+      source.state === "none" ? "No source code was available: the project has no source folder." : "No routes of Next.js, Laravel or Yii 2 were found in the source folder. Other frameworks are not read.",
       "So the scan went by the names in addresses and by what links say. That narrows the risk of opening an address that changes something under a harmless name. It does not rule it out.",
     ];
   }
-  const { places = source.changing, lapsed = [], unfinished = [], rewrites, laravel, letThroughTotal = 0, letThrough = [], packages } = source;
+  const { places = source.changing, lapsed = [], unfinished = [], rewrites, laravel, yii, letThroughTotal = 0, letThrough = [], packages } = source;
+  const php = laravel ?? yii;
+  const framework = laravel ? "Laravel" : "Yii";
   // Middleware can run for addresses that are no route, so a place can be refused where no route is.
   const nothing = source.changing === 0 && places === 0;
   return [
@@ -28,10 +30,12 @@ export function sourceSentences(source: SourceSummary): string[] {
     ...(rewrites?.elsewhere ? [`Rewrites to another system, whose source is not here: ${rewrites.elsewhere}.`] : []),
     ...(rewrites?.unclear ? [`Rewrites in next.config that could not be understood: ${rewrites.unclear}. Where they lead is not known.`] : []),
     ...(rewrites?.middleware ? ["The middleware sends some addresses on to others by itself. Where they lead is not known."] : []),
-    ...(laravel?.crowded ? ["That is more than the proxy can be told, so it refused every address. Allow what many routes share, if it is harmless, and scan again."] : []),
-    ...(laravel?.missed ? [`Laravel routes that were not fully understood: ${laravel.missed} (${laravel.missedList.join("; ")}${laravel.missed > laravel.missedList.length ? "; and more" : ""}). Some addresses can be missing or different.`] : []),
-    ...(laravel?.elsewhere ? [`Laravel routes whose code is in an installed package, and was not read: ${laravel.elsewhere}.`] : []),
+    ...(php?.crowded ? ["That is more than the proxy can be told, so it refused every address. Allow what many routes share, if it is harmless, and scan again."] : []),
+    ...(yii && yii.apps.length > 1 ? [`The folder holds ${yii.apps.length} applications: ${yii.apps.map((one) => one || "the folder itself").join(", ")}. Which one runs on the target is not known, so the pages of all of them are listed and guarded.`] : []),
+    ...(php?.missed ? [`${framework} routes that were not fully understood: ${php.missed} (${php.missedList.join("; ")}${php.missed > php.missedList.length ? "; and more" : ""}). Some addresses can be missing or different.`] : []),
+    ...(php?.elsewhere ? [`${framework} routes whose code is in an installed package, and was not read: ${php.elsewhere}.`] : []),
     ...(laravel && laravel.packages.length > 0 ? [`Installed packages that can add routes of their own, which are not in this list: ${laravel.packages.join(", ")}.`] : []),
+    ...(yii && yii.packages.length > 0 ? [`Modules from installed packages, whose pages are not in this list: ${yii.packages.join(", ")}.`] : []),
     ...(source.unread > 0 ? [`Source files that could not be read: ${source.unread} (${source.unreadFiles.join(", ")}${source.unread > source.unreadFiles.length ? ", and more" : ""}).`] : []),
     ...(source.cut ? ["The folder has more files than are read, so routes can be missing."] : []),
     ...(packages?.unread.length ? [`Installed packages of which some code could not be followed: ${packages.unread.join(", ")}. What is called there goes by its name.`] : []),

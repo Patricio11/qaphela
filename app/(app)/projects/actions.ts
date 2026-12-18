@@ -13,7 +13,7 @@ import { logAction } from "@/lib/audit";
 import { systemClock } from "@/lib/clock";
 import { rememberProject } from "@/lib/project";
 
-const STACKS = ["", "Next.js", "Laravel", "Other"] as const;
+const STACKS = ["", "Next.js", "Laravel", "Yii", "Other"] as const;
 
 export interface ProjectInput {
   id?: string;

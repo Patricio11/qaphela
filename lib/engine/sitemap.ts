@@ -1,5 +1,5 @@
 import { inScope, type Scope } from "@/lib/scope";
-import { routeTemplate } from "./fingerprint";
+import { pageTemplate } from "./fingerprint";
 import type { SiteMapEntry, SiteMapKind } from "./types";
 
 /**
@@ -147,7 +147,7 @@ export function scanSeeds(entries: SiteMapEntry[], limit: number): SiteMapEntry[
   for (const entry of entries) {
     if (entry.method !== "GET" || entry.kind === "script" || entry.kind === "asset") continue;
     if (entry.statusCode !== null && (entry.statusCode === 404 || entry.statusCode >= 500)) continue;
-    const key = `${routeTemplate(entry.url)}?${entry.params.join("&")}`;
+    const key = `${pageTemplate(entry.url)}?${entry.params.join("&")}`;
     if (seen.has(key)) continue;
     seen.add(key);
     seeds.push(entry);

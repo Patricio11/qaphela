@@ -13,6 +13,7 @@ const STACK_OPTIONS = [
   { value: "none", label: "Not set" },
   { value: "Next.js", label: "Next.js" },
   { value: "Laravel", label: "Laravel" },
+  { value: "Yii", label: "Yii" },
   { value: "Other", label: "Other" },
 ];
 

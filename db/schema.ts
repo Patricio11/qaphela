@@ -193,6 +193,8 @@ export type SourceSummary = {
   rewrites?: { elsewhere: number; unclear: number; middleware: boolean };
   /** Only of a Laravel app. `missed`: route definitions that were not understood. `elsewhere`: routes whose code is not in the repository. `packages`: installed ones that add routes themselves. `crowded`: more to refuse than the proxy can be told, so it refuses every address. */
   laravel?: { missed: number; missedList: string[]; elsewhere: number; packages: string[]; crowded: boolean };
+  /** The same of a Yii app. `packages`: its modules whose code is in an installed package. `apps`: the folders that each hold an application. */
+  yii?: { missed: number; missedList: string[]; elsewhere: number; packages: string[]; crowded: boolean; apps: string[] };
   /** Installed packages whose code was followed, and those where some of it could not be. Absent on scans from before they were read. */
   packages?: { read: number; unread: string[] };
   unread: number;

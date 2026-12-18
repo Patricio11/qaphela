@@ -1,4 +1,4 @@
-import { routeTemplate } from "./fingerprint";
+import { routeParam, routeTemplate } from "./fingerprint";
 import { matchesTemplate, type SourceRoute } from "./routes";
 
 /** The small judgements the access control engine (access.ts) is made of. Pure, and tested one by one. */
@@ -75,8 +75,8 @@ const segmentsOf = (pathname: string) => pathname.split("/").filter(Boolean);
 export function identifiers(request: ReadRequest, names: ReadonlySet<string>, source: SourceRoute[] = []): Identifier[] {
   const parsed = new URL(request.url);
   const found: Identifier[] = [];
-  const route = source.some((s) => s.template === parsed.pathname) ? undefined : source.find((s) => s.template.includes("{") && matchesTemplate(s.template, parsed.pathname));
-  const wanted = segmentsOf(route?.template ?? "");
+  const route = source.some((s) => s.template === parsed.pathname) ? undefined : source.find((s) => s.template.includes("{") && matchesTemplate(s.template, parsed.pathname + parsed.search));
+  const wanted = segmentsOf(route?.template.split("?")[0] ?? "");
   segmentsOf(parsed.pathname).forEach((segment, i) => {
     const value = decodeUrl(segment);
     if (looksLikeId(value) || names.has(value) || wanted[i]?.startsWith("{")) found.push({ where: "path", at: String(i), value, kind: kindOf(value) });
@@ -104,7 +104,8 @@ export function namedApart(a: string, b: string): [string, string] | null {
 export function routeOf(url: string, ids: Identifier[]): string {
   const inPath = new Set(ids.filter((id) => id.where === "path").map((id) => id.at));
   const path = segmentsOf(new URL(url).pathname).map((segment, i) => (inPath.has(String(i)) ? "{id}" : segment)).join("/");
-  const query = [...new Set(ids.filter((id) => id.where === "query").map((id) => `${id.at}={id}`))].sort().join("&");
+  const named = routeParam(url);
+  const query = [...(named ? [named] : []), ...[...new Set(ids.filter((id) => id.where === "query").map((id) => `${id.at}={id}`))].sort()].join("&");
   return `/${path}${query ? `?${query}` : ""}`;
 }
 

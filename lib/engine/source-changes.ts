@@ -265,6 +265,9 @@ const ADDS = /^(?:insert|insertInto|insertOne|insertMany|create|createMany|creat
 /** The same in Laravel. `restore` and `sync` are not among them: they undo or take away. */
 const LARAVEL_ADDS = /^(?:insertOrIgnore|insertGetId|insertUsing|updateOrCreate|updateOrInsert|updateExistingPivot|firstOrCreate|createOrFirst|createOrUpdate|(?:force)?create(?:Many)?(?:Quietly)?|(?:save|update)(?:Quietly|OrFail)|saveMany(?:Quietly)?|(?:in|de)crement(?:Quietly|Each)|touch(?:Quietly)?|push|syncWithoutDetaching|attach|markAsRead|markAsUnread)$/;
 
+/** The same in Yii. */
+const YII_ADDS = /^(?:updateAttributes|updateAll|updateCounters|updateAllCounters|batchInsert)$/;
+
 /**
  * May a person allow this write on a visit? A new row or a changed one, such as a counter. Never what takes
  * something away, pays, sends a message or changes another system, and never what cannot be told (Rule 7).
@@ -274,7 +277,7 @@ export function mayAllow(write: string): boolean {
   if (what.startsWith("SQL ")) return /^SQL (?:INSERT|UPDATE) [\w$.]+$/.test(what);
   const parts = what.replace(/\([^()]*\)$/, "").split(/\.|::|->/);
   const verb = parts.at(-1) ?? "";
-  return parts.length > 1 && (ADDS.test(verb) || LARAVEL_ADDS.test(verb)) && !/^payment: |stripe|resend|mail|transporter|sendgrid|twilio/i.test(what);
+  return parts.length > 1 && (ADDS.test(verb) || LARAVEL_ADDS.test(verb) || YII_ADDS.test(verb)) && !/^payment: |stripe|resend|mail|transporter|sendgrid|twilio/i.test(what);
 }
 
 /**
@@ -660,7 +663,8 @@ export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewr
     const except = routes.filter((other) => !guarded.has(other.template) && !(files && other.template.includes("{")) && wins(other, one)).map(pattern).slice(0, MOST_EXCEPT);
     return except.length > 0 ? { except } : {};
   };
-  const own = [...guarded.values()].map((route): SourceChange => ({ ...pattern(route), why: why.get(route) ?? "", ...exceptFor(route) }));
+  const named = ({ query, unless }: SourceRoute) => ({ ...(query ? { query } : {}), ...(unless ? { unless } : {}) });
+  const own = [...guarded.values()].map((route): SourceChange => ({ ...pattern(route), ...named(route), why: why.get(route) ?? "", ...exceptFor(route) }));
   const led = rewrites.list.flatMap((rewrite) =>
     own.flatMap((change): SourceChange[] => {
       const from = ledTo(rewrite, change);
@@ -679,7 +683,8 @@ export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewr
 export function fitChanges(changes: SourceChange[], limit = 90_000): SourceChange[] {
   const fits = (list: SourceChange[]) => Buffer.byteLength(JSON.stringify(list)) <= limit;
   if (fits(changes)) return changes;
-  const strict = changes.map(({ route, rest, why }) => ({ route, why, ...(rest ? { rest } : {}) }));
+  // `query` stays: without it, pages that a parameter names would be opened.
+  const strict = changes.map(({ route, rest, query, why }) => ({ route, why, ...(rest ? { rest } : {}), ...(query ? { query } : {}) }));
   if (fits(strict)) return strict;
   const short = strict.map((one) => ({ ...one, why: "see the scan page" }));
   if (fits(short)) return short;

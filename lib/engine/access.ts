@@ -276,7 +276,7 @@ class Comparison {
     const key = this.keyOf(clean);
     let candidate = this.candidates.get(key);
     if (!candidate) {
-      const file = extra.sourceFile ?? this.input.source.find((s) => matchesTemplate(s.template, url.pathname))?.file ?? null;
+      const file = extra.sourceFile ?? this.input.source.find((s) => matchesTemplate(s.template, url.pathname + url.search))?.file ?? null;
       candidate = { ...clean, key, route: "", ids: [], source, sourceFile: file, answered: new Set(), by: new Set(), owners: new Map(), variantOf: extra.variantOf };
       this.describe(candidate);
       this.candidates.set(key, candidate);
@@ -506,7 +506,7 @@ class Comparison {
     }
     for (const route of source) {
       const name = rowName(route);
-      if (!route.methods.includes("GET") || rows.length >= MAX_ROUTES || groups.has(name) || rows.some((row) => matchesTemplate(route.template, row.route.split("?")[0] ?? ""))) continue;
+      if (!route.methods.includes("GET") || rows.length >= MAX_ROUTES || groups.has(name) || rows.some((row) => matchesTemplate(route.template, row.route))) continue;
       const detail = route.changes ? `Its source changes something when it is opened (${route.changes}), so it was not opened.` : looksLikeAction(route.template) ? "Its name says it does something and nothing links to it, so it was not opened." : route.template.includes("{") ? "No test account is known to have a record here." : null;
       if (!detail) continue;
       rows.push({

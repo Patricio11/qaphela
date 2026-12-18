@@ -128,6 +128,10 @@ export interface RoutePattern {
 /** A route that the source says changes something when it is only opened. `except`: routes that the application chooses before this one. */
 export interface SourceChange extends RoutePattern {
   why: string;
+  /** The application also takes the route from this parameter, as Yii does: `/index.php?r=order/view`. */
+  query?: string;
+  /** The page that opens when this parameter names no other one. */
+  unless?: string;
   except?: RoutePattern[];
 }
 
@@ -148,11 +152,30 @@ function matches({ route, rest }: RoutePattern, have: string[], same: (a: string
   return fixed.every((segment, i) => segment.startsWith("{") || same(segment, have[i] ?? ""));
 }
 
+/** What a parameter of the query says, each time that it is there. The name as PHP comes to see it: spaces before it and what follows a null byte are not part of it. */
+function valuesOf(path: string, name: string): string[][] {
+  const at = path.indexOf("?");
+  if (at < 0) return [];
+  return (path.slice(at + 1).split("#")[0] ?? "").split(/[&;]/).flatMap((pair) => {
+    const [given = "", ...value] = pair.split("=");
+    const said = decodedPath(given.replace(/\+/g, " ")).split("\0")[0] ?? "";
+    return said.trimStart() === name ? [segmentsOf(value.join("=").replace(/\+/g, " ").trim())] : [];
+  });
+}
+
 /** Why the source says that opening this address changes something, or null. */
 export function sourceReason(changes: SourceChange[], path: string): string | null {
   if (changes.length === 0) return null;
   const have = segmentsOf(path);
   // In any case for a refusal, and exactly for an exception: when in doubt, it is not opened.
-  const found = changes.find((one) => matches(one, have, (a, b) => a.toLowerCase() === b.toLowerCase()) && !one.except?.some((other) => matches(other, have, (a, b) => a === b)));
+  const anyCase = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const named = ({ query }: SourceChange) => (query === undefined ? [] : valuesOf(path, query));
+  const elsewhere = ({ unless }: SourceChange) => {
+    const values = unless === undefined ? [] : valuesOf(path, unless);
+    return values.length > 0 && values.every((value) => value.length > 0);
+  };
+  const found = changes.find(
+    (one) => named(one).some((value) => value.length > 0 && matches(one, value, anyCase)) || (matches(one, have, anyCase) && !elsewhere(one) && !one.except?.some((other) => matches(other, have, (a, b) => a === b))),
+  );
   return found ? `its source changes something (${found.why})` : null;
 }

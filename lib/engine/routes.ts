@@ -21,6 +21,9 @@ export interface SourceRoute {
   kind: "page" | "handler";
   /** `[...slug]`: the last part takes any number of segments, and as `[[...slug]]` ("any") also none. */
   rest?: "some" | "any";
+  /** The parameter that can name this route instead of the path, and the one that must name no other: see `SourceChange`. */
+  query?: string;
+  unless?: string;
   /** What its source changes when it is only opened (source-changes.ts). Such a route is listed and not opened. */
   changes?: string;
 }
@@ -82,9 +85,18 @@ export function nextRoutes(files: SourceFile[], basePath = ""): SourceRoute[] {
 /** The `basePath` in a Next.js config, when it is written there as plain text. */
 export const nextBasePath = (config: string): string => /\bbasePath\s*:\s*["'`](\/[\w./-]+)["'`]/.exec(config)?.[1] ?? "";
 
-/** Does an address belong to a route template? A dynamic segment takes exactly one segment. */
-export function matchesTemplate(template: string, pathname: string): boolean {
-  const want = template.split("/").filter(Boolean);
+/**
+ * Does an address, a path with or without its query, belong to a route template? A dynamic segment takes
+ * exactly one segment. Where the template has a fixed parameter, as `/index.php?r=order/view`, the address must have it too.
+ */
+export function matchesTemplate(template: string, address: string): boolean {
+  const [route = "", asked] = template.split("?");
+  const [pathname = "", query] = address.split("?");
+  if (asked !== undefined) {
+    const given = new URLSearchParams(query ?? "");
+    for (const [name, value] of new URLSearchParams(asked)) if (!value.startsWith("{") && given.get(name) !== value) return false;
+  }
+  const want = route.split("/").filter(Boolean);
   const have = pathname.split("/").filter(Boolean);
   return want.length === have.length && want.every((segment, i) => segment.startsWith("{") || segment === have[i]);
 }

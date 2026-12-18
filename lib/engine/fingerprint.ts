@@ -34,6 +34,16 @@ function isIdSegment(segment: string): boolean {
 }
 
 /**
+ * `r=order/view`, where a parameter names the page, as in a Yii app without pretty addresses. Null: none does.
+ * Such pages all have one path, and are still different routes.
+ */
+export function routeParam(urlOrPath: string): string | null {
+  const query = /\?([^#]*)/.exec(urlOrPath)?.[1];
+  const value = query === undefined ? null : new URLSearchParams(query).get("r");
+  return value !== null && /^[a-z][\w-]*(?:\/[a-z][\w-]*){1,4}$/i.test(value) ? `r=${value}` : null;
+}
+
+/**
  * Turn a URL or a path into its route template: `/users/123/orders/9f0c...` becomes
  * `/users/{id}/orders/{id}`. The query string and fragment are dropped.
  */
@@ -55,6 +65,12 @@ export function routeTemplate(urlOrPath: string): string {
     return isIdSegment(decoded) ? "{id}" : s;
   });
   return "/" + templated.join("/");
+}
+
+/** The same with the parameter that names the page. To tell pages apart only: the identity of a finding never holds it, because that would lose every stored one. */
+export function pageTemplate(urlOrPath: string): string {
+  const named = routeParam(urlOrPath);
+  return routeTemplate(urlOrPath) + (named ? `?${named}` : "");
 }
 
 /** Repo-relative, forward slashes, no leading `./`. */

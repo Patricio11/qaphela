@@ -188,7 +188,7 @@ const MOST_LISTED = 50;
 /** For the scan page: what the guard knew from the source, and what it did not. */
 export function summariseSource(reading: SourceReading | undefined): SourceSummary {
   if (!reading) return { state: "none", routes: 0, changing: 0, changingRoutes: [], unread: 0, unreadFiles: [], cut: false };
-  const { routes, places, allowed, lapsed, rewrites, laravel, unread, packages, cut } = reading;
+  const { routes, places, allowed, lapsed, rewrites, laravel, yii, unread, packages, cut } = reading;
   const ok = new Set(allowed.map((one) => one.place));
   const refused = places.filter((one) => one.writes.length > 0 && !ok.has(one.place));
   // What every page shares comes first: allowing or changing it there settles the most.
@@ -209,6 +209,7 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
     unfinished: places.filter((one) => one.cut).map((one) => one.place).slice(0, MOST_LISTED),
     rewrites,
     ...(laravel ? { laravel: { missed: laravel.missed.length, missedList: laravel.missed.slice(0, 10), elsewhere: laravel.elsewhere, packages: laravel.packages, crowded: laravel.crowded } } : {}),
+    ...(yii ? { yii: { missed: yii.missed.length, missedList: yii.missed.slice(0, 10), elsewhere: yii.elsewhere, packages: yii.packages, crowded: yii.crowded, apps: yii.apps } } : {}),
     packages: { read: packages.read.length, unread: packages.unread.slice(0, MOST_LISTED) },
     unread: unread.length,
     unreadFiles: unread.slice(0, MOST_LISTED),

@@ -19,7 +19,7 @@ describe("what a scan says about the source", () => {
     expect(said()).toContain("No source code was available");
     expect(said()).toContain("It does not rule it out.");
     const empty = said({});
-    expect(empty).toContain("Other frameworks are not read yet.");
+    expect(empty).toContain("Other frameworks are not read.");
     expect(empty).toContain("It does not rule it out.");
   });
   it("says with source what was read, what was not, and still promises nothing", () => {
