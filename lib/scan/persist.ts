@@ -57,6 +57,8 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         references: draft.references,
         ...(draft.cvssVector ? { cvssVector: draft.cvssVector } : {}),
         ...(draft.verification ? { verification: draft.verification } : {}),
+        // Only when the catalogue was looked up: a scan that could not fetch it takes no mark away.
+        ...(draft.knownExploited !== undefined ? { knownExploited: draft.knownExploited } : {}),
       };
 
       let findingId: string;

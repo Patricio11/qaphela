@@ -1,6 +1,7 @@
 import type { OsvReport, OsvVulnerability } from "@/lib/runners/osv-scanner";
 import type { TrivyMisconfiguration, TrivyReport, TrivyVulnerability } from "@/lib/runners/trivy";
 import { fingerprint, normalisePath } from "../fingerprint";
+import { cvesIn } from "../kev";
 import { redactSecrets } from "../redact";
 import { type ObservationDraft, SEVERITIES, type Severity } from "../types";
 
@@ -166,6 +167,7 @@ function draftOf(seen: Seen, files: string[]): ObservationDraft {
     references: [...new Set(seen.references)].slice(0, MOST_REFERENCES),
     ...(seen.cvssVector ? { cvssVector: seen.cvssVector } : {}),
     evidence: { kind: "package", name: seen.name, version: seen.version, ...(fix.fixedVersion ? { fixedVersion: fix.fixedVersion } : {}), advisory },
+    cves: cvesIn(seen.ids),
   };
 }
 

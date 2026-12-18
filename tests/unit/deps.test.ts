@@ -95,11 +95,11 @@ describe("the state of the databases", () => {
 
   it("reads what the volume holds", () => {
     const state = parseDbState('trivy {"Version":2,"NextUpdate":"2026-12-19T01:19:06Z","UpdatedAt":"2026-12-18T01:19:06.3Z","DownloadedAt":"2026-12-18T03:15:43.1Z"}\nosv npm 2026-12-18T03:26:10Z\nosv crates.io 2026-12-17T03:26:10Z\nosv Go yesterday\n');
-    expect(state).toEqual({ trivy: { updatedAt: "2026-12-18T01:19:06.3Z", downloadedAt: "2026-12-18T03:15:43.1Z" }, osv: { npm: "2026-12-18T03:26:10Z", "crates.io": "2026-12-17T03:26:10Z" } });
+    expect(state).toEqual({ kev: null, trivy: { updatedAt: "2026-12-18T01:19:06.3Z", downloadedAt: "2026-12-18T03:15:43.1Z" }, osv: { npm: "2026-12-18T03:26:10Z", "crates.io": "2026-12-17T03:26:10Z" } });
   });
 
   it("an empty volume has nothing", () => {
-    expect(parseDbState("trivy \n")).toEqual({ trivy: null, osv: {} });
+    expect(parseDbState("trivy \n")).toEqual({ kev: null, trivy: null, osv: {} });
     expect(parseTrivyMetadata("{}")).toBeNull();
     expect(parseTrivyMetadata("not json")).toBeNull();
   });
@@ -121,7 +121,7 @@ describe("the state of the databases", () => {
 describe("what the tools read", () => {
   it("Trivy read the project's three lockfiles and no other", () => {
     expect(trivy.files.map((one) => [one.file, one.type, one.packages])).toEqual([
-      ["composer.lock", "composer", 2],
+      ["composer.lock", "composer", 5],
       ["package-lock.json", "npm", 2],
       ["tools/package-lock.json", "npm", 1],
     ]);
@@ -159,7 +159,11 @@ describe("observations of packages", () => {
   it("the same advisory from both tools is one finding", () => {
     const byTitle = new Map(fromTrivy.map((one) => [one.title, one.fingerprint]));
     expect(fromOsv.length).toBeGreaterThan(10);
-    for (const one of fromOsv) expect(byTitle.get(one.title), one.title).toBe(one.fingerprint);
+    // Each tool also knows advisories that the other does not. Where both name one, it is the same finding.
+    const shared = fromOsv.filter((one) => byTitle.has(one.title));
+    expect(shared.length).toBeGreaterThan(fromOsv.length * 0.8);
+    for (const one of shared) expect(byTitle.get(one.title), one.title).toBe(one.fingerprint);
+    expect(new Set(fromOsv.map((one) => one.fingerprint)).size).toBe(fromOsv.length);
   });
 
   it("nothing from node_modules or vendor is reported", () => {

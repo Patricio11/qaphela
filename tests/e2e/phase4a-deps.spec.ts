@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, writePlantedRepo } from "../fixtures/planted-repo.mjs";
+import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, PLANTED_EXPLOITED, writePlantedRepo } from "../fixtures/planted-repo.mjs";
 import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
@@ -11,7 +11,8 @@ import { createProject, leftovers, query, registerTarget, removeProject, scanSta
  * folder has packages with advisories that have been public for years, and lockfiles in `node_modules`
  * and `vendor` that are not the project's own.
  *
- * It needs the internet once a day: the databases of advisories are fetched when they are older.
+ * It needs the internet once a day: the databases of advisories and CISA's catalogue of known exploited
+ * vulnerabilities are fetched when they are older. Three of the planted advisories are in that catalogue.
  */
 
 const WITH = "E2E Phase 4A packages";
@@ -92,6 +93,23 @@ test("a Standard scan finds every planted advisory with both tools, as one findi
 
   // These steps sent nothing to the target: every request of the scan came through the proxy, from another step.
   expect(opened.length).toBeGreaterThan(0);
+
+  // What CISA lists as used in attacks is marked, and nothing else is.
+  const marked = await query<{ title: string; cve: string }>("select title, known_exploited->>'cve' as cve from findings where last_seen_scan_id = $1 and known_exploited is not null order by title", [id]);
+  expect(marked).toEqual(Object.entries(PLANTED_EXPLOITED).map(([name, cve]) => ({ title: `${name}: ${cve}`, cve })).sort((a, b) => a.title.localeCompare(b.title)));
+  expect(log).toMatch(/Compared with CISA's catalogue of known exploited vulnerabilities, as released 20\d\d-\d\d-\d\d \d\d:\d\d UTC: \d{4,} entries/);
+
+  await page.goto("/findings");
+  // They are listed first: a High one that is known to be exploited stands above a Critical one that is not.
+  const titles = await page.locator("li h3").allTextContents();
+  expect([...titles.slice(0, 3)].sort()).toEqual(marked.map((one) => one.title));
+  expect(titles.indexOf("laravel/framework: CVE-2018-15133")).toBeLessThan(titles.indexOf("minimist: CVE-2021-44906"));
+  await expect(page.getByText("Known to be exploited", { exact: true })).toHaveCount(3);
+  await page.screenshot({ path: "screenshots/phase-4/p4a-exploited-first.png" });
+  await page.getByRole("link", { name: "facade/ignition: CVE-2021-3129" }).click();
+  await expect(page.getByText("CVE-2021-3129 is in CISA's catalogue of vulnerabilities that are known to have been used in attacks, since 2023-09-18: Laravel Ignition File Upload Vulnerability. It is known to be used in ransomware campaigns.")).toBeVisible();
+  await expect(page.getByText("This is why it is listed first. It does not change the severity, and it does not say that this target was attacked.")).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-4/p4a-exploited.png", fullPage: true });
 
   await page.goto("/findings");
   await expect(page.getByText("minimist: CVE-2021-44906").first()).toBeVisible();

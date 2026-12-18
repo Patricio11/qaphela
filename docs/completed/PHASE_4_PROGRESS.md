@@ -3,7 +3,7 @@
 Phase 4 is built in two parts (ROADMAP.md). 4A comes straight after Phase 3, and 4B after Phase 5. This page records
 each item as it is built, in that order.
 
-## 4A: known vulnerabilities in the packages (built 2026-12-18, waiting for review)
+## 4A: known vulnerabilities in the packages (built and approved 2026-12-18)
 
 A project with a source folder has its packages checked on every Standard and Deep scan. Two tools read the
 lockfiles: Trivy 0.77.0 and OSV-Scanner 2.7.1, both pinned by digest. Trivy also checks Dockerfiles and
@@ -69,6 +69,8 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
   what a `pom.xml` takes from a parent that is not in the folder is not known. Only npm and Packagist were run here.
 - **A project without a lockfile** has no package checked. A `package.json` alone does not say which versions are
   installed.
+- **Each tool knows advisories that the other does not.** Such a finding has one observation. On the planted folder
+  most are known to both.
 - **An advisory with two CVE numbers** is one finding for OSV-Scanner and two for Trivy. One of the two then has
   only Trivy's observation.
 - **The two tools' findings are joined by their name only.** Joining what ZAP, nuclei and these tools say about one
@@ -76,3 +78,51 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
 - **A path with unusual characters** is not given to OSV-Scanner. Trivy still reads that lockfile.
 - **The list of known exploited flaws (CISA KEV), the SBOM, secrets and the checks of the live target** are the
   next items of 4A, and are not built.
+
+## 4A: known to be exploited (built 2026-12-18, waiting for review)
+
+CISA, the United States agency for cyber security, publishes a catalogue of vulnerabilities that somebody is known
+to have used in an attack (Known Exploited Vulnerabilities, KEV). A finding whose CVE number is in it is listed
+first, and says why. Migration 0013 adds one column, `findings.known_exploited`. No new image.
+
+### What was built
+
+- **The catalogue is fetched once a day,** from `www.cisa.gov` over https, by the container that also fetches the
+  databases of advisories. It is kept in the same volume. The certificate is checked: the same download refused three
+  test sites with a bad certificate.
+- **A download replaces the copy only when it looks like the catalogue** and is not far too large. A broken download
+  never takes a good copy away.
+- **Which findings are looked up:** every observation that names a CVE number. Trivy and OSV-Scanner name them for
+  packages, nuclei for its CVE templates, testssl.sh for the TLS flaws it knows by number.
+- **The first step of a scan that names a CVE** has the catalogue read, once for the scan, and its log says which
+  copy: when CISA released it, how many entries, when it was fetched.
+- **A finding in the catalogue** is listed first in the findings list, above any severity, with a mark "Known to be
+  exploited". Its page has a panel with the day it was added, the name and the product as CISA writes them, what CISA
+  tells United States agencies to do and by when, and whether CISA knows of its use in ransomware campaigns.
+- **No severity changes.** The panel also says that this does not mean the target was attacked.
+- **When the catalogue cannot be fetched or read,** nothing is marked in that scan, and no finding loses its mark.
+  A catalogue with nothing in it is taken for a broken one.
+
+### How it was proven
+
+- 10 new unit tests, on four entries of the catalogue as CISA wrote them. 18 safeguards were broken on purpose, one
+  at a time, and a unit test failed for each.
+- `tests/e2e/phase4a-deps.spec.ts`: three of the planted packages have an advisory in the catalogue (Laravel
+  Ignition, PHPUnit and the Laravel framework).
+  - Exactly those three findings are marked, of 60 and more.
+  - They are the first three of the findings list. The one of the Laravel framework is High, and stands above
+    Critical findings that are not in the catalogue.
+  - The page of the Ignition finding has the panel, with CISA's words and the ransomware sentence.
+  - The step's log names the copy of the catalogue: the day CISA released it and more than a thousand entries.
+- `phase3f-nuclei`, `phase2` and `phase3` were run again with it: 4, 10 and 7 tests pass.
+
+### What it still cannot do
+
+- **Only findings that name a CVE number.** What ZAP reports, and an advisory that has only a GHSA id, is not looked up.
+- **The catalogue names products, not packages.** A package is matched by its CVE number alone. A product that the
+  target runs, such as a web server, is matched only when a tool reports a CVE for it.
+- **It is one signal.** How likely an attack is (EPSS), and how all signals weigh together, is Phase 5.
+- **Not being in the catalogue says little.** CISA lists what it has evidence for, and most flaws that are used in
+  attacks on web applications are not CVEs at all.
+- **A finding that is no longer seen keeps its mark** as it was at its last scan.
+- **Not proven:** a scan on a computer that is offline. The sentences are there.

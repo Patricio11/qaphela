@@ -186,7 +186,8 @@ function filterConditions(filters: FindingFilters | undefined): (SQL | undefined
 }
 
 const SORTS = {
-  severity: [SEVERITY_RANK, asc(findings.createdAt)],
+  // What is known to be used in attacks comes first, whatever its severity (CISA's catalogue, Phase 4A).
+  severity: [sql`(${findings.knownExploited} is null)`, SEVERITY_RANK, asc(findings.createdAt)],
   newest: [desc(findings.createdAt)],
   updated: [desc(findings.updatedAt)],
   title: [asc(findings.title)],
@@ -256,6 +257,7 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     remediation: finding.remediation,
     references: finding.references,
     status: finding.status,
+    knownExploited: finding.knownExploited,
     targetName,
     isNew: filter.scanId ? finding.firstSeenScanId === filter.scanId : null,
     evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence, identity }) => ({ tool, ruleId, evidence, identity })),

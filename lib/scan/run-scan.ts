@@ -27,6 +27,8 @@ import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
+import { loadKev } from "./vuln-db";
+import { markExploited } from "@/lib/engine/kev";
 import { allowancesOf } from "./allowances";
 import { sayPlace, sayPlaces, sourceSentences } from "./source-sentences";
 import { type Allowance, mayAllow, sayWrites } from "@/lib/engine/source-changes";
@@ -420,7 +422,16 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         signal: abort.signal,
         state,
         identity: tool.identity,
-        store: (drafts: ObservationDraft[]) => persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId, identity: tool.identity?.label }, drafts),
+        store: async (drafts: ObservationDraft[]) => {
+          let marked = drafts;
+          if (drafts.some((one) => one.cves?.length)) {
+            // Once for the scan, by the first step that names a CVE. That step's log says what it was compared with.
+            state.kev ??= loadKev({ docker, clock, scanId, signal: abort.signal, say: (line) => step.logger.system(line) }).catch(() => null);
+            const list = await state.kev;
+            if (list) marked = markExploited(drafts, list);
+          }
+          return persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId, identity: tool.identity?.label }, marked);
+        },
       };
       const mark = egress.length;
       try {

@@ -149,8 +149,12 @@ login screen until Phase 11.
 - **Phase 3 is complete** (2026-12-18). What stays a limit is in `docs/completed/PHASE_3_COMPLETE.md`. Two things were
   decided against, and are not open: tests that change a UAT system (step 7 of 3F), and reading frameworks other than
   Next.js, Laravel and Yii 2.
-- **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built 2026-12-18 and waiting for review:
-  known vulnerabilities in the packages of the source, with Trivy and OSV-Scanner. What to know before changing it:
+- **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
+  vulnerabilities in the packages of the source, with Trivy and OSV-Scanner. Built 2026-12-18 and waiting for review:
+  CISA's catalogue of known exploited vulnerabilities. What to know before changing it:
+  - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
+    scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
+  - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
   - The scan of the source has **no network**. The databases of advisories are in the Docker volume `qaphela-vuln-db`
     and are fetched once a day by another container (`lib/scan/vuln-db.ts`). That one is the only container that
     reaches the internet past a scan's proxy, and it is given nothing of the project. Keep the two apart.

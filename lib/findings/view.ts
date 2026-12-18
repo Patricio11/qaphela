@@ -1,4 +1,4 @@
-import type { Category, Confidence, Evidence, FindingLocation, FindingStatus, Severity, Verification } from "@/lib/engine/types";
+import type { Category, Confidence, Evidence, FindingLocation, FindingStatus, KnownExploited, Severity, Verification } from "@/lib/engine/types";
 
 /** A finding as the list shows it: plain JSON, with the latest evidence each tool gave. */
 export interface FindingView {
@@ -15,6 +15,8 @@ export interface FindingView {
   remediation: string;
   references: string[];
   status: FindingStatus;
+  /** Its entry in CISA's catalogue of known exploited vulnerabilities, or null. */
+  knownExploited: KnownExploited | null;
   targetName: string;
   /** True when the scan being shown is the first that saw it. Null outside a scan page. */
   isNew: boolean | null;
@@ -35,7 +37,7 @@ export interface FindingFilters {
 }
 
 export const FINDING_SORTS = [
-  { value: "severity", label: "Highest severity" },
+  { value: "severity", label: "Known to be exploited, then highest severity" },
   { value: "newest", label: "First seen, newest" },
   { value: "updated", label: "Last seen, newest" },
   { value: "title", label: "Title, A to Z" },

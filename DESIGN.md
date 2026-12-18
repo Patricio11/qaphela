@@ -420,6 +420,10 @@ Rows lead with what and where. The finding page: the title and location, the sev
 reason, the confidence, the evidence block, the description, the reproduction, the remediation (and
 the AI fix if on), the references, the tools that agreed, the first and last scan it was seen in,
 and the status control. Correlated findings show both evidences in one place.
+*Built in Phase 4A:* a finding in CISA's catalogue of known exploited vulnerabilities is listed first in the default
+order, above any severity, with a plain bordered mark "Known to be exploited" and no colour of its own. Its page has
+a panel of that name above "Why this severity": the sentence, the product, what CISA asks, and that neither the
+severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
 
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,

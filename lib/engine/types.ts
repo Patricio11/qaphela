@@ -79,6 +79,22 @@ export type Evidence =
   | { kind: "package"; name: string; version: string; fixedVersion?: string; advisory?: string }
   | { kind: "text"; text: string };
 
+/** An entry of CISA's catalogue of Known Exploited Vulnerabilities, as far as a finding shows it. The words are CISA's. */
+export interface KnownExploited {
+  cve: string;
+  name: string;
+  /** The vendor and the product, as the catalogue names them. */
+  product: string;
+  /** The day it was added, `2021-12-10`. */
+  added: string;
+  /** What CISA tells United States agencies to do about it. */
+  action: string;
+  /** The day by which those agencies had to. */
+  due?: string;
+  /** True when CISA knows of its use in ransomware campaigns. */
+  ransomware: boolean;
+}
+
 export type AiNote = {
   explanation?: string;
   suggestedSeverity?: Severity;
@@ -114,4 +130,8 @@ export interface ObservationDraft {
   verification?: Verification;
   /** The label of who saw it, for a step that asks as several people. Null: nobody was signed in. */
   seenAs?: string | null;
+  /** The CVE numbers this is about, where the tool names them. */
+  cves?: string[];
+  /** Set by the scan, never by a normaliser: the catalogue's entry, or null when it was looked up and is not there. Absent: not looked up. */
+  knownExploited?: KnownExploited | null;
 }

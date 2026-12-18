@@ -10,6 +10,7 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { RichText } from "@/components/ui/rich-text";
 import { getDb } from "@/db/client";
 import { findingDetail } from "@/db/queries";
+import { sayExploited } from "@/lib/engine/kev";
 import { CATEGORY_WORD, locationText, STATUS_WORD } from "@/lib/findings/view";
 import { formatCount } from "@/lib/format";
 
@@ -65,6 +66,22 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                 <Prose text={finding.description} />
               </div>
             </Panel>
+
+            {finding.knownExploited ? (
+              <Panel>
+                <PanelHeader title="Known to be exploited" />
+                <div className="flex flex-col gap-2 px-5 py-4">
+                  <p className="break-words text-ink">{sayExploited(finding.knownExploited)}</p>
+                  {finding.knownExploited.product ? <p className="break-words text-ink-2">The catalogue names the product: {finding.knownExploited.product}.</p> : null}
+                  {finding.knownExploited.action ? (
+                    <p className="break-words text-ink-2">
+                      What CISA tells United States agencies to do{finding.knownExploited.due ? `, by ${finding.knownExploited.due}` : ""}: {finding.knownExploited.action}
+                    </p>
+                  ) : null}
+                  <p className="text-ink-2">This is why it is listed first. It does not change the severity, and it does not say that this target was attacked.</p>
+                </div>
+              </Panel>
+            ) : null}
 
             <Panel>
               <PanelHeader title="Why this severity" />

@@ -20,6 +20,7 @@ import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
   AiNote,
+  KnownExploited,
   Category,
   Confidence,
   Evidence,
@@ -567,6 +568,8 @@ export const findings = pgTable(
     remediation: text("remediation").notNull(),
     references: jsonb("references").$type<string[]>().notNull().default([]),
     status: text("status").$type<FindingStatus>().notNull().default("new"),
+    /** Its entry in CISA's catalogue of known exploited vulnerabilities, as of the last scan that looked it up. Null: not in it, or never looked up. */
+    knownExploited: jsonb("known_exploited").$type<KnownExploited>(),
     ai: jsonb("ai").$type<AiNote>(),
     firstSeenScanId: uuid("first_seen_scan_id").notNull().references(() => scans.id),
     lastSeenScanId: uuid("last_seen_scan_id").notNull().references(() => scans.id),

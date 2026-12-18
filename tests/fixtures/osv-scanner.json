@@ -8,6 +8,150 @@
    "packages": [
     {
      "package": {
+      "name": "facade/ignition",
+      "version": "2.5.1",
+      "ecosystem": "Packagist",
+      "purl": "pkg:composer/facade/ignition@2.5.1"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-4qwp-7c67-jmcc"
+       ],
+       "aliases": [
+        "CVE-2021-3129",
+        "GHSA-4qwp-7c67-jmcc"
+       ],
+       "max_severity": "9.8"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "facade/ignition",
+          "purl": "pkg:composer/facade/ignition"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.5.0"
+            },
+            {
+             "fixed": "2.5.2"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "facade/ignition",
+          "purl": "pkg:composer/facade/ignition"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.4.2"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "facade/ignition",
+          "purl": "pkg:composer/facade/ignition"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.7.0"
+            },
+            {
+             "fixed": "1.16.14"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "facade/ignition",
+          "purl": "pkg:composer/facade/ignition"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.6.15"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2021-3129"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-94"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-03-23T00:13:45Z",
+        "nvd_published_at": "2021-01-12T15:15:00Z",
+        "severity": "CRITICAL"
+       },
+       "details": "Ignition before 2.5.2, as used in Laravel and other products, allows unauthenticated remote attackers to execute arbitrary code because of insecure usage of file_get_contents() and file_put_contents(). This is exploitable on sites using debug mode with Laravel before 8.4.2.",
+       "id": "GHSA-4qwp-7c67-jmcc",
+       "modified": "2025-10-22T19:32:22.659838Z",
+       "published": "2021-03-29T20:23:46Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-3129"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/facade/ignition/pull/334"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/facade/ignition/commit/11ffca14abd22db779d90b12e193f8000f6d184b"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Unauthenticated remote code execution in Ignition"
+      }
+     ]
+    },
+    {
+     "package": {
       "name": "guzzlehttp/guzzle",
       "version": "6.5.5",
       "ecosystem": "Packagist",
@@ -210,7 +354,7 @@
         "nvd_published_at": "2022-06-27T22:15:00Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\n`Authorization` headers on requests are sensitive information. When using our Curl handler, it is possible to use the `CURLOPT_HTTPAUTH` option to specify an `Authorization` header. On making a request which responds with a redirect to a URI with a different origin, if we choose to follow it, we should remove the `CURLOPT_HTTPAUTH` and `CURLOPT_USERPWD` options before continuing, stopping curl from appending the `Authorization` header to the new request. Previously, we would only consider a change in host. Now, we consider any change in host, port or scheme to be a change in origin",
+       "details": "### Impact\n\n`Authorization` headers on requests are sensitive information. When using our Curl handler, it is possible to use the `CURLOPT_HTTPAUTH` option to specify an `Authorization` header. On making a request which responds with a redirect to a URI with a different origin, if we choose to follow it, we should remove the `CURLOPT_HTTPAUTH` and `CURLOPT_USERPWD` options before continuing, stopp",
        "id": "GHSA-25mq-v84q-4j7r",
        "modified": "2024-02-16T08:21:48.242166Z",
        "published": "2022-06-21T16:57:10Z",
@@ -226,10 +370,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/commit/1dd98b0564cb3f6bd16ce683cb755f94c10fbd82"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31090.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -278,7 +418,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nIn affected versions, the built-in cURL handlers (`CurlHandler` and `CurlMultiHandler`) put every first-class request header in cURL's origin header list (`CURLOPT_HTTPHEADER`). These handlers are the default when the PHP cURL extension is available. They move `Proxy-Authorization` to the proxy-only list (`CURLOPT_PROXYHEADER`) only when Guzzle predicts an HTTP or HTTPS proxy. A \"first-class\" header is part of the normal request message and can be set on a PSR-7 request, through client `headers` defaults, the `headers` request option, or middleware. It does not include a literal li",
+       "details": "### Impact\n\nIn affected versions, the built-in cURL handlers (`CurlHandler` and `CurlMultiHandler`) put every first-class request header in cURL's origin header list (`CURLOPT_HTTPHEADER`). These handlers are the default when the PHP cURL extension is available. They move `Proxy-Authorization` to the proxy-only list (`CURLOPT_PROXYHEADER`) only when Guzzle predicts an HTTP or HTTPS proxy. A \"first",
        "id": "GHSA-94pj-82f3-465w",
        "modified": "2026-09-10T03:51:11.108946231Z",
        "published": "2026-07-20T21:46:02Z",
@@ -294,10 +434,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3876"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/9e4580d4b9981e903dc6323fe37f50a96e85b05e"
         }
        ],
        "schema_version": "1.9.0",
@@ -367,7 +503,7 @@
         "nvd_published_at": "2022-05-25T18:15:00Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\nPrevious version of Guzzle contain a vulnerability with the cookie middleware. The vulnerability is that it is not checked if the cookie domain equals the domain of the server which sets the cookie via the `Set-Cookie` header, allowing a malicious server to set cookies for unrelated domains. For example an attacker at `www.example.com` might set a session cookie for `api.example.net`, logging the Guzzle client into their account and retrieving private API requests from the security log of their account.\n\nNote that our cookie middleware is disabled by default, so most library consum",
+       "details": "### Impact\n\nPrevious version of Guzzle contain a vulnerability with the cookie middleware. The vulnerability is that it is not checked if the cookie domain equals the domain of the server which sets the cookie via the `Set-Cookie` header, allowing a malicious server to set cookies for unrelated domains. For example an attacker at `www.example.com` might set a session cookie for `api.example.net`, ",
        "id": "GHSA-cwmx-hcrq-mhc3",
        "modified": "2025-12-10T23:41:02.272273Z",
        "published": "2022-05-25T18:09:55Z",
@@ -383,10 +519,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3018"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/74a8602c6faec9ef74b7a9391ac82c5e65b1cdab"
         }
        ],
        "schema_version": "1.9.0",
@@ -434,7 +566,7 @@
         "nvd_published_at": "2026-06-23T16:17:03Z",
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\n`CookieJar` incorrectly accepts cookies with a dot-only `Domain` attribute, such as `Domain=.`, `Domain=..`, `Domain=...`, and whitespace-padded variants such as `Domain= . `. In affected versions, `SetCookie::matchesDomain()` removes leading dots from the cookie domain, normalizing dot-only values to the empty string; `SetCookie::validate()` only rejected a strictly empty domain, so these cookies could be stored and the empty normalized domain was treated as matching any request host.\n\nAn attacker-controlled origin that an application requests with a shared cookie jar can therefor",
+       "details": "### Impact\n\n`CookieJar` incorrectly accepts cookies with a dot-only `Domain` attribute, such as `Domain=.`, `Domain=..`, `Domain=...`, and whitespace-padded variants such as `Domain= . `. In affected versions, `SetCookie::matchesDomain()` removes leading dots from the cookie domain, normalizing dot-only values to the empty string; `SetCookie::validate()` only rejected a strictly empty domain, so t",
        "id": "GHSA-cwxw-98qj-8qjx",
        "modified": "2026-09-10T03:50:49.287156552Z",
        "published": "2026-06-19T14:37:29Z",
@@ -450,10 +582,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3653"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/7f537cded1912349abf5081258d6db19106d774d"
         }
        ],
        "schema_version": "1.9.0",
@@ -501,7 +629,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nIn affected versions, Guzzle's built-in `CookieJar` accepts any number of `Set-Cookie` header fields from one response, with no limit on the size of each field. When a later request matches the stored cookies, Guzzle places every match into one generated `Cookie` header without limiting the number of cookies or the total header length.\n\nA malicious or compromised server can therefore return many large cookies, causing Guzzle to store attacker-controlled data in memory and copy it into later request headers. This can increase memory use and processing time. It can also make later re",
+       "details": "### Impact\n\nIn affected versions, Guzzle's built-in `CookieJar` accepts any number of `Set-Cookie` header fields from one response, with no limit on the size of each field. When a later request matches the stored cookies, Guzzle places every match into one generated `Cookie` header without limiting the number of cookies or the total header length.\n\nA malicious or compromised server can therefore r",
        "id": "GHSA-f283-ghqc-fg79",
        "modified": "2026-09-10T03:50:51.710471738Z",
        "published": "2026-07-20T23:27:02Z",
@@ -517,10 +645,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3901"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4"
         }
        ],
        "schema_version": "1.9.0",
@@ -593,7 +717,7 @@
         "nvd_published_at": "2022-06-10T00:15:00Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\n`Cookie` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, or on making a request to a server which responds with a redirect to a a URI to a different host, we should not forward the `Cookie` header on. Prior to this fix, only cookies that were managed by our cookie middleware would be safely removed, and any `Cookie` header manually added to the initial request would not be stripped. We now always strip it, and allow the cookie middleware to re-add any cookies that",
+       "details": "### Impact\n\n`Cookie` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, or on making a request to a server which responds with a redirect to a a URI to a different host, we should not forward the `Cookie` header on. Prior to this fix, only cookies that were managed by our cookie mid",
        "id": "GHSA-f2wf-25xc-69c9",
        "modified": "2025-12-10T23:40:57.755467Z",
        "published": "2022-06-09T23:47:25Z",
@@ -609,10 +733,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/commit/e3ff079b22820c2029d4c2a87796b6a0b8716ad8"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31042.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -681,7 +801,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\n`SetCookie::matchesDomain()` gives every subdomain of a cookie `Domain` that cookie unless it recognizes the `Domain` as an IP literal or a numeric host, and it decides that from the domain's own text, so two spellings a transport reads as an address keep subdomain scope. On `7.15`, hexadecimal and mixed-base forms such as `0x7f000001` and `0177.0.0.0x1` go unrecognized while libcurl 8.21.0 reads both as `127.0.0.1`, so closing them completes the rule `GHSA-g446-98w2-8p5w` (`CVE-2026-59883`) set out to establish, which cited the WHATWG IPv4 parser and so already admitted a `0x` par",
+       "details": "### Impact\n\n`SetCookie::matchesDomain()` gives every subdomain of a cookie `Domain` that cookie unless it recognizes the `Domain` as an IP literal or a numeric host, and it decides that from the domain's own text, so two spellings a transport reads as an address keep subdomain scope. On `7.15`, hexadecimal and mixed-base forms such as `0x7f000001` and `0177.0.0.0x1` go unrecognized while libcurl 8",
        "id": "GHSA-f7vp-7xgx-4w4r",
        "modified": "2026-09-10T03:51:13.889147506Z",
        "published": "2026-08-03T21:05:26Z",
@@ -697,10 +817,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3908"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/3aeea0406aab88cbbd86531313d7cebf8ae149a4"
         }
        ],
        "schema_version": "1.9.0",
@@ -749,7 +865,7 @@
         "nvd_published_at": "2026-07-08T17:17:26Z",
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\n`CookieJar` does not restrict a cookie scoped to an IP address to the exact host that set it. When a stored cookie's `Domain` attribute is an IPv4 literal (`Domain=192.168.0.1`), a bracketed IPv6 literal (`Domain=[::1]`), or a bare numeric value that denotes an IPv4 address (`Domain=1`, which is `0.0.0.1`), `SetCookie::matchesDomain()` applies ordinary subdomain (suffix) matching to it instead of requiring an exact host. The IP-address check inside `matchesDomain()` is applied only to the request host and never to the cookie's own domain, and response cookies that carry an explicit",
+       "details": "### Impact\n\n`CookieJar` does not restrict a cookie scoped to an IP address to the exact host that set it. When a stored cookie's `Domain` attribute is an IPv4 literal (`Domain=192.168.0.1`), a bracketed IPv6 literal (`Domain=[::1]`), or a bare numeric value that denotes an IPv4 address (`Domain=1`, which is `0.0.0.1`), `SetCookie::matchesDomain()` applies ordinary subdomain (suffix) matching to it",
        "id": "GHSA-g446-98w2-8p5w",
        "modified": "2026-09-10T03:50:51.915343345Z",
        "published": "2026-07-20T22:00:09Z",
@@ -765,10 +881,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3694"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/b9944c161b12d9ee9c9334cfc5b9659ecd7451f8"
         }
        ],
        "schema_version": "1.9.0",
@@ -816,7 +928,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nWhen the optional `referer` redirect setting is enabled, affected versions of `RedirectMiddleware` can copy the fragment from the referring request URI into a generated `Referer` header. A URI fragment is the part after `#`. It is handled locally by the client and is not part of the HTTP request target, so the server handling the original request does not receive it. A generated `Referer` tells the redirect destination which URI led to the request. Guzzle correctly removes user information from that value, but retains the fragment when it follows a redirect to the same scheme, such",
+       "details": "### Impact\n\nWhen the optional `referer` redirect setting is enabled, affected versions of `RedirectMiddleware` can copy the fragment from the referring request URI into a generated `Referer` header. A URI fragment is the part after `#`. It is handled locally by the client and is not part of the HTTP request target, so the server handling the original request does not receive it. A generated `Refer",
        "id": "GHSA-h95v-h523-3mw8",
        "modified": "2026-09-10T03:50:52.523072195Z",
        "published": "2026-07-20T23:28:36Z",
@@ -832,10 +944,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3901"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4"
         }
        ],
        "schema_version": "1.9.0",
@@ -902,7 +1010,7 @@
         "nvd_published_at": "2022-06-27T22:15:00Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\n`Authorization` and `Cookie` headers on requests are sensitive information. On making a request which responds with a redirect to a URI with a different port, if we choose to follow it, we should remove the `Authorization` and `Cookie` headers from the request, before containing. Previously, we would only consider a change in host or scheme downgrade. Now, we consider any change in host, port or scheme to be a change in origin.\n\n### Patches\n\nAffected Guzzle 7 users should upgrade to Guzzle 7.4.5 as soon as possible. Affected users using any earlier series of Guzzle should upgrade t",
+       "details": "### Impact\n\n`Authorization` and `Cookie` headers on requests are sensitive information. On making a request which responds with a redirect to a URI with a different port, if we choose to follow it, we should remove the `Authorization` and `Cookie` headers from the request, before containing. Previously, we would only consider a change in host or scheme downgrade. Now, we consider any change in hos",
        "id": "GHSA-q559-8m2m-g699",
        "modified": "2023-11-08T04:09:25.594961Z",
        "published": "2022-06-21T20:07:16Z",
@@ -918,10 +1026,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/commit/1dd98b0564cb3f6bd16ce683cb755f94c10fbd82"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31091.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -991,7 +1095,7 @@
         "nvd_published_at": null,
         "severity": "HIGH"
        },
-       "details": "### Impact\n\nIn affected versions, Guzzle gives a transport the request URI as text and supplies the `Host` header separately. The cURL handlers set `CURLOPT_URL` to the URI exactly as written and push that `Host` into `CURLOPT_HTTPHEADER`; `StreamHandler` does the same through `fopen()`. libcurl then parses the authority itself, percent-decoding it and, on an IDN-capable build, applying IDNA mapping, and uses the result to resolve, connect, name the TLS peer and address a proxy `CONNECT`, while the supplied `Host` suppresses the aligned one it would have generated. In `http://127.0.0.%31/` the",
+       "details": "### Impact\n\nIn affected versions, Guzzle gives a transport the request URI as text and supplies the `Host` header separately. The cURL handlers set `CURLOPT_URL` to the URI exactly as written and push that `Host` into `CURLOPT_HTTPHEADER`; `StreamHandler` does the same through `fopen()`. libcurl then parses the authority itself, percent-decoding it and, on an IDN-capable build, applying IDNA mappi",
        "id": "GHSA-v5mv-p594-2x33",
        "modified": "2026-09-10T03:51:14.592158153Z",
        "published": "2026-08-03T21:07:26Z",
@@ -1007,10 +1111,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3908"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/3aeea0406aab88cbbd86531313d7cebf8ae149a4"
         }
        ],
        "schema_version": "1.9.0",
@@ -1084,7 +1184,7 @@
         "nvd_published_at": "2022-06-10T00:15:00Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\n`Authorization` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, we should not forward the `Authorization` header on. This is much the same as to how we don't forward on the header if the host changes. Prior to this fix, `https` to `http` downgrades did not result in the `Authorization` header being removed, only changes to the host.\n\n### Patches\n\nAffected Guzzle 7 users should upgrade to Guzzle 7.4.4 as soon as possible. Affected users using any earlier series of ",
+       "details": "### Impact\n\n`Authorization` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, we should not forward the `Authorization` header on. This is much the same as to how we don't forward on the header if the host changes. Prior to this fix, `https` to `http` downgrades did not result in t",
        "id": "GHSA-w248-ffj2-4v5q",
        "modified": "2025-12-10T23:40:57.755467Z",
        "published": "2022-06-09T23:47:23Z",
@@ -1100,10 +1200,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/commit/e3ff079b22820c2029d4c2a87796b6a0b8716ad8"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31043.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -1151,7 +1247,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nIn affected versions, `CookieJar` does not preserve whether a response cookie was set without a `Domain` attribute or with an empty one. A cookie without `Domain` is host-only and must be returned only to the exact host that set it. Under current cookie processing rules, an empty `Domain` value is also host-only. Guzzle instead stores the request host in the cookie's `Domain` field and later applies ordinary domain matching, as though the server had supplied a valid domain. For example, a host-only `sid=secret` cookie set by `example.com` can subsequently be sent to `child.example.",
+       "details": "### Impact\n\nIn affected versions, `CookieJar` does not preserve whether a response cookie was set without a `Domain` attribute or with an empty one. A cookie without `Domain` is host-only and must be returned only to the exact host that set it. Under current cookie processing rules, an empty `Domain` value is also host-only. Guzzle instead stores the request host in the cookie's `Domain` field and",
        "id": "GHSA-wm3w-8rrp-j577",
        "modified": "2026-09-10T03:51:12.418606242Z",
        "published": "2026-07-20T23:27:49Z",
@@ -1167,10 +1263,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/guzzle/guzzle/pull/3901"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4"
         }
        ],
        "schema_version": "1.9.0",
@@ -1219,7 +1311,7 @@
         "nvd_published_at": null,
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nThe built-in cURL handlers (`GuzzleHttp\\Handler\\CurlHandler` and `GuzzleHttp\\Handler\\CurlMultiHandler`, used by default whenever the PHP cURL extension is available) accept an `https://` proxy \u2014 a proxy reached over a TLS-encrypted connection \u2014 through the `proxy` request option, client-level `proxy` defaults, or proxy environment variables such as `http_proxy`, `https_proxy`, `HTTPS_PROXY`, `all_proxy`, and `ALL_PROXY`.\n\nWhen the installed libcurl does not support HTTPS proxies, behavior depends on the libcurl version/build:\n\n- libcurl older than 7.50.2 silently treats an `https:/",
+       "details": "### Impact\n\nThe built-in cURL handlers (`GuzzleHttp\\Handler\\CurlHandler` and `GuzzleHttp\\Handler\\CurlMultiHandler`, used by default whenever the PHP cURL extension is available) accept an `https://` proxy \u2014 a proxy reached over a TLS-encrypted connection \u2014 through the `proxy` request option, client-level `proxy` defaults, or proxy environment variables such as `http_proxy`, `https_proxy`, `HTTPS_P",
        "id": "GHSA-wpwq-4j6v-78m3",
        "modified": "2026-09-10T03:50:50.904385747Z",
        "published": "2026-06-19T14:17:59Z",
@@ -1241,6 +1333,4017 @@
         }
        ],
        "summary": "guzzlehttp/guzzle: Silent HTTPS-Proxy Downgrade to Cleartext"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "laravel/framework",
+      "version": "v5.5.40",
+      "ecosystem": "Packagist",
+      "purl": "pkg:composer/laravel/framework@v5.5.40"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-44pg-c29v-hp6r"
+       ],
+       "aliases": [
+        "GHSA-44pg-c29v-hp6r"
+       ],
+       "max_severity": ""
+      },
+      {
+       "ids": [
+        "GHSA-4mg9-vhxq-vm7j"
+       ],
+       "aliases": [
+        "GHSA-4mg9-vhxq-vm7j"
+       ],
+       "max_severity": ""
+      },
+      {
+       "ids": [
+        "GHSA-559m-v249-7qw2"
+       ],
+       "aliases": [
+        "CVE-2026-142635",
+        "GHSA-559m-v249-7qw2"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "GHSA-5vg9-5847-vvmq"
+       ],
+       "aliases": [
+        "CVE-2026-48019",
+        "GHSA-5vg9-5847-vvmq"
+       ],
+       "max_severity": "8.9"
+      },
+      {
+       "ids": [
+        "GHSA-5xc4-gpwg-p8wq"
+       ],
+       "aliases": [
+        "CVE-2026-142626",
+        "GHSA-5xc4-gpwg-p8wq"
+       ],
+       "max_severity": "3.1"
+      },
+      {
+       "ids": [
+        "GHSA-63hm-g96r-2m2q"
+       ],
+       "aliases": [
+        "CVE-2026-128083",
+        "GHSA-63hm-g96r-2m2q"
+       ],
+       "max_severity": "2.3"
+      },
+      {
+       "ids": [
+        "GHSA-66hf-2p6w-jqfw"
+       ],
+       "aliases": [
+        "CVE-2021-43808",
+        "GHSA-66hf-2p6w-jqfw"
+       ],
+       "max_severity": "6.1"
+      },
+      {
+       "ids": [
+        "GHSA-6jvx-8ch9-j2jr"
+       ],
+       "aliases": [
+        "GHSA-6jvx-8ch9-j2jr"
+       ],
+       "max_severity": ""
+      },
+      {
+       "ids": [
+        "GHSA-6pxv-c29g-cc5h"
+       ],
+       "aliases": [
+        "CVE-2026-142634",
+        "GHSA-6pxv-c29g-cc5h"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-6rv8-qj5v-p8ch"
+       ],
+       "aliases": [
+        "CVE-2026-142647",
+        "GHSA-6rv8-qj5v-p8ch"
+       ],
+       "max_severity": "4.8"
+      },
+      {
+       "ids": [
+        "GHSA-78fx-h6xr-vch4"
+       ],
+       "aliases": [
+        "BIT-laravel-2025-27515",
+        "CVE-2025-27515",
+        "GHSA-78fx-h6xr-vch4"
+       ],
+       "max_severity": "6.9"
+      },
+      {
+       "ids": [
+        "GHSA-8h64-cpq2-9h2g"
+       ],
+       "aliases": [
+        "CVE-2026-142612",
+        "GHSA-8h64-cpq2-9h2g"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-9966-43cq-4mpr"
+       ],
+       "aliases": [
+        "CVE-2026-142638",
+        "GHSA-9966-43cq-4mpr"
+       ],
+       "max_severity": "4.2"
+      },
+      {
+       "ids": [
+        "GHSA-c25c-x5r7-2v5m"
+       ],
+       "aliases": [
+        "CVE-2026-142610",
+        "GHSA-c25c-x5r7-2v5m"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-cgwv-q695-mj8g"
+       ],
+       "aliases": [
+        "CVE-2026-142623",
+        "GHSA-cgwv-q695-mj8g"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-ch34-gjmh-c4hp"
+       ],
+       "aliases": [
+        "CVE-2026-142637",
+        "GHSA-ch34-gjmh-c4hp"
+       ],
+       "max_severity": "4.8"
+      },
+      {
+       "ids": [
+        "GHSA-cq3g-fj94-c8p3"
+       ],
+       "aliases": [
+        "CVE-2026-142611",
+        "GHSA-cq3g-fj94-c8p3"
+       ],
+       "max_severity": "5.4"
+      },
+      {
+       "ids": [
+        "GHSA-crmm-hgp2-wgrp"
+       ],
+       "aliases": [
+        "GHSA-crmm-hgp2-wgrp"
+       ],
+       "max_severity": "4.2"
+      },
+      {
+       "ids": [
+        "GHSA-cvfq-f547-rv2g"
+       ],
+       "aliases": [
+        "CVE-2026-142625",
+        "GHSA-cvfq-f547-rv2g"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-f3ph-5p6j-34xr"
+       ],
+       "aliases": [
+        "CVE-2026-142624",
+        "GHSA-f3ph-5p6j-34xr"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "GHSA-f9x3-7vq9-cph6"
+       ],
+       "aliases": [
+        "CVE-2026-114509",
+        "GHSA-f9x3-7vq9-cph6"
+       ],
+       "max_severity": "9.2"
+      },
+      {
+       "ids": [
+        "GHSA-gv7v-rgg6-548h"
+       ],
+       "aliases": [
+        "BIT-laravel-2024-52301",
+        "CVE-2024-52301",
+        "GHSA-gv7v-rgg6-548h"
+       ],
+       "max_severity": "8.7"
+      },
+      {
+       "ids": [
+        "GHSA-gvpq-g4gw-8p4x"
+       ],
+       "aliases": [
+        "CVE-2026-142648",
+        "GHSA-gvpq-g4gw-8p4x"
+       ],
+       "max_severity": "4.9"
+      },
+      {
+       "ids": [
+        "GHSA-h2hg-mfj4-rg7q"
+       ],
+       "aliases": [
+        "CVE-2026-142649",
+        "GHSA-h2hg-mfj4-rg7q"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-h84h-g58v-xg2h"
+       ],
+       "aliases": [
+        "CVE-2026-142644",
+        "GHSA-h84h-g58v-xg2h"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-hmj2-jgmw-v4m4"
+       ],
+       "aliases": [
+        "CVE-2026-142650",
+        "GHSA-hmj2-jgmw-v4m4"
+       ],
+       "max_severity": "5.9"
+      },
+      {
+       "ids": [
+        "GHSA-hv67-wfqj-w9xv"
+       ],
+       "aliases": [
+        "CVE-2026-142642",
+        "GHSA-hv67-wfqj-w9xv"
+       ],
+       "max_severity": "5.4"
+      },
+      {
+       "ids": [
+        "GHSA-hxc4-wvjf-r59p"
+       ],
+       "aliases": [
+        "CVE-2026-142641",
+        "GHSA-hxc4-wvjf-r59p"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-jh5r-qr3c-85q8"
+       ],
+       "aliases": [
+        "CVE-2026-102279",
+        "GHSA-jh5r-qr3c-85q8"
+       ],
+       "max_severity": "3.1"
+      },
+      {
+       "ids": [
+        "GHSA-qm5c-m76r-2hfr"
+       ],
+       "aliases": [
+        "GHSA-qm5c-m76r-2hfr"
+       ],
+       "max_severity": "9.9"
+      },
+      {
+       "ids": [
+        "GHSA-qvqm-h22r-4cp9"
+       ],
+       "aliases": [
+        "CVE-2018-15133",
+        "GHSA-qvqm-h22r-4cp9"
+       ],
+       "max_severity": "8.1"
+      },
+      {
+       "ids": [
+        "GHSA-v5ch-g375-82r6"
+       ],
+       "aliases": [
+        "CVE-2026-142645",
+        "GHSA-v5ch-g375-82r6"
+       ],
+       "max_severity": "4.8"
+      },
+      {
+       "ids": [
+        "GHSA-vfxr-r8f8-gfmp"
+       ],
+       "aliases": [
+        "CVE-2026-142636",
+        "GHSA-vfxr-r8f8-gfmp"
+       ],
+       "max_severity": "6.8"
+      },
+      {
+       "ids": [
+        "GHSA-w2pm-r78h-4m7v"
+       ],
+       "aliases": [
+        "CVE-2020-19316",
+        "GHSA-w2pm-r78h-4m7v"
+       ],
+       "max_severity": "8.8"
+      },
+      {
+       "ids": [
+        "GHSA-w68r-5p45-5rqp"
+       ],
+       "aliases": [
+        "BIT-laravel-2020-24941",
+        "CVE-2020-24941",
+        "GHSA-w68r-5p45-5rqp"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-ww2c-pqp9-rvrq"
+       ],
+       "aliases": [
+        "CVE-2026-142622",
+        "GHSA-ww2c-pqp9-rvrq"
+       ],
+       "max_severity": "3.1"
+      },
+      {
+       "ids": [
+        "GHSA-wwq3-m3j5-wv66"
+       ],
+       "aliases": [
+        "CVE-2026-142643",
+        "GHSA-wwq3-m3j5-wv66"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-x7p5-p2c9-phvg"
+       ],
+       "aliases": [
+        "GHSA-x7p5-p2c9-phvg"
+       ],
+       "max_severity": "7.2"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "5.5.0"
+            },
+            {
+             "last_affected": "5.5.49"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "6.0.0"
+            },
+            {
+             "fixed": "6.18.34"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.23.2"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-20"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2024-05-15T22:18:33Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "In laravel releases before 6.18.34 and 7.23.2. It was possible to mass assign Eloquent attributes that included the model's table name:\n```\n$model->fill(['users.name' => 'Taylor']);\n```\nWhen doing so, Eloquent would remove the table name from the attribute for you. This was a \"convenience\" feature of Eloquent and was not documented.\n\nHowever, when paired with validation, this can lead to unexpecte",
+       "id": "GHSA-44pg-c29v-hp6r",
+       "modified": "2024-11-29T05:40:49.412708Z",
+       "published": "2024-05-15T22:18:33Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://blog.laravel.com/security-release-laravel-61834-7232"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/laravel/framework/2020-08-06-1.yaml"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "summary": "Laravel Guard bypass in Eloquent models"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.40.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.26"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/database",
+          "purl": "pkg:composer/illuminate/database"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.40.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/database",
+          "purl": "pkg:composer/illuminate/database"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.26"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-89"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-04-28T20:17:07Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Impact\n\nThose using SQL Server with Laravel and allowing user input to be passed directly to the `limit` and `offset` functions are vulnerable to SQL injection. Other database drivers such as MySQL and Postgres are not affected by this vulnerability.\n\n### Patches\n\nThis problem has been patched on Laravel versions 6.20.26, 7.30.5, and 8.40.0.\n\n### Workarounds\n\nYou may workaround this vulnerabil",
+       "id": "GHSA-4mg9-vhxq-vm7j",
+       "modified": "2024-12-02T05:40:15.245335Z",
+       "published": "2021-04-29T21:52:53Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-4mg9-vhxq-vm7j"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        },
+        {
+         "type": "WEB",
+         "url": "https://packagist.org/packages/illuminate/database"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "summary": "SQL Server LIMIT / OFFSET SQL Injection in laravel/framework and illuminate/database"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142635"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-346"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:17:54Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\nOn applications with no trusted proxies configured, Laravel could treat a request as coming through a trusted Forge or Vapor proxy based on a header the visitor controls. An attacker could use this to fake their IP address and make an insecure request look like HTTPS.\n\nThis can let an attacker get around IP-based rate limits, such as login throttling, and IP allowlists. Only applicati",
+       "id": "GHSA-559m-v249-7qw2",
+       "modified": "2026-12-03T18:30:04.033148431Z",
+       "published": "2026-12-03T18:17:54Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-559m-v249-7qw2"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142635"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62484"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: IP Spoofing via Host Header in TrustProxies Middleware Forge/Vapor Auto-Detection"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.10.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.60.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-48019"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-93"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-06-17T13:53:44Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "## Summary\nA CRLF injection vulnerability in Laravel's email validation, in combination with how Symfony Mailer and Symfony Mime handle certain character sequences, may allow an unauthenticated attacker to interfere with outbound email processing in applications that send mail to user-supplied addresses.\n\n## Description\nLaravel applications that send email to addresses provided by users \u2014 for exam",
+       "id": "GHSA-5vg9-5847-vvmq",
+       "modified": "2026-09-10T03:50:48.526187266Z",
+       "published": "2026-06-17T13:53:44Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-5vg9-5847-vvmq"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel Framework: CRLF injection in default email rule "
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142626"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-116"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:16:35Z",
+        "nvd_published_at": "2026-12-02T23:18:41Z",
+        "severity": "LOW"
+       },
+       "details": "### Impact\n\nApplications that enable `Markdown::withSecuredEncoding()` to escape user-controlled data in Markdown mail and mail notifications may not get that protection when views have been precompiled with `php artisan view:cache` or `php artisan optimize`. The cached view, compiled with the default echo format, is reused when mail views are rendered, so the secured encoder never runs. An attack",
+       "id": "GHSA-5xc4-gpwg-p8wq",
+       "modified": "2026-12-03T18:30:04.031983537Z",
+       "published": "2026-12-03T18:16:35Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-5xc4-gpwg-p8wq"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142626"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/61822"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Markdown secured encoding bypassed when Blade views are cached"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.71.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.40.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-128083"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-502"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-11-13T18:54:31Z",
+        "nvd_published_at": null,
+        "severity": "LOW"
+       },
+       "details": "### Summary\n\nIf a concurrency task prints user-controlled text, an attacker can forge the framework's internal result message and achieve remote code execution in certain conditions\n\n### Pre-reqs\n\nInsecure code and insecure handling of user provided input (devs trust user-provided input) :\n\n1. App has a route that reaches Concurrency::run() (Not by default, it requires app code)\n\n2. The task write",
+       "id": "GHSA-63hm-g96r-2m2q",
+       "modified": "2026-11-13T19:15:05.569046011Z",
+       "published": "2026-11-13T18:54:31Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-63hm-g96r-2m2q"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62297"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/0f904940d176d51db1105cc925136f01bb69e92c"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:L/VI:L/VA:L/SC:L/SI:L/SA:L",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "Laravel: Task Output Injection - Concurrency Process"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.42"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.30.6"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.75.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/view",
+          "purl": "pkg:composer/illuminate/view"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.42"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/view",
+          "purl": "pkg:composer/illuminate/view"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.30.6"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/view",
+          "purl": "pkg:composer/illuminate/view"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.75.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2021-43808"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-327",
+         "CWE-79"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-12-07T21:33:14Z",
+        "nvd_published_at": "2021-12-08T00:15:00Z",
+        "severity": "MODERATE"
+       },
+       "details": "A security researcher has disclosed a possible XSS vulnerability in the Blade templating engine.\n\nGiven the following two Blade templates:\n\nresources/views/parent.blade.php:\n\n```html\n@section('content')\n<input value=\"{{ $value }}\">\n@show\n```\n\nresources/views/child.blade.php:\n\n```html\n@extends('parent')\n\n@section('content')\n<input value=\"{{ $value }}\">\n@endsection\n```\n\nAnd a route like the followin",
+       "id": "GHSA-66hf-2p6w-jqfw",
+       "modified": "2026-07-08T06:27:53.544025785Z",
+       "published": "2021-12-08T19:57:36Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-66hf-2p6w-jqfw"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-43808"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/39906"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel Framework XSS in Blade templating engine"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "5.5.0"
+            },
+            {
+             "fixed": "5.6.30"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-502"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2024-05-15T22:15:07Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "Laravel 5.6.30 is a security release of Laravel and is recommended as an immediate upgrade for all users. Laravel 5.6.30 also contains a breaking change to cookie encryption and serialization logic. Refer to [laravel advisory](https://laravel.com/docs/5.6/upgrade#upgrade-5.6.30) for more details and read the notes carefully when upgrading your application.\n\n",
+       "id": "GHSA-6jvx-8ch9-j2jr",
+       "modified": "2024-11-29T05:41:04.000865Z",
+       "published": "2024-05-15T22:15:07Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/laravel/framework/2018-08-08-1.yaml"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        },
+        {
+         "type": "WEB",
+         "url": "https://laravel.com/docs/5.6/upgrade#upgrade-5.6.30"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "summary": "Laravel Cookie serialization vulnerability"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142634"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-915"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:09:33Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nEloquent's `$guarded` protection can be bypassed with an alternate spelling of a guarded attribute name, such as a hyphen or whitespace variant of `is_admin`. The guard check compared the raw key, while set-mutator resolution normalized it with `Str::studly()` or `Str::camel()`. Applications are affected when a model uses a `$guarded` blacklist, defines a set-mutator (classic or `Attri",
+       "id": "GHSA-6pxv-c29g-cc5h",
+       "modified": "2026-12-03T18:15:03.901188331Z",
+       "published": "2026-12-03T18:09:33Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-6pxv-c29g-cc5h"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142634"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62499"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Eloquent mass-assignment guard bypass via attribute-name normalization mismatch"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.72.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.41.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142647"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-613"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:00:58Z",
+        "nvd_published_at": "2026-12-02T23:18:43Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nWhen an application passes attacker-influenced, numeric-keyed parameters (for example a request's query array) to `temporarySignedRoute()` or `signedRoute()`, and those parameters do not fill a route placeholder, Laravel appended their values to the query string without URL encoding. An attacker can use this to add a second `expires` field to the signed URL. The signature covers that f",
+       "id": "GHSA-6rv8-qj5v-p8ch",
+       "modified": "2026-12-03T18:15:03.904531552Z",
+       "published": "2026-12-03T18:00:58Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-6rv8-qj5v-p8ch"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142647"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62401"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Temporary signed URL expiration bypass via unencoded numeric-keyed route parameters"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "12.0.0"
+            },
+            {
+             "fixed": "12.1.1"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "11.0.0"
+            },
+            {
+             "fixed": "11.44.1"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "10.48.29"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "BIT-laravel-2025-27515",
+        "CVE-2025-27515"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-155"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2025-03-05T19:09:39Z",
+        "nvd_published_at": "2025-03-05T19:15:39Z",
+        "severity": "MODERATE"
+       },
+       "details": "When using wildcard validation to validate a given file or image field array (`files.*`), a user-crafted malicious request could potentially bypass the validation rules.",
+       "id": "GHSA-78fx-h6xr-vch4",
+       "modified": "2026-09-10T03:49:48.526393935Z",
+       "published": "2025-03-05T19:09:39Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-78fx-h6xr-vch4"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-27515"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/2d133034fefddfb047838f4caca3687a3ba811a5"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "Laravel has a File Validation Bypass"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.38.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.74.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142612"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T00:09:18Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "A specially crafted JSON request of ordinary size can make a Laravel application use far too much CPU and memory while it handles the request. An unauthenticated attacker can send a small number of these requests at once to use up every PHP worker and take the application offline.",
+       "id": "GHSA-8h64-cpq2-9h2g",
+       "modified": "2026-12-03T00:15:08.355115293Z",
+       "published": "2026-12-03T00:09:18Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-8h64-cpq2-9h2g"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62582"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/1b8b12d30748af0a1924d61a8061dd4336479459"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Denial of service via crafted JSON request body"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142638"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-79"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:45:06Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nBlade's `<x-dynamic-component>` did not HTML-escape bound attributes (`:attr=\"$value\"`) when the target resolved to a class-based component. If user-controlled data was bound to an attribute that is not a constructor parameter and the component outputs `{{ $attributes }}`, the value could break out of the HTML attribute and lead to cross-site scripting (XSS). The same component rendere",
+       "id": "GHSA-9966-43cq-4mpr",
+       "modified": "2026-12-03T19:00:04.213571627Z",
+       "published": "2026-12-03T18:45:06Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-9966-43cq-4mpr"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142638"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62455"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Unescaped bound attributes on Blade dynamic components that resolve to class-based components"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.74.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.44.1"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142610"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-04T00:07:19Z",
+        "nvd_published_at": "2026-12-02T23:18:40Z",
+        "severity": "HIGH"
+       },
+       "details": "### Impact\n\nThe `multiple_of` validation rule, and the `gt`, `gte`, `lt` and `lte` rules when they compare against another numeric field, expand numeric input using arbitrary-precision arithmetic without bounding its exponent. A request containing a very small or very large exponent value, such as one in scientific notation, can cause excessive memory and CPU use and may exhaust PHP's memory limit",
+       "id": "GHSA-c25c-x5r7-2v5m",
+       "modified": "2026-12-04T00:15:19.640042532Z",
+       "published": "2026-12-04T00:07:19Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-c25c-x5r7-2v5m"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142610"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62589"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Numeric validation can exhaust resources via extreme exponent input"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142623"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-400",
+         "CWE-674"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:53:09Z",
+        "nvd_published_at": "2026-12-02T23:18:41Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\n`Illuminate\\JsonSchema\\Deserializer` resolved chained local `$ref` pointers recursively without limiting the depth of the chain. Applications that pass attacker-influenced JSON Schema data to `JsonSchema::fromArray()` or `Deserializer::deserialize()` could be sent a crafted schema containing a long linear chain of `$ref` references. Resolving it consumes memory and CPU rapidly and can ",
+       "id": "GHSA-cgwv-q695-mj8g",
+       "modified": "2026-12-03T19:00:04.230965645Z",
+       "published": "2026-12-03T18:53:09Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-cgwv-q695-mj8g"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142623"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62498"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Unbounded $ref chain resolution in Illuminate\\JsonSchema\\Deserializer allows denial of service"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142637"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-943"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T23:00:40Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nWhen `Rule::exists()` or `Rule::unique()` is scoped with the fluent `where()` method, the condition is serialized into the string rule format and parsed again. A scalar value of `NULL`, `NOT_NULL`, or one starting with `!` could be evaluated as an IS NULL, IS NOT NULL, or not-equal predicate instead of a literal comparison. If an attacker can influence a scope value, such as a tenant k",
+       "id": "GHSA-ch34-gjmh-c4hp",
+       "modified": "2026-12-03T23:15:03.416506883Z",
+       "published": "2026-12-03T23:00:40Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-ch34-gjmh-c4hp"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142637"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62425"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Fluent Rule::exists() and Rule::unique() where() values can be interpreted as reserved predicates instead of literal values"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142611"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-186"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T00:16:13Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "When validated input contains an array element whose key is an empty string, such as `{\"items\": {\"\": {\"name\": \"...\"}}}` in a JSON request, the rules attached to `items.*` are never applied to that element. `ValidationRuleParser` already matches empty segments with `[^\\.]*`, but `ValidationData::extractValuesForWildcards()` and `Validator::getExplicitKeys()` still use `[^\\.]+`, so the element is ne",
+       "id": "GHSA-cq3g-fj94-c8p3",
+       "modified": "2026-12-03T00:30:04.079448470Z",
+       "published": "2026-12-03T00:16:13Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-cq3g-fj94-c8p3"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62409"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/ab7761b092f19127ab7c7ff8f68a08fc6651730a"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Empty array key validation bypass"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.12.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.61.1"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-116"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-06-17T13:54:13Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "A vulnerability in Laravel's local filesystem driver allows temporary signed URLs to be parsed ambiguously, potentially misrouting requests and bypassing expiration enforcement.\n\nUnder certain conditions, a generated temporary signed URL can be interpreted differently by the server than intended at signing time. This may cause requests to resolve to an unintended resource, and can prevent expirati",
+       "id": "GHSA-crmm-hgp2-wgrp",
+       "modified": "2026-09-10T03:51:08.672624600Z",
+       "published": "2026-06-17T13:54:13Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-crmm-hgp2-wgrp"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/60137"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/60230"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel Framework: Temporary Signed URL Path Confusion"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.72.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142625"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-400"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:20:42Z",
+        "nvd_published_at": "2026-12-02T23:18:41Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nApplications using the default Laravel email validation rule on untrusted input can be exposed to excessive CPU and memory consumption when validating oversized email addresses with specially crafted non-ASCII domains. The reported attack triggers expensive Unicode normalization during native IDN conversion when the PHP intl extension is enabled.\n\nAn unauthenticated attacker who can su",
+       "id": "GHSA-cvfq-f547-rv2g",
+       "modified": "2026-12-03T18:30:04.037979684Z",
+       "published": "2026-12-03T18:20:42Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-cvfq-f547-rv2g"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142625"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62347"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Denial of service in email validation via oversized Unicode domains"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.72.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142624"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-115",
+         "CWE-20"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:53:55Z",
+        "nvd_published_at": "2026-12-02T23:18:41Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nWhen an attribute is nested or uses a wildcard (for example `profile.age` or `items.*.quantity`) and is validated with the `sometimes` rule, submitting the literal string `__missing__` as its value causes the attribute to be treated as absent. All of its rules are skipped, the request passes validation, and the unvalidated value is returned by `validated()`. Applications may then store",
+       "id": "GHSA-f3ph-5p6j-34xr",
+       "modified": "2026-12-03T19:00:04.218231785Z",
+       "published": "2026-12-03T18:53:55Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-f3ph-5p6j-34xr"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142624"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62402"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": " Laravel: Nested sometimes validation rules skipped when value is __missing__"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.27.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "12.0.0"
+            },
+            {
+             "fixed": "12.68.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "11.0.0"
+            },
+            {
+             "fixed": "11.56.1"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "10.50.4"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-114509"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-1287",
+         "CWE-287"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-23T21:50:27Z",
+        "nvd_published_at": "2026-10-21T22:16:49Z",
+        "severity": "CRITICAL"
+       },
+       "details": "Laravel's built-in TokenGuard, **when configured with a standard token-based API guard**, may be bypassed to authenticate as an arbitrary existing user without knowledge of their valid API token. \n\n**Under certain database configurations (MySQL/MariaDB)** an attacker can submit a specially crafted, non-string credential value that is mishandled during the authentication lookup, causing the underly",
+       "id": "GHSA-f9x3-7vq9-cph6",
+       "modified": "2026-11-10T19:15:04.151895689Z",
+       "published": "2026-10-23T21:50:27Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-f9x3-7vq9-cph6"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-114509"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/47781ee0cc09940c2d706623160e14d7c6eb6b36"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "Laravel TokenGuard authentication bypass through non-string API credentials"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.45"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.30.7"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.83.28"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "9.0.0"
+            },
+            {
+             "fixed": "9.52.17"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "10.0.0"
+            },
+            {
+             "fixed": "10.48.23"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "11.0.0"
+            },
+            {
+             "fixed": "11.31.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "BIT-laravel-2024-52301",
+        "CVE-2024-52301"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-88"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2024-11-12T22:08:42Z",
+        "nvd_published_at": "2024-11-12T20:15:14Z",
+        "severity": "HIGH"
+       },
+       "details": "## Description\n\nWhen the `register_argc_argv php` directive is set to `on` , and users call any URL with a special crafted query string, they are able to change the environment used by the framework when handling the request.\n\n## Resolution\n\nThe framework now ignores argv values for environment detection on non-cli SAPIs.",
+       "id": "GHSA-gv7v-rgg6-548h",
+       "modified": "2024-12-21T18:37:57.182411Z",
+       "published": "2024-11-12T22:08:42Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-gv7v-rgg6-548h"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-52301"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/laravel/framework/CVE-2024-52301.yaml"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+         "type": "CVSS_V3"
+        },
+        {
+         "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "Laravel environment manipulation via query string"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.26.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.67.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142648"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-863"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:42:12Z",
+        "nvd_published_at": "2026-12-03T00:18:07Z",
+        "severity": "MODERATE"
+       },
+       "details": "A temporary signed read URL for a private local-storage object can be replayed as a `PUT` upload to the same URL path. The route signature authenticates only the URL and query string, while the read/write mode is determined later from request input. \n\n### Impact\nThis vulnerability allows overwrite of files using a read-only temporary signed URL.\n\n### Patches\nPatched in [#61145](https://github.com/",
+       "id": "GHSA-gvpq-g4gw-8p4x",
+       "modified": "2026-12-03T18:45:13.578796105Z",
+       "published": "2026-12-03T18:42:12Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-gvpq-g4gw-8p4x"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142648"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/61145"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Storage Signed URL Mode Confusion"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.67.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.26.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142649"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-697"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:54:45Z",
+        "nvd_published_at": "2026-12-03T00:18:07Z",
+        "severity": "MODERATE"
+       },
+       "details": "## Summary\n\nThe `in` validation rule (and `Rule::in`, and `not_in` via the same code) compares\nthe scalar input to the allowlist with a **non-strict** `in_array()`. PHP 8 then\ncompares numeric strings numerically, so many values that are **not literally in\nthe list** pass validation \u2014 including whitespace-padded, leading-zero,\nsigned, and scientific-notation forms, and an embedded newline. The val",
+       "id": "GHSA-h2hg-mfj4-rg7q",
+       "modified": "2026-12-03T19:15:04.389798101Z",
+       "published": "2026-12-03T18:54:45Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-h2hg-mfj4-rg7q"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142649"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/61146"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: `in` / `Rule::in` validation rule bypass via loose comparison"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142644"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-1333"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T21:08:03Z",
+        "nvd_published_at": "2026-12-02T23:18:43Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nThe `decimal` validation rule counts decimal places with a regular expression that backtracks quadratically on certain input. A very long run of digits followed by an exponent (for example, a value ending in `e5`) passes the rule's `is_numeric()` check and then forces excessive regex backtracking before the match fails. Any application that validates a request field with the `decimal` ",
+       "id": "GHSA-h84h-g58v-xg2h",
+       "modified": "2026-12-03T21:15:05.199430765Z",
+       "published": "2026-12-03T21:08:03Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-h84h-g58v-xg2h"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142644"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62420"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Quadratic regex backtracking in the decimal validation rule can cause denial of service"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.24.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.67.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142650"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-89"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:19:30Z",
+        "nvd_published_at": "2026-12-03T00:18:07Z",
+        "severity": "MODERATE"
+       },
+       "details": "Laravel's PostgreSQL Query Grammar does not escape embedded single quotes in JSON path attributes when compiling non-raw Query Builder APIs.\n\nA user-influenced JSON path / identifier segment can break out of the single-quoted SQL string literal context used by PostgreSQL JSON operators. \n\n### Impact\nThis can lead to SQL structure injection and WHERE-condition manipulation when an application passe",
+       "id": "GHSA-hmj2-jgmw-v4m4",
+       "modified": "2026-12-03T18:30:04.043593318Z",
+       "published": "2026-12-03T18:19:30Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-hmj2-jgmw-v4m4"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142650"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/60923"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:H/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: SQL Injection in Laravel PostgreSQL Query Grammar"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142642"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-83"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:52:18Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nBlade component attribute bags did not HTML-escape non-`Htmlable` object values, such as `Illuminate\\Support\\Stringable`, passed to `ComponentAttributeBag::merge()` or `prepends()`. Applications that place user-controlled `Stringable` values (for example, the result of `request()->string()`) into component attributes could allow an attacker to break out of the attribute and inject arbi",
+       "id": "GHSA-hv67-wfqj-w9xv",
+       "modified": "2026-12-03T19:00:04.214353549Z",
+       "published": "2026-12-03T18:52:18Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-hv67-wfqj-w9xv"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142642"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62503"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: XSS via unescaped Stringable values in Blade component attribute bag"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142641"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-235"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:50:55Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nIn Laravel 13.x, `Request::all()` let a text input with the same name as an uploaded file take precedence over the file. If an attacker submitted an empty value alongside the file, request validation (including `FormRequest` validation) saw the empty value instead of the upload. Rules such as `nullable`, `image`, `mimes` and `max` were then skipped. Applications that validate an option",
+       "id": "GHSA-hxc4-wvjf-r59p",
+       "modified": "2026-12-03T19:00:04.236486592Z",
+       "published": "2026-12-03T18:50:55Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-hxc4-wvjf-r59p"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142641"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62504"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: File validation bypass via empty input field colliding with an upload in Request::all()"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.69.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.30.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-102279"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-80"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-09-29T18:24:25Z",
+        "nvd_published_at": "2026-09-28T21:17:16Z",
+        "severity": "LOW"
+       },
+       "details": "### Impact\nWhen `APP_DEBUG=true`, attacker-controlled input is passed to a Tippy.js tooltip configured with `allowHTML: true`, enabling DOM-based XSS during mouse hover.\n\n### Patches\n[#61381](https://github.com/laravel/framework/pull/61381)",
+       "id": "GHSA-jh5r-qr3c-85q8",
+       "modified": "2026-09-29T18:30:41.196307663Z",
+       "published": "2026-09-29T18:24:25Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-jh5r-qr3c-85q8"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102279"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/61381"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: XSS in Debug Page Information"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.1.0"
+            },
+            {
+             "fixed": "6.18.31"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.22.4"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [],
+        "github_reviewed": true,
+        "github_reviewed_at": "2024-05-15T22:16:52Z",
+        "nvd_published_at": null,
+        "severity": "CRITICAL"
+       },
+       "details": "Applications using the \"cookie\" session driver that were also exposing an encryption oracle via their application were vulnerable to remote code execution. An encryption oracle is a mechanism where arbitrary user input is encrypted and the encrypted string is later displayed or exposed to the user. This combination of scenarios lets the user generate valid Laravel signed encryption strings for any",
+       "id": "GHSA-qm5c-m76r-2hfr",
+       "modified": "2024-11-29T05:40:19.902767Z",
+       "published": "2024-05-15T22:16:52Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://blog.laravel.com/laravel-cookie-security-releases"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/laravel/framework/2020-07-27-1.yaml"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel RCE vulnerability in \"cookie\" session driver"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "last_affected": "5.5.40"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "5.6.0"
+            },
+            {
+             "fixed": "5.6.30"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2018-15133"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-502"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2023-07-22T00:13:29Z",
+        "nvd_published_at": "2018-08-09T19:29:00Z",
+        "severity": "HIGH"
+       },
+       "details": "In Laravel Framework through 5.5.40 and 5.6.x through 5.6.29, remote code execution might occur as a result of an unserialize call on a potentially untrusted X-XSRF-TOKEN value. This involves the decrypt method in `Illuminate/Encryption/Encrypter.php` and PendingBroadcast in `gadgetchains/Laravel/RCE/3/chain.php` in phpggc. The attacker must know the application key, which normally would never occ",
+       "id": "GHSA-qvqm-h22r-4cp9",
+       "modified": "2025-01-13T15:00:54.255052Z",
+       "published": "2022-05-14T00:56:30Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2018-15133"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/d84cf988ed5d4661a4bf1fdcb08f5073835083a0"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/kozmic/laravel-poc-CVE-2018-15133"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel Framework RCE Vulnerability"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.72.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.41.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142645"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-613"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:06:34Z",
+        "nvd_published_at": "2026-12-02T23:18:43Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nWhen PHP's `max_input_vars` limit causes the `expires` query parameter to be dropped from the parsed query, Laravel's signed URL validation can still verify the signature against the raw query string. `signatureHasNotExpired()` then treats the URL as non-expiring, so an expired temporary signed URL may be accepted. Exploitation requires a request line long enough to exceed `max_input_v",
+       "id": "GHSA-v5ch-g375-82r6",
+       "modified": "2026-12-03T18:15:03.888352175Z",
+       "published": "2026-12-03T18:06:34Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-v5ch-g375-82r6"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142645"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62349"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Temporary signed URL expiration bypass"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142636"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-863"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:08:58Z",
+        "nvd_published_at": "2026-12-02T23:18:42Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nWhen an authenticated user is first resolved while Eloquent is initializing an eager-loaded relation, Eloquent's relation constraints are temporarily disabled. A lazy key-constrained lookup made during that window, such as Sanctum's token owner lookup, runs without its key restriction. The guard can then return the lowest-ID user (often an administrator) instead of the token's owner. T",
+       "id": "GHSA-vfxr-r8f8-gfmp",
+       "modified": "2026-12-03T18:15:03.879200243Z",
+       "published": "2026-12-03T18:08:58Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-vfxr-r8f8-gfmp"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142636"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62483"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Sanctum guard can resolve the lowest-ID user when evaluated inside an eager-loaded Eloquent relation definition"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "5.8.17"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2020-19316"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-78"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2022-01-05T17:39:12Z",
+        "nvd_published_at": "2021-12-20T20:15:00Z",
+        "severity": "HIGH"
+       },
+       "details": "OS Command injection vulnerability in function link in Filesystem.php in Laravel Framework before 5.8.17.",
+       "id": "GHSA-w2pm-r78h-4m7v",
+       "modified": "2024-02-19T05:24:32.920369Z",
+       "published": "2022-01-06T23:13:42Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-19316"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/44c3feb604944599ad1c782a9942981c3991fa31"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/laravel/framework"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "OS Command Injection in Laravel Framework"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.18.35"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.24.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "BIT-laravel-2020-24941",
+        "CVE-2020-24941"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-863"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-05-04T22:46:50Z",
+        "nvd_published_at": "2020-09-04T02:15:00Z",
+        "severity": "HIGH"
+       },
+       "details": "An issue was discovered in Laravel before 6.18.35 and 7.x before 7.24.0. The $guarded property is mishandled in some situations involving requests with JSON column nesting expressions.",
+       "id": "GHSA-w68r-5p45-5rqp",
+       "modified": "2023-12-06T01:00:24.436250Z",
+       "published": "2021-05-06T18:54:20Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-24941"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/commit/897d107775737a958dbd0b2f3ea37877c7526371"
+        },
+        {
+         "type": "WEB",
+         "url": "https://blog.laravel.com/security-release-laravel-61835-7240"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Improper Input Validation in Laravel"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.53.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142622"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-346"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T23:03:14Z",
+        "nvd_published_at": "2026-12-02T23:18:41Z",
+        "severity": "LOW"
+       },
+       "details": "### Summary\n\nThe Pusher and Reverb broadcasters answered the `/broadcasting/auth` endpoint with a JSONP response when a `callback` parameter was present. The endpoint also accepts GET requests without CSRF protection. A malicious page could therefore load the endpoint as a script and read the channel auth token of a logged-in user.\n\nWith that token, an attacker could subscribe to the user's privat",
+       "id": "GHSA-ww2c-pqp9-rvrq",
+       "modified": "2026-12-03T23:15:03.396198844Z",
+       "published": "2026-12-03T23:03:14Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-ww2c-pqp9-rvrq"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142622"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/58971"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Cross-Origin Auth Token Leakage Through Broadcasting JSONP Callback"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "13.0.0"
+            },
+            {
+             "fixed": "13.43.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "12.73.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-142643"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-1287",
+         "CWE-843"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-12-03T18:54:21Z",
+        "nvd_published_at": "2026-12-02T23:18:43Z",
+        "severity": "MODERATE"
+       },
+       "details": "### Impact\n\nThe `exists` and `unique` validation rules passed integer and boolean values from the request unchanged to the database query. On MySQL and MariaDB, comparing a string column with an integer casts the column to a number. As a result, JSON input such as `0`, `false` or `[0]` could satisfy a rule like `required|exists:invites,code` on a non-numeric string column without a valid value. An",
+       "id": "GHSA-wwq3-m3j5-wv66",
+       "modified": "2026-12-03T19:00:04.236504127Z",
+       "published": "2026-12-03T18:54:21Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-wwq3-m3j5-wv66"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142643"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/pull/62447"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Laravel: Validation exists rule can be bypassed with integer or boolean input on MySQL/MariaDB"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.14"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.30.4"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "laravel/framework",
+          "purl": "pkg:composer/laravel/framework"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.24.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/database",
+          "purl": "pkg:composer/illuminate/database"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "6.20.14"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/database",
+          "purl": "pkg:composer/illuminate/database"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "7.0.0"
+            },
+            {
+             "fixed": "7.30.4"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "illuminate/database",
+          "purl": "pkg:composer/illuminate/database"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "8.0.0"
+            },
+            {
+             "fixed": "8.24.0"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-74"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-02-02T15:46:07Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "This is a follow-up to the previous security advisory (GHSA-3p32-j457-pg5x) which addresses a few additional edge cases.\n\nIf a request is crafted where a field that is normally a non-array value is an array, and that input is not validated or cast to its expected type before being passed to the query builder, an unexpected number of query bindings can be added to the query. In some situations, thi",
+       "id": "GHSA-x7p5-p2c9-phvg",
+       "modified": "2024-12-02T05:49:41.891932Z",
+       "published": "2021-02-02T15:47:08Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/laravel/framework/security/advisories/GHSA-x7p5-p2c9-phvg"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://github.com/advisories/GHSA-3p32-j457-pg5x"
+        },
+        {
+         "type": "WEB",
+         "url": "https://packagist.org/packages/illuminate/database"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Unexpected database bindings"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "phpunit/phpunit",
+      "version": "5.6.2",
+      "ecosystem": "Packagist",
+      "purl": "pkg:composer/phpunit/phpunit@5.6.2"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-r7c9-c69m-rph8"
+       ],
+       "aliases": [
+        "CVE-2017-9841",
+        "GHSA-r7c9-c69m-rph8"
+       ],
+       "max_severity": "9.8"
+      },
+      {
+       "ids": [
+        "GHSA-vvj3-c3rp-c85p"
+       ],
+       "aliases": [
+        "CVE-2026-24765",
+        "GHSA-vvj3-c3rp-c85p"
+       ],
+       "max_severity": "7.8"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.8.19"
+            },
+            {
+             "fixed": "4.8.28"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "5.0.10"
+            },
+            {
+             "fixed": "5.6.3"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2017-9841"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-94"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2022-03-26T00:19:30Z",
+        "nvd_published_at": "2017-06-27T17:29:00Z",
+        "severity": "CRITICAL"
+       },
+       "details": "Util/PHP/eval-stdin.php in PHPUnit starting with 4.8.19 and before 4.8.28, as well as 5.x before 5.6.3, allows remote attackers to execute arbitrary PHP code via HTTP POST data beginning with a `<?php ` substring, as demonstrated by an attack on a site with an exposed /vendor folder, i.e., external access to the /vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php URI.",
+       "id": "GHSA-r7c9-c69m-rph8",
+       "modified": "2025-10-22T19:24:09.569632Z",
+       "published": "2022-03-26T00:19:30Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2017-9841"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/sebastianbergmann/phpunit/pull/1955"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/sebastianbergmann/phpunit/pull/1956"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "Code Injection in PHPUnit"
+      },
+      {
+       "affected": [
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "8.5.52"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "9.0.0"
+            },
+            {
+             "fixed": "9.6.33"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "10.0.0"
+            },
+            {
+             "fixed": "10.5.62"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "11.0.0"
+            },
+            {
+             "fixed": "11.5.50"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        },
+        {
+         "package": {
+          "ecosystem": "Packagist",
+          "name": "phpunit/phpunit",
+          "purl": "pkg:composer/phpunit/phpunit"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "12.0.0"
+            },
+            {
+             "fixed": "12.5.8"
+            }
+           ],
+           "type": "ECOSYSTEM"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-24765"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-502"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-01-27T22:26:22Z",
+        "nvd_published_at": "2026-01-27T22:15:56Z",
+        "severity": "HIGH"
+       },
+       "details": "### Overview\n\nA vulnerability has been discovered involving unsafe deserialization of code coverage data in PHPT test execution. The vulnerability exists in the `cleanupForCoverage()` method, which deserializes code coverage files without validation, potentially allowing remote code execution if malicious `.coverage` files are present prior to the execution of the PHPT test.\n\n### Technical Details",
+       "id": "GHSA-vvj3-c3rp-c85p",
+       "modified": "2026-05-05T15:55:47.547809Z",
+       "published": "2026-01-27T22:26:22Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/sebastianbergmann/phpunit/security/advisories/GHSA-vvj3-c3rp-c85p"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-24765"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/sebastianbergmann/phpunit/commit/3141742e00620e2968d3d2e732d320de76685fda"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "PHPUnit Vulnerable to Unsafe Deserialization in PHPT Code Coverage Handling"
       }
      ]
     },
@@ -1382,7 +5485,7 @@
         "nvd_published_at": "2020-09-02T18:15:00Z",
         "severity": "HIGH"
        },
-       "details": "Description\n-----------\n\nThe `CachingHttpClient` class from the HttpClient Symfony component relies on the `HttpCache` class to handle requests. `HttpCache` uses internal headers like `X-Body-Eval` and `X-Body-File` to control the restoration of cached responses. The class was initially written with surrogate caching and ESI support in mind (all HTTP calls come from a trusted backend in that scenario). But when used by `CachingHttpClient` and if an attacker can control the response for a request being made by the `CachingHttpClient`, remote code execution is possible.\n\nResolution\n----------\n\nH",
+       "details": "Description\n-----------\n\nThe `CachingHttpClient` class from the HttpClient Symfony component relies on the `HttpCache` class to handle requests. `HttpCache` uses internal headers like `X-Body-Eval` and `X-Body-File` to control the restoration of cached responses. The class was initially written with surrogate caching and ESI support in mind (all HTTP calls come from a trusted backend in that scena",
        "id": "GHSA-754h-5r27-7x3r",
        "modified": "2026-07-08T06:29:30.177347473Z",
        "published": "2020-09-02T17:29:56Z",
@@ -1398,10 +5501,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/symfony/symfony/commit/d9910e0b33a2e0f993abff41c6fbc86951b66d78"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2020-15094.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -1629,7 +5728,7 @@
         "nvd_published_at": "2023-02-03T22:15:00Z",
         "severity": "MODERATE"
        },
-       "details": "Description\n-----------\n\nThe Symfony HTTP cache system acts as a reverse proxy: it caches HTTP responses (including headers) and returns them to clients.\n\nIn a recent `AbstractSessionListener` change, the response might now contain a `Set-Cookie` header. If the Symfony HTTP cache system is enabled, this header might be stored and returned to some other clients. An attacker can use this vulnerability to retrieve the victim's session.\n\nResolution\n----------\n\nThe `HttpStore` constructor now takes a parameter containing a list of private headers that are removed from the HTTP response headers.\nThe",
+       "details": "Description\n-----------\n\nThe Symfony HTTP cache system acts as a reverse proxy: it caches HTTP responses (including headers) and returns them to clients.\n\nIn a recent `AbstractSessionListener` change, the response might now contain a `Set-Cookie` header. If the Symfony HTTP cache system is enabled, this header might be stored and returned to some other clients. An attacker can use this vulnerabili",
        "id": "GHSA-h7vf-5wrv-9fhv",
        "modified": "2025-02-13T19:02:16.092641Z",
        "published": "2023-02-01T18:48:09Z",
@@ -1645,10 +5744,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/symfony/symfony/commit/d2f6322af9444ac5cd1ef3ac6f280dbef7f9d1fb"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2022-24894.yaml"
         }
        ],
        "schema_version": "1.9.0",
@@ -1835,7 +5930,7 @@
         "nvd_published_at": "2026-11-06T15:17:17Z",
         "severity": "LOW"
        },
-       "details": "### Description\n\nWhen a page renders an inline fragment, with `render()` in Twig or with an ESI tag rendered inline because no gateway cache is used, `SubRequestHandler` adds `127.0.0.1` to the trusted proxies while the sub-request runs, with the trusted header set of the application, so that the internal sub-request is trusted. `RouterListener::onKernelFinishRequest()` runs inside that window: when the sub-request finishes, it rebuilds the router's `RequestContext` from the main request with `RequestContext::fromRequest()`. If the main request itself came from `127.0.0.1`, its `X-Forwarded-*`",
+       "details": "### Description\n\nWhen a page renders an inline fragment, with `render()` in Twig or with an ESI tag rendered inline because no gateway cache is used, `SubRequestHandler` adds `127.0.0.1` to the trusted proxies while the sub-request runs, with the trusted header set of the application, so that the internal sub-request is trusted. `RouterListener::onKernelFinishRequest()` runs inside that window: wh",
        "id": "GHSA-wg5q-m2ww-f3c9",
        "modified": "2026-12-01T21:30:04.455738533Z",
        "published": "2026-12-01T21:22:18Z",
@@ -1851,10 +5946,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/symfony/symfony/commit/4b4e683b2c280083c6758bb776af952076add612"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2026-123339.yaml"
         }
        ],
        "schema_version": "1.9.2",
@@ -2042,7 +6133,7 @@
         "nvd_published_at": "2021-02-15T11:15:00Z",
         "severity": "MODERATE"
        },
-       "details": "All versions of package lodash prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the `toNumber`, `trim` and `trimEnd` functions. \n\nSteps to reproduce (provided by reporter Liyuan Chen):\n```js\nvar lo = require('lodash');\n\nfunction build_blank(n) {\n    var ret = \"1\"\n    for (var i = 0; i < n; i++) {\n        ret += \" \"\n    }\n    return ret + \"1\";\n}\nvar s = build_blank(50000) var time0 = Date.now();\nlo.trim(s) \nvar time_cost0 = Date.now() - time0;\nconsole.log(\"time_cost0: \" + time_cost0);\nvar time1 = Date.now();\nlo.toNumber(s) var time_cost1 = Date.now() - time1;\n",
+       "details": "All versions of package lodash prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the `toNumber`, `trim` and `trimEnd` functions. \n\nSteps to reproduce (provided by reporter Liyuan Chen):\n```js\nvar lo = require('lodash');\n\nfunction build_blank(n) {\n    var ret = \"1\"\n    for (var i = 0; i < n; i++) {\n        ret += \" \"\n    }\n    return ret + \"1\";\n}\nvar s = build_blan",
        "id": "GHSA-29mw-wpgm-hmr9",
        "modified": "2025-09-29T21:12:31.102523Z",
        "published": "2022-01-06T20:30:46Z",
@@ -2058,10 +6149,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/pull/5065"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/lodash/lodash/pull/5065/commits/02906b8191d3c100c193fe6f7b27d1c40f200bb7"
         }
        ],
        "schema_version": "1.9.0",
@@ -2205,10 +6292,6 @@
         {
          "type": "WEB",
          "url": "https://www.oracle.com/security-alerts/cpuoct2021.html"
-        },
-        {
-         "type": "WEB",
-         "url": "https://www.oracle.com/security-alerts/cpujul2022.html"
         }
        ],
        "schema_version": "1.9.0",
@@ -2315,7 +6398,7 @@
         "nvd_published_at": "2026-03-31T20:16:29Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\nThe fix for [CVE-2021-23337](https://github.com/advisories/GHSA-35jh-r3h4-6jhm) added validation for the `variable` option in `_.template` but did not apply the same validation to `options.imports` key names. Both paths flow into the same `Function()` constructor sink.\n\nWhen an application passes untrusted input as `options.imports` key names, an attacker can inject default-parameter expressions that execute arbitrary code at template compilation time.\n\nAdditionally, `_.template` uses `assignInWith` to merge imports, which enumerates inherited properties via `for..in`. If `Object.p",
+       "details": "### Impact\n\nThe fix for [CVE-2021-23337](https://github.com/advisories/GHSA-35jh-r3h4-6jhm) added validation for the `variable` option in `_.template` but did not apply the same validation to `options.imports` key names. Both paths flow into the same `Function()` constructor sink.\n\nWhen an application passes untrusted input as `options.imports` key names, an attacker can inject default-parameter e",
        "id": "GHSA-r5fr-rjxr-66jc",
        "modified": "2026-10-17T02:56:15.633068434Z",
        "published": "2026-04-01T23:51:12Z",
@@ -2331,10 +6414,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/commit/3469357cff396a26c363f8c1b5a91dde28ba4b1c"
-        },
-        {
-         "type": "WEB",
-         "url": "https://cna.openjsf.org/security-advisories.html"
         }
        ],
        "schema_version": "1.9.0",
@@ -2461,7 +6540,7 @@
         "nvd_published_at": "2026-01-21T20:16:05Z",
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nThe `_.unset`, `_.omit`, and `_.pullAt` functions are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes.\n\nThe issue permits deletion of properties but does not allow overwriting their original behavior.\n\n### Patches\n\nThe issue is patched from 4.17.23 to 4.18.0 depending on the package: `lodash`, `lodash-es`, and `lodash-amd` in 4.17.23, and the standalone `lodash.unset` and `lodash.omit` packages in 4.18.0.\n\n### Workarounds\n\nNone. Upgrade to the patched version.",
+       "details": "### Impact\n\nThe `_.unset`, `_.omit`, and `_.pullAt` functions are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes.\n\nThe issue permits deletion of properties but does not allow overwriting their original behavior.\n\n### Patches\n\nThe issue is patched from 4.17.23 to 4.18.0 depending on the package: `lodash`, `lodash-es`",
        "id": "GHSA-xxjr-mmjv-4gpg",
        "modified": "2026-11-04T03:15:10.832238351Z",
        "published": "2026-01-21T23:01:22Z",
@@ -2477,10 +6556,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/commit/edadd452146f7e4bad4ea684e955708931d84d81"
-        },
-        {
-         "type": "WEB",
-         "url": "https://access.redhat.com/errata/RHSA-2026:41941"
         }
        ],
        "schema_version": "1.9.2",
@@ -2589,10 +6664,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/substack/minimist/issues/164"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/minimistjs/minimist/pull/24"
         }
        ],
        "schema_version": "1.9.0",
@@ -2780,7 +6851,7 @@
         "nvd_published_at": "2021-02-15T11:15:00Z",
         "severity": "MODERATE"
        },
-       "details": "All versions of package lodash prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the `toNumber`, `trim` and `trimEnd` functions. \n\nSteps to reproduce (provided by reporter Liyuan Chen):\n```js\nvar lo = require('lodash');\n\nfunction build_blank(n) {\n    var ret = \"1\"\n    for (var i = 0; i < n; i++) {\n        ret += \" \"\n    }\n    return ret + \"1\";\n}\nvar s = build_blank(50000) var time0 = Date.now();\nlo.trim(s) \nvar time_cost0 = Date.now() - time0;\nconsole.log(\"time_cost0: \" + time_cost0);\nvar time1 = Date.now();\nlo.toNumber(s) var time_cost1 = Date.now() - time1;\n",
+       "details": "All versions of package lodash prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the `toNumber`, `trim` and `trimEnd` functions. \n\nSteps to reproduce (provided by reporter Liyuan Chen):\n```js\nvar lo = require('lodash');\n\nfunction build_blank(n) {\n    var ret = \"1\"\n    for (var i = 0; i < n; i++) {\n        ret += \" \"\n    }\n    return ret + \"1\";\n}\nvar s = build_blan",
        "id": "GHSA-29mw-wpgm-hmr9",
        "modified": "2025-09-29T21:12:31.102523Z",
        "published": "2022-01-06T20:30:46Z",
@@ -2796,10 +6867,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/pull/5065"
-        },
-        {
-         "type": "WEB",
-         "url": "https://github.com/lodash/lodash/pull/5065/commits/02906b8191d3c100c193fe6f7b27d1c40f200bb7"
         }
        ],
        "schema_version": "1.9.0",
@@ -2943,10 +7010,6 @@
         {
          "type": "WEB",
          "url": "https://www.oracle.com/security-alerts/cpuoct2021.html"
-        },
-        {
-         "type": "WEB",
-         "url": "https://www.oracle.com/security-alerts/cpujul2022.html"
         }
        ],
        "schema_version": "1.9.0",
@@ -3053,7 +7116,7 @@
         "nvd_published_at": "2026-03-31T20:16:29Z",
         "severity": "HIGH"
        },
-       "details": "### Impact\n\nThe fix for [CVE-2021-23337](https://github.com/advisories/GHSA-35jh-r3h4-6jhm) added validation for the `variable` option in `_.template` but did not apply the same validation to `options.imports` key names. Both paths flow into the same `Function()` constructor sink.\n\nWhen an application passes untrusted input as `options.imports` key names, an attacker can inject default-parameter expressions that execute arbitrary code at template compilation time.\n\nAdditionally, `_.template` uses `assignInWith` to merge imports, which enumerates inherited properties via `for..in`. If `Object.p",
+       "details": "### Impact\n\nThe fix for [CVE-2021-23337](https://github.com/advisories/GHSA-35jh-r3h4-6jhm) added validation for the `variable` option in `_.template` but did not apply the same validation to `options.imports` key names. Both paths flow into the same `Function()` constructor sink.\n\nWhen an application passes untrusted input as `options.imports` key names, an attacker can inject default-parameter e",
        "id": "GHSA-r5fr-rjxr-66jc",
        "modified": "2026-10-17T02:56:15.633068434Z",
        "published": "2026-04-01T23:51:12Z",
@@ -3069,10 +7132,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/commit/3469357cff396a26c363f8c1b5a91dde28ba4b1c"
-        },
-        {
-         "type": "WEB",
-         "url": "https://cna.openjsf.org/security-advisories.html"
         }
        ],
        "schema_version": "1.9.0",
@@ -3199,7 +7258,7 @@
         "nvd_published_at": "2026-01-21T20:16:05Z",
         "severity": "MODERATE"
        },
-       "details": "### Impact\n\nThe `_.unset`, `_.omit`, and `_.pullAt` functions are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes.\n\nThe issue permits deletion of properties but does not allow overwriting their original behavior.\n\n### Patches\n\nThe issue is patched from 4.17.23 to 4.18.0 depending on the package: `lodash`, `lodash-es`, and `lodash-amd` in 4.17.23, and the standalone `lodash.unset` and `lodash.omit` packages in 4.18.0.\n\n### Workarounds\n\nNone. Upgrade to the patched version.",
+       "details": "### Impact\n\nThe `_.unset`, `_.omit`, and `_.pullAt` functions are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes.\n\nThe issue permits deletion of properties but does not allow overwriting their original behavior.\n\n### Patches\n\nThe issue is patched from 4.17.23 to 4.18.0 depending on the package: `lodash`, `lodash-es`",
        "id": "GHSA-xxjr-mmjv-4gpg",
        "modified": "2026-11-04T03:15:10.832238351Z",
        "published": "2026-01-21T23:01:22Z",
@@ -3215,10 +7274,6 @@
         {
          "type": "WEB",
          "url": "https://github.com/lodash/lodash/commit/edadd452146f7e4bad4ea684e955708931d84d81"
-        },
-        {
-         "type": "WEB",
-         "url": "https://access.redhat.com/errata/RHSA-2026:41941"
         }
        ],
        "schema_version": "1.9.2",

@@ -92,6 +92,13 @@
       "when": 1797514379755,
       "tag": "0012_change_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797569855800,
+      "tag": "0013_known_exploited",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import type { TestsslEntry } from "@/lib/runners/testssl";
 import { fingerprint } from "../fingerprint";
+import { cvesIn } from "../kev";
 import type { ObservationDraft, Severity } from "../types";
 
 /**
@@ -93,6 +94,7 @@ export function normaliseTestssl(entries: TestsslEntry[], target: { host: string
       tool: TOOL,
       ruleId: `testssl:${entry.id}`,
       toolSeverity: entry.severity,
+      ...(entry.cve ? { cves: cvesIn([entry.cve]) } : {}),
       fingerprint: fingerprint({ kind: "host", category: "tls", ruleFamily: `testssl:${entry.id}`, host: target.host, port: target.port, protocol: "tls" }),
       title: known ?? `TLS check ${entry.id}: ${entry.finding.slice(0, 80)}`,
       category: "tls",

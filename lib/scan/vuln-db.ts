@@ -4,7 +4,8 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, runContainer } from "@/lib/docker/run";
 import { OSV_ENV, osvFetchScript } from "@/lib/runners/osv-scanner";
 import { DB_DIR, trivyFetchCommand } from "@/lib/runners/trivy";
-import { type DbState, isStale, parseDbState, STATE_SCRIPT, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
+import { type KevList, parseKev } from "@/lib/engine/kev";
+import { type DbState, isStale, KEV_FETCH_SCRIPT, KEV_READ_SCRIPT, parseDbState, sayWhen, STATE_SCRIPT, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
 
 /**
  * Keeps the databases of advisories in their volume, and fetches what is older than a day.
@@ -79,4 +80,30 @@ export async function ensureOsvDbs(run: DbRun, ecosystems: string[]): Promise<Re
     else if (isStale(after[one], run.clock.now())) run.say(`The OSV database for ${one} could not be fetched. The older one is used.`);
   }
   return after;
+}
+
+/**
+ * CISA's catalogue of known exploited vulnerabilities, current. Null when it is not there and could not
+ * be fetched, or cannot be read: then no finding is marked, and none loses its mark.
+ */
+export async function loadKev(run: DbRun): Promise<KevList | null> {
+  let fetched = (await readDbState(run)).kev;
+  if (isStale(fetched, run.clock.now())) {
+    const before = fetched;
+    await runContainer({ ...fetchOptions(run), image: IMAGES.osvScanner.ref, entrypoint: ["sh", "-c"], cmd: [KEV_FETCH_SCRIPT], timeoutMs: 3 * 60_000 }, run.docker);
+    fetched = (await readDbState(run)).kev;
+    if (!fetched) {
+      run.say("CISA's catalogue of known exploited vulnerabilities could not be fetched. No finding is marked with it in this scan.");
+      return null;
+    }
+    if (fetched === before) run.say("CISA's catalogue of known exploited vulnerabilities could not be fetched. The older copy is used.");
+  }
+  const read = await runContainer({ scanId: run.scanId, image: IMAGES.osvScanner.ref, entrypoint: ["sh", "-c"], cmd: [KEV_READ_SCRIPT], volumes: volume(false), role: "vuln-db", timeoutMs: 60_000, maxStdoutBytes: 64 * 1024 * 1024, signal: run.signal }, run.docker);
+  const list = read.stdoutTruncated ? null : parseKev(read.stdout);
+  if (!list) {
+    run.say("CISA's catalogue of known exploited vulnerabilities could not be read. No finding is marked with it in this scan.");
+    return null;
+  }
+  run.say(`Compared with CISA's catalogue of known exploited vulnerabilities, as released ${sayWhen(list.released)}: ${list.entries.size} entries${fetched ? `, fetched ${sayWhen(fetched)}` : ""}.`);
+  return list;
 }

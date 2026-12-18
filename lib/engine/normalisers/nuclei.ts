@@ -1,6 +1,7 @@
 import type { NucleiResult } from "@/lib/runners/nuclei";
 import { inScope, type Scope } from "@/lib/scope";
 import { fingerprint } from "../fingerprint";
+import { cvesIn } from "../kev";
 import { redactHttpMessage, redactSecrets } from "../redact";
 import { PROXY_MARKER_HEADER } from "../sitemap";
 import type { Category, Evidence, ObservationDraft, Severity } from "../types";
@@ -104,6 +105,7 @@ export function normaliseNuclei(results: NucleiResult[], scope: Scope): NucleiNo
       tool: TOOL,
       ruleId: `nuclei:${result.templateId}`,
       toolSeverity: result.severity,
+      ...(result.cve.length > 0 ? { cves: cvesIn(result.cve) } : {}),
       fingerprint: fp,
       title,
       category,

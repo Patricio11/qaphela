@@ -59,6 +59,11 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
           </h3>
           <p className="font-mono text-[13px] break-all text-ink-2">{locationText(finding.location)}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {finding.knownExploited ? (
+              <span className="rounded-mark border border-ink px-1.5 text-[12px] font-medium whitespace-nowrap text-ink" title={`${finding.knownExploited.cve} is in CISA's catalogue since ${finding.knownExploited.added}`}>
+                Known to be exploited
+              </span>
+            ) : null}
             <Tag>{CATEGORY_WORD[finding.category]}</Tag>
             <Tag>Confidence: {finding.confidence}</Tag>
             {finding.cwe ? <Tag>{finding.cwe}</Tag> : null}
