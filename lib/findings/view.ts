@@ -1,4 +1,4 @@
-import type { Category, Confidence, Evidence, FindingLocation, FindingStatus, KnownExploited, Severity, Verification } from "@/lib/engine/types";
+import type { Category, Confidence, Evidence, FindingLocation, FindingStatus, ImportedUse, KnownExploited, Severity, Verification } from "@/lib/engine/types";
 
 /** A finding as the list shows it: plain JSON, with the latest evidence each tool gave. */
 export interface FindingView {
@@ -17,6 +17,8 @@ export interface FindingView {
   status: FindingStatus;
   /** Its entry in CISA's catalogue of known exploited vulnerabilities, or null. */
   knownExploited: KnownExploited | null;
+  /** For a package: whether the source imports it. Null: not known. */
+  imported: ImportedUse | null;
   targetName: string;
   /** True when the scan being shown is the first that saw it. Null outside a scan page. */
   isNew: boolean | null;

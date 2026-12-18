@@ -428,6 +428,10 @@ severity changes nor the target is said to be attacked. The words of the catalog
 *Built in Phase 4A:* the scan's page has a row "Packages" under "What was scanned" when the scan stored a list of
 packages: how many, in how many files, which tool, and a plain link that saves the document. No row without a list.
 
+*Built in Phase 4A:* a finding of a package that the source does not import has a plain tag "Not imported by the
+source" in the list, and comes after the other findings of its severity in the default order. The reason is one of
+the sentences under "Why this severity". An imported one has no tag: its reason names the files.
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

@@ -720,12 +720,15 @@ inventory for Laravel, the other items of 3F, then 3E.
       database a new day.)*
 - [x] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
       be checked against old scans without rescanning.
-      *(Built 2026-12-18, waiting for review. A step lists the packages of the source without a network, and
+      *(Built and approved 2026-12-18. A step lists the packages of the source without a network, and
       the list is stored with the scan and can be saved from the scan's page. Migration 0014.
       **Not built: checking a stored list again.** Nothing reads a stored list yet, so an old scan is not
       compared with a new advisory. That needs its own design: see `docs/completed/PHASE_4_PROGRESS.md`.)*
-- [ ] **Import-level reachability:** for each vulnerable package, record whether the source
+- [x] **Import-level reachability:** for each vulnerable package, record whether the source
       actually imports it. An unimported package is marked and ranked lower, never hidden.
+      *(Built 2026-12-18, waiting for review. For npm and Composer packages. A finding says which files import
+      the package, or that none does. One that is not imported is listed after the others of its severity, with
+      a mark. No severity changes. Where it cannot be told, nothing is said. Migration 0015.)*
 - [ ] **Secrets:** `gitleaks` over the repo and its history. Category `secrets`, with the match
       **redacted** in the evidence (never store the live secret, Rule 9). The same rules read the
       scripts the target sends to a browser, where a payment provider's secret key must never be.

@@ -64,6 +64,9 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
                 Known to be exploited
               </span>
             ) : null}
+            {finding.imported?.state === "not-imported" ? (
+              <Tag>Not imported by the source</Tag>
+            ) : null}
             <Tag>{CATEGORY_WORD[finding.category]}</Tag>
             <Tag>Confidence: {finding.confidence}</Tag>
             {finding.cwe ? <Tag>{finding.cwe}</Tag> : null}

@@ -175,7 +175,7 @@ describe("observations of packages", () => {
   it("nothing from node_modules or vendor is reported", () => {
     const text = JSON.stringify([fromTrivy, fromOsv]);
     for (const name of NOT_THE_PROJECTS) expect(text).not.toContain(name);
-    expect(Object.keys(PLANTED_FILES).filter((one) => /node_modules|vendor/.test(one)).length).toBe(2);
+    expect(Object.keys(PLANTED_FILES).filter((one) => /node_modules|vendor/.test(one)).length).toBe(3);
   });
 
   it("a package in two lockfiles is one observation that names both", () => {

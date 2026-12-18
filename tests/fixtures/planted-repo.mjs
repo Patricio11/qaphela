@@ -24,12 +24,32 @@ const npmLock = (packages) =>
     2,
   );
 
-const composerLock = (packages) => JSON.stringify({ packages: Object.entries(packages).map(([name, version]) => ({ name, version, type: "library" })), "packages-dev": [] }, null, 2);
+/** The namespace each Composer package says its classes are in, as its real composer.json does. PHPUnit names none: it lists its files. */
+const NAMESPACES = { "guzzlehttp/guzzle": "GuzzleHttp\\", "symfony/http-kernel": "Symfony\\Component\\HttpKernel\\", "facade/ignition": "Facade\\Ignition\\", "laravel/framework": "Illuminate\\" };
+
+const composerLock = (packages) =>
+  JSON.stringify(
+    {
+      packages: Object.entries(packages).map(([name, version]) => ({ name, version, type: "library", autoload: NAMESPACES[name] ? { "psr-4": { [NAMESPACES[name]]: "src/" } } : { classmap: ["src/"] } })),
+      "packages-dev": [],
+    },
+    null,
+    2,
+  );
 
 export const PLANTED_NPM = { lodash: "4.17.20", minimist: "1.2.5" };
 export const PLANTED_COMPOSER = { "guzzlehttp/guzzle": "6.5.5", "symfony/http-kernel": "v4.4.0", "facade/ignition": "2.5.1", "phpunit/phpunit": "5.6.2", "laravel/framework": "v5.5.40" };
 /** Advisories that CISA lists as used in attacks, by package. The first is also known from ransomware campaigns. */
 export const PLANTED_EXPLOITED = { "facade/ignition": "CVE-2021-3129", "phpunit/phpunit": "CVE-2017-9841", "laravel/framework": "CVE-2018-15133" };
+/**
+ * What the source itself names. `index.js` requires lodash, and `src/Shop.php` uses Guzzle and Laravel.
+ * Nothing names the others. For PHPUnit it cannot be told: its lockfile entry names no namespace.
+ */
+export const PLANTED_IMPORTS = {
+  imported: { lodash: ["index.js"], "guzzlehttp/guzzle": ["src/Shop.php"], "laravel/framework": ["src/Shop.php"] },
+  notImported: ["minimist", "symfony/http-kernel", "facade/ignition"],
+  cannotTell: ["phpunit/phpunit"],
+};
 /** In folders that are not the project's own. A report that names one of these read too much. */
 export const NOT_THE_PROJECTS = ["handlebars", "phpmailer/phpmailer"];
 /** Advisories that both tools must find, by package. Each has been public for years. */
@@ -52,6 +72,9 @@ export const PLANTED_FILES = {
   "composer.lock": composerLock(PLANTED_COMPOSER),
   Dockerfile: 'FROM node:latest\nUSER root\nCOPY . /app\nCMD ["node", "/app/index.js"]\n',
   "index.js": 'const _ = require("lodash");\nconsole.log(_.trim(" planted "));\n',
+  "src/Shop.php": "<?php\nnamespace Planted;\n\nuse GuzzleHttp\\Client;\nuse Illuminate\\Support\\Str;\n\nfunction shop() {\n    return Str::slug((string) (new Client())->get('http://localhost/')->getStatusCode());\n}\n",
+  // Other people's code names a package the project does not: that is not the project importing it.
+  "node_modules/handlebars/index.js": 'require("minimist");\n',
   "node_modules/handlebars/package-lock.json": npmLock({ handlebars: "4.0.0" }),
   "vendor/phpmailer/phpmailer/composer.lock": composerLock({ "phpmailer/phpmailer": "v5.2.0" }),
 };

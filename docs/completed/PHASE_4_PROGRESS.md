@@ -61,7 +61,7 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
 ### What it still cannot do
 
 - **It says that a package with a known flaw is installed, not that the flaw can be reached.** Whether the source
-  imports the package at all is the next item of 4A. Every such finding says this in its reasons.
+  imports the package at all was built later: see "4A: whether the source imports the package" below.
 - **It needs the internet once a day,** for the databases. A computer that is never online can check no packages.
 - **The first fetch is large:** about 150 MB for Trivy, which becomes 1.9 GB in the volume. For OSV it was 214 MB for
   npm and 11 MB for Packagist. The six other ecosystems are 73 MB together.
@@ -173,7 +173,7 @@ Four things that the two items above could not do or had not proven. No migratio
 - **No whole scan has marked a ZAP finding yet.** None of the targets here has a ZAP alert whose CVE is in the
   catalogue, so that ZAP's alerts are looked up is proven by the unit test only.
 
-## 4A: the list of packages, SBOM (built 2026-12-18, waiting for review)
+## 4A: the list of packages, SBOM (built and approved 2026-12-18)
 
 A software bill of materials (SBOM) is the list of what a project is made of: every package and its version. A scan
 now makes one of the source folder and keeps it. One new image, syft. Migration 0014 adds one table, `scan_sboms`.
@@ -227,3 +227,59 @@ now makes one of the source folder and keeps it. One new image, syft. Migration 
 - **The time and the serial number in the document are syft's.** Two scans of the same source give two documents
   that differ in those.
 - **Only npm and Composer lockfiles were run here.**
+
+## 4A: whether the source imports the package (built 2026-12-18, waiting for review)
+
+A lockfile names every package that is installed, and most of them are there because another package needs them.
+A finding of a package now says whether a file of the source itself names that package. No new image. Migration
+0015 adds one column, `findings.imported`.
+
+### What was built
+
+- **The two steps that check the packages read what the source imports,** once for a scan: the scripts
+  (JavaScript, TypeScript, Vue, Svelte) and the PHP files. Only names of packages and paths of files are kept.
+  The folders of other people's code are not read, as for everything else.
+- **npm:** a file imports a package when it names it in `import`, `export ... from`, `require` or `import()`.
+  `lodash/fp` is the package `lodash`.
+- **Composer:** a package's entry in `composer.lock` says which namespaces its classes are in (PSR-4 and PSR-0). A
+  PHP file imports the package when it writes a name in one of them.
+- **A finding of an imported package** says so in its reasons, with the first five files and how many there are.
+- **A finding of a package that no file imports** says that, has the tag "Not imported by the source" in the list,
+  and is listed after the other findings of its severity. It is never hidden, and its severity does not change: the
+  package can still run, as a part of another package that is imported.
+- **A finding in CISA's catalogue is still listed first,** imported or not.
+- **Where it cannot be told, nothing is said:** another ecosystem, a source without a file of that language, or a
+  Composer package that names no namespace (PHPUnit lists its files, for one). Each step's summary counts the three:
+  imported, not imported, could not be told.
+
+### How it was proven
+
+- 12 new unit tests. 33 safeguards were broken on purpose, one at a time. A unit test failed for 31. One of the
+  other two showed a case no test had, a PHP file that names two classes of one package. The test was added, and
+  then it failed too. The last one is a check that only tells the compiler what kind of finding it is, and cannot
+  change a result.
+- The planted folder now has a PHP file that uses Guzzle and Laravel, beside the script that requires lodash, and
+  a file under `node_modules` that requires minimist.
+- `tests/e2e/phase4a-deps.spec.ts`, whole Standard scans:
+  - Every finding of lodash, Guzzle and Laravel is "imported", with the right file.
+  - Every finding of minimist, Symfony's HTTP kernel and Ignition is "not imported". That another person's code
+    under `node_modules` requires minimist changes nothing.
+  - For PHPUnit nothing is said.
+  - In the list, minimist (Critical, not imported) stands after every other Critical that is not in CISA's
+    catalogue, and before the first High. The tag is on exactly the findings that are not imported.
+  - The page of the minimist finding has the sentence, and its severity is still Critical.
+
+### What it still cannot do
+
+- **It reads names, not calls.** "Imported" does not say that the part with the flaw is used. "Not imported" does
+  not say that the package never runs.
+- **Only npm and Composer.** For PyPI, Go, RubyGems, crates.io, Maven and NuGet nothing is said.
+- **The whole source folder is one project.** In a folder with several projects, a file of one counts for the
+  lockfile of another.
+- **What it does not see:** a package that is only run as a command (in a script of `package.json`), one that a
+  configuration file names (a Laravel service provider, a Babel or ESLint plugin), a name that is put together
+  while the program runs, and a Composer package whose classes have no namespace.
+- **A name in a comment counts as an import.** That errs towards "imported", which hides nothing.
+- **A finding keeps what the last scan that could tell said.** If the source folder is taken away, the mark stays.
+- **A file larger than 1 MB is not read,** and no more than 20,000 files. The log says how many were passed over.
+- **It is a rank, not a weight.** How much it should count against other signals is Phase 5.

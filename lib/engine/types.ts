@@ -79,6 +79,15 @@ export type Evidence =
   | { kind: "package"; name: string; version: string; fixedVersion?: string; advisory?: string }
   | { kind: "text"; text: string };
 
+/** Whether the source itself names a package: by its imports, not by what it calls. */
+export interface ImportedUse {
+  state: "imported" | "not-imported";
+  /** The first few files that import it, relative to the source folder. */
+  files: string[];
+  /** How many files import it. */
+  fileCount: number;
+}
+
 /** An entry of CISA's catalogue of Known Exploited Vulnerabilities, as far as a finding shows it. The words are CISA's. */
 export interface KnownExploited {
   cve: string;
@@ -134,4 +143,6 @@ export interface ObservationDraft {
   cves?: string[];
   /** Set by the scan, never by a normaliser: the catalogue's entry, or null when it was looked up and is not there. Absent: not looked up. */
   knownExploited?: KnownExploited | null;
+  /** For a finding of a package: whether the source imports it. Absent: it could not be told, or was not looked at. */
+  imported?: ImportedUse;
 }

@@ -151,11 +151,16 @@ login screen until Phase 11.
   Next.js, Laravel and Yii 2.
 - **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
-  vulnerabilities, for ZAP's alerts too. Built 2026-12-18 and waiting for review: the list of the packages of the source
-  (SBOM) with syft, stored with the scan. What to know before changing it:
+  vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
+  scan. Built 2026-12-18 and waiting for review: whether the source imports a package that has a known vulnerability.
+  What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
+  - **"Not imported" is about names, and never hides or lowers a severity** (`lib/engine/imports.ts`). A package can
+    run as a part of another one. Such a finding is listed after the others of its severity. Where it cannot be told
+    (another ecosystem, no file of the language, a Composer package without a namespace) nothing is said: never
+    "not imported".
   - **The SBOM is cleaned before it is stored** (`parseSbom` in `lib/runners/syft.ts`): a lockfile can name a private
     registry with a token in its address. What the download gives is what was stored, never what syft printed.
     Nothing reads a stored list yet: checking an old scan against new advisories is not built.

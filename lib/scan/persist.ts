@@ -59,6 +59,8 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         ...(draft.verification ? { verification: draft.verification } : {}),
         // Only when the catalogue was looked up: a scan that could not fetch it takes no mark away.
         ...(draft.knownExploited !== undefined ? { knownExploited: draft.knownExploited } : {}),
+        // Only when it could be told: a scan that could not read the source says nothing new about it.
+        ...(draft.imported ? { imported: draft.imported } : {}),
       };
 
       let findingId: string;

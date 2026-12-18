@@ -2,6 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, runContainer, type RunResult } from "@/lib/docker/run";
+import { buildImportIndex, type ImportIndex, isReadForImports, MOST_FILE_BYTES, withImports } from "@/lib/engine/imports";
+import type { ObservationDraft } from "@/lib/engine/types";
 import { normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, withHigher } from "@/lib/engine/normalisers/deps";
 import { lockfilesIn, OSV_ENV, osvCommand, parseOsvOutput } from "@/lib/runners/osv-scanner";
 import { parseSbom, SYFT_ENV, syftCommand } from "@/lib/runners/syft";
@@ -49,6 +51,42 @@ export async function filesOf(root: string): Promise<{ files: string[]; cut: boo
   };
   await walk("", 0);
   return { files, cut };
+}
+
+const MOST_IMPORT_FILES = 20_000;
+
+/**
+ * What the files of the source import, read once for a scan. Only the names of packages and the paths
+ * of the files are kept. A file that is too large is passed over, and that is said.
+ */
+function importsOf(env: ToolEnv, folder: string): Promise<ImportIndex> {
+  env.state.imports ??= (async () => {
+    const { files } = await filesOf(folder);
+    const wanted = files.filter(isReadForImports);
+    const texts: { path: string; text: string }[] = [];
+    let passed = 0;
+    for (const relative of wanted.slice(0, MOST_IMPORT_FILES)) {
+      const file = path.join(folder, relative);
+      const size = (await fs.stat(/* turbopackIgnore: true */ file).catch(() => null))?.size;
+      if (size === undefined || size > MOST_FILE_BYTES) passed++;
+      else texts.push({ path: relative, text: await fs.readFile(/* turbopackIgnore: true */ file, "utf8").catch(() => "") });
+    }
+    passed += Math.max(0, wanted.length - MOST_IMPORT_FILES);
+    const index = buildImportIndex(texts);
+    env.log.system(`Read what the source imports: ${plural(index.scriptFiles, "JavaScript or TypeScript file")} and ${plural(index.phpFiles, "PHP file")}.${passed > 0 ? ` ${plural(passed, "file")} too large or too many, and not read.` : ""} Only npm and Composer packages are looked up.`);
+    return index;
+  })();
+  return env.state.imports;
+}
+
+/** How many of these findings are of a package the source imports, does not import, or cannot be told for. */
+function sayImports(drafts: ObservationDraft[]): string {
+  const packages = drafts.filter((one) => one.location.kind === "package");
+  if (packages.length === 0) return "";
+  const yes = packages.filter((one) => one.imported?.state === "imported").length;
+  const no = packages.filter((one) => one.imported?.state === "not-imported").length;
+  const unknown = packages.length - yes - no;
+  return ` Of these, ${yes} in packages the source imports and ${no} in packages it does not import by name${unknown > 0 ? `; for ${unknown} it could not be told` : ""}.`;
 }
 
 const dbRun = (env: ToolEnv): DbRun => ({ docker: env.docker, clock: env.ctx.clock, scanId: env.scanId, signal: env.signal, onLog: env.log.sink, say: (line) => env.log.system(line) });
@@ -116,12 +154,12 @@ export const trivyStep: ToolStep = async (env) => {
   if (!report) throw new StepError(result.timedOut ? "Trivy did not finish within ten minutes and was stopped." : `Trivy exited with code ${result.exitCode} and wrote no report.`, result.exitCode);
 
   for (const one of report.files) env.log.system(`Read ${one.file} (${one.type})${one.packages === null ? "" : `: ${plural(one.packages, "package")}`}.`);
-  const packages = normaliseTrivyPackages(report);
+  const packages = withImports(normaliseTrivyPackages(report), await importsOf(env, folder));
   const config = normaliseTrivyConfig(report);
   env.state.rated = ratedBy(packages);
   const stored = await env.store([...packages, ...config]);
   const read = report.files.length === 0 ? "No lockfile that Trivy reads was found, so no package was checked." : `${plural(report.files.length, "lockfile")} read, ${plural(packages.length, "known vulnerability", "known vulnerabilities")} in their packages.`;
-  return { summary: `${read} ${plural(config.length, "configuration problem")} in Dockerfiles and infrastructure files. Advisories as of ${sayWhen(db.updatedAt)}. ${storedSentence(stored)}`, exitCode: result.exitCode, value: undefined };
+  return { summary: `${read} ${plural(config.length, "configuration problem")} in Dockerfiles and infrastructure files. Advisories as of ${sayWhen(db.updatedAt)}.${sayImports(packages)} ${storedSentence(stored)}`, exitCode: result.exitCode, value: undefined };
 };
 
 export const osvStep: ToolStep = async (env) => {
@@ -147,11 +185,11 @@ export const osvStep: ToolStep = async (env) => {
 
   const read = new Set(report.files.map((one) => one.file));
   for (const one of report.files) env.log.system(`Read ${one.file}: ${plural(one.packages, "package")} with a known vulnerability.`);
-  const drafts = withHigher(normaliseOsv(report), env.state.rated ?? new Map());
+  const drafts = withImports(withHigher(normaliseOsv(report), env.state.rated ?? new Map()), await importsOf(env, folder));
   const stored = await env.store(drafts);
   const missing = without.length > 0 ? ` ${plural(without.length, "lockfile")} could not be checked: see the log.` : "";
   return {
-    summary: `${plural(lockfiles.length, "lockfile")} checked, ${plural(drafts.length, "known vulnerability", "known vulnerabilities")} in ${read.size} of them.${missing} Advisories as fetched ${sayWhen(oldest)}. ${storedSentence(stored)}`,
+    summary: `${plural(lockfiles.length, "lockfile")} checked, ${plural(drafts.length, "known vulnerability", "known vulnerabilities")} in ${read.size} of them.${missing} Advisories as fetched ${sayWhen(oldest)}.${sayImports(drafts)} ${storedSentence(stored)}`,
     exitCode: result.exitCode,
     value: undefined,
   };

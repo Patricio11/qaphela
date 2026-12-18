@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, PLANTED_COMPOSER, PLANTED_EXPLOITED, PLANTED_NPM, writePlantedRepo } from "../fixtures/planted-repo.mjs";
+import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, PLANTED_COMPOSER, PLANTED_EXPLOITED, PLANTED_IMPORTS, PLANTED_NPM, writePlantedRepo } from "../fixtures/planted-repo.mjs";
 import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
@@ -136,11 +136,39 @@ test("a Standard scan finds every planted advisory with both tools, as one findi
   await expect(page.getByText("This is why it is listed first. It does not change the severity, and it does not say that this target was attacked.")).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-4/p4a-exploited.png", fullPage: true });
 
+  // Whether the source imports the package: said for each finding where it can be told, and for no other.
+  const uses = await query<{ name: string; state: string | null; files: string[] | null; severity: string; exploited: boolean; title: string }>(
+    "select location->>'value' as name, imported->>'state' as state, imported->'files' as files, severity, known_exploited is not null as exploited, title from findings where last_seen_scan_id = $1 and category = 'deps'",
+    [id],
+  );
+  const statesOf = (name: string) => [...new Set(uses.filter((one) => one.name === name).map((one) => one.state))];
+  for (const [name, files] of Object.entries(PLANTED_IMPORTS.imported)) {
+    expect(statesOf(name), name).toEqual(["imported"]);
+    expect(uses.find((one) => one.name === name)?.files).toEqual(files);
+  }
+  for (const name of PLANTED_IMPORTS.notImported) expect(statesOf(name), name).toEqual(["not-imported"]);
+  for (const name of PLANTED_IMPORTS.cannotTell) expect(statesOf(name), name).toEqual([null]);
+  const counted = (state: string | null) => uses.filter((one) => one.state === state).length;
+  expect(steps[1]?.summary).toContain(" in packages the source imports and ");
+  expect(log).toContain("Read what the source imports: 1 JavaScript or TypeScript file and 1 PHP file. Only npm and Composer packages are looked up.");
+  // Within a severity they come after the others, and none is left out. minimist is Critical and not imported.
+  await page.goto("/findings");
+  const order = await page.locator("li h3").allTextContents();
+  expect(order.length).toBeGreaterThanOrEqual(uses.length);
+  const others = uses.filter((one) => one.severity === "critical" && !one.exploited && one.state !== "not-imported");
+  expect(others.length).toBeGreaterThan(0);
+  for (const one of others) expect(order.indexOf(one.title), one.title).toBeLessThan(order.indexOf("minimist: CVE-2021-44906"));
+  const firstHigh = uses.find((one) => one.severity === "high" && !one.exploited);
+  expect(order.indexOf("minimist: CVE-2021-44906")).toBeLessThan(order.indexOf(firstHigh?.title ?? ""));
+  await expect(page.getByText("Not imported by the source", { exact: true })).toHaveCount(counted("not-imported"));
+  await page.screenshot({ path: "screenshots/phase-4/p4a-not-imported.png" });
+
   await page.goto("/findings");
   await expect(page.getByText("minimist: CVE-2021-44906").first()).toBeVisible();
   await page.getByText("minimist: CVE-2021-44906").first().click();
   await expect(page.getByText("minimist@1.2.5 (fixed in 1.2.6) CVE-2021-44906").first()).toBeVisible();
   await expect(page.getByText("Update minimist from 1.2.5 to 1.2.6 or later").first()).toBeVisible();
+  await expect(page.getByText("No file of the source imports minimist by name, so this is listed below the findings of the same severity. It can still run, as a part of another package: it is not hidden, and its severity is not changed.")).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-4/p4a-package.png", fullPage: true });
 });
 

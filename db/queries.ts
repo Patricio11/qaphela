@@ -187,7 +187,8 @@ function filterConditions(filters: FindingFilters | undefined): (SQL | undefined
 
 const SORTS = {
   // What is known to be used in attacks comes first, whatever its severity (CISA's catalogue, Phase 4A).
-  severity: [sql`(${findings.knownExploited} is null)`, SEVERITY_RANK, asc(findings.createdAt)],
+  // Within a severity, a package that the source does not import comes after the rest. It is never left out.
+  severity: [sql`(${findings.knownExploited} is null)`, SEVERITY_RANK, sql`(coalesce(${findings.imported}->>'state', '') = 'not-imported')`, asc(findings.createdAt)],
   newest: [desc(findings.createdAt)],
   updated: [desc(findings.updatedAt)],
   title: [asc(findings.title)],
@@ -258,6 +259,7 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     references: finding.references,
     status: finding.status,
     knownExploited: finding.knownExploited,
+    imported: finding.imported,
     targetName,
     isNew: filter.scanId ? finding.firstSeenScanId === filter.scanId : null,
     evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence, identity }) => ({ tool, ruleId, evidence, identity })),

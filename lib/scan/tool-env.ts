@@ -2,6 +2,7 @@ import type Docker from "dockerode";
 import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
+import type { ImportIndex } from "@/lib/engine/imports";
 import type { KevList } from "@/lib/engine/kev";
 import type { RoleReport } from "@/lib/engine/roles";
 import type { ObservationDraft, Profile, Severity, SiteMapEntry } from "@/lib/engine/types";
@@ -41,6 +42,8 @@ export interface ScanState {
   stillContained: () => Promise<string | null>;
   /** CISA's catalogue of known exploited vulnerabilities, asked for by the first step that names a CVE. Null: it could not be had. */
   kev?: Promise<KevList | null>;
+  /** What the files of the source import, read once by the first step that needs it. */
+  imports?: Promise<ImportIndex>;
   /** How an earlier step of this scan rated each known vulnerability of a package, by fingerprint. */
   rated?: Map<string, { severity: Severity; reason: string }>;
   /** The project's source folder on this computer. Absent: it has none. */
