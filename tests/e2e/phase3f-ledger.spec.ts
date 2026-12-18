@@ -13,7 +13,7 @@ import { getDocker } from "@/lib/docker/client";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn } from "@/lib/identities/sign-in";
 import { saveIdentity } from "@/lib/identities/store";
-import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
+import { type EgressProxy, READ_METHODS, startEgressProxy } from "@/lib/scan/egress";
 import { runIdentityCheck } from "@/lib/scan/identity-check";
 import { createScan, requestCancel, runScan } from "@/lib/scan/run-scan";
 import { canaryStore, checkChange, cleanUpCanaries, createCanary } from "@/lib/writes/canaries";
@@ -40,7 +40,7 @@ let db: NodePgDatabase<typeof schema>;
 const children: ChildProcess[] = [];
 const verify = () => Promise.resolve(standIn());
 
-/** A notes application. `arrived` is every request that can change something. `mode`: what it does with one before it answers. */
+/** A notes application. `arrived` is every request that can change something: all but GET, HEAD and OPTIONS. `mode`: what it does with one before it answers. */
 const arrived: string[] = [];
 const notes = new Map<string, string>();
 let nextId = 100;
@@ -55,7 +55,7 @@ const app = http.createServer((req, res) => {
     if (kind === "search" && req.method === "GET") return reply(200);
     if (kind === "page" && req.method === "GET") return void res.writeHead(200, { "content-type": "text/html" }).end(`<title>Page ${id}</title>`);
     // Also what is refused below: it was received.
-    if (req.method !== "GET" && req.method !== "HEAD") arrived.push(`${req.method} ${req.url}`);
+    if (!READ_METHODS.includes(req.method ?? "")) arrived.push(`${req.method} ${req.url}`);
     if (kind === "login" && req.method === "POST") return void res.writeHead(200, { "content-type": "application/json", "set-cookie": "sid=session-of-alice; Path=/" }).end("{}");
     if (kind === "search" || kind === "page") {
       // Now and then one gets no answer.

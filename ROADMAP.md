@@ -303,7 +303,7 @@ destructive check ran on the default profile. `docs/completed/PHASE_2_COMPLETE.m
 sets Qaphela apart, so it is built in four parts, each proven before the next starts.*
 
 ### 3A. The foundation (built 2026-12-15)
-*What was built, and what was and was not proven: `docs/completed/PHASE_3_PROGRESS.md`.*
+*What was built, and what was and was not proven: `docs/completed/PHASE_3_COMPLETE.md`.*
 - [x] **Close two gaps in the egress proxy first.** Found by reading the code on 2026-12-15:
   - *The Host header is not checked against the scope.* The proxy decides on the URL and forwards
     whatever Host header the tool sent. On shared hosting, that could reach a site that was never
@@ -330,9 +330,9 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
       seeds the same store. Out-of-scope entries are dropped and credentials are stripped.
 
 ### 3B. Reading what is not yours (read-only, built 2026-12-15)
-*What was built, what real scans showed and what is not proven: `docs/completed/PHASE_3_PROGRESS.md`.*
+*What was built, what real scans showed and what is not proven: `docs/completed/PHASE_3_COMPLETE.md`.*
 - [x] **The route inventory (`lib/engine/routes`)**, moved here from Phase 4: routes read from
-      source (the Next.js `app/` and `pages/` trees first, Laravel's route list after) as route
+      source (the Next.js `app/` and `pages/` trees first, Laravel's route list after, then the pages of a Yii 2 app) as route
       template, methods and source file. It finds the routes the interface never links to. *(Next.js)*
 - [x] **The route inventory for Laravel.** *Built and reviewed 2026-12-16. Routes that installed packages
       add are not in it. It was not compared with `artisan route:list` yet.*
@@ -364,7 +364,7 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
       header, but a header, the query or the body can name another method, path or site, and many
       frameworks believe it. One policy (`scanner-images/egress-proxy/routing.ts`) now holds all of
       them to the profile and the scope, on every way HTTP leaves the proxy. *(2026-12-15. What it
-      cost in nuclei coverage, and what it does not see: `docs/completed/PHASE_3_PROGRESS.md`.)*
+      cost in nuclei coverage, and what it does not see: `docs/completed/PHASE_3_COMPLETE.md`.)*
 - [x] **A short list of header tests, each with a control request**, not every combination: Host and
       the forwarded headers, the rewrite headers some proxies trust, Origin and Referer, CORS with
       credentials, a missing, malformed or expired token. A difference counts only when it repeats
@@ -377,14 +377,14 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
 - [x] **Added while building: four limits of the proxy fix, narrowed.** Override names by their shape
       and an application's own, calls inside calls, false client addresses and schemes, and the
       testssl relay. *(3C built 2026-12-16. How it was proven and what it still cannot see, such as
-      a signed token that is accepted after its end: `docs/completed/PHASE_3_PROGRESS.md`.)*
+      a signed token that is accepted after its end: `docs/completed/PHASE_3_COMPLETE.md`.)*
 
 ### 3D. Changing what is not yours (disposable targets only)
 *Agreed on 2026-12-15. In one study of disclosed reports, 84 confirmed as broken object level
 authorisation, about 42% were unauthorised changes (arXiv 2605.25865). Read-only tests cannot prove
 those.*
 *Built, reviewed and committed 2026-12-16, in three slices. What was and was not proven:
-`docs/completed/PHASE_3_PROGRESS.md`. The limits that are left are in 3F.*
+`docs/completed/PHASE_3_COMPLETE.md`. The limits that are left are in 3F.*
 - [x] **The disposable setting on a target:** off by default, with its own confirmation, checked on
       the server and audited. It says the target holds only test data and can be reset. It is
       separate from Deep: Deep does not turn it on.
@@ -410,13 +410,16 @@ on a target that is not marked disposable; no request in the proxy log touched a
 not create; and no credential is in any log, exchange or finding.
 `docs/completed/PHASE_3_COMPLETE.md`.
 
-*Where it stands (2026-12-16): crAPI was run and 5 of its 18 challenges were proven, with the misses
-listed. No write test fitted crAPI, so those are proven on our own app only. **Phase 3 is not complete:**
-The rest of 3F is open. 3E is built and approved. The Laravel route inventory is built and reviewed.*
+*Where it stands (2026-12-18): **Phase 3 is complete.** crAPI was run and 5 of its 18 challenges were proven, with
+the misses listed. No write test fitted crAPI, so those are proven on our own app only. What stays a limit is in
+`docs/completed/PHASE_3_COMPLETE.md`.*
 
-*What is left of 3F (2026-12-17): frameworks other than Next.js and Laravel, the review of nuclei's templates by a
-person, and step 7 (UAT), which waits for a decision on Rule 7. The last three items that waited for nothing,
-installed packages, recovery and write tests, are built and approved.*
+*How the last three items of 3F ended (2026-12-18):*
+- *Other frameworks: Yii 2 is read (built 2026-12-18, waiting for review). Symfony, Django, Rails and the rest are not,
+  by decision. The scan page says so.*
+- *The review of nuclei's templates: the first group is approved, 3,938 templates that only read. The others do not
+  run until a person has read them. That is work for a person, as it comes, and no open item of this phase.*
+- *Step 7 (UAT): decided against. Rule 7 got its second exception for contained targets only.*
 
 ### 3E. The second sign-in step (added 2026-12-16)
 *Small, and on its own: 3A to 3D do not wait for it.* *Built and approved 2026-12-18.*
@@ -429,13 +432,15 @@ installed packages, recovery and write tests, are built and approved.*
 - [x] Both copies of the planted app get the cases. The fixed copy stays silent.
 
 ### 3F. Closing the limits of 3D (added 2026-12-16)
-*What 3D left open, so that it is not lost. The first item is built for Next.js and Laravel.*
-- [ ] **The guard goes by English names.** A GET that changes something under a harmless name is still
+*What 3D left open, so that it is not lost. The first item is built for Next.js, Laravel and Yii 2.*
+- [x] **The guard goes by English names.** A GET that changes something under a harmless name is still
       opened. Read the source where there is one, read what links say for visitors too, and add words
       from other languages. Without the source this can be narrowed, not closed: say so in the report.
       *Built and reviewed 2026-12-16: link labels for visitors, words from other languages, the
       wording in the report, and the source of Next.js apps. Built and reviewed 2026-12-16: the source of
-      Laravel apps. Other frameworks are not read, and the scan page says so.*
+      Laravel apps. Built 2026-12-18, waiting for review: the source of Yii 2 apps, where a parameter names
+      the page (`/index.php?r=order/view`), so the proxy's guard reads that parameter too. Other frameworks are
+      not read, by decision of 2026-12-18, and the scan page says so.*
 - [x] **What the source reader does not see yet:** a change made in middleware, in a layout, through a
       rewrite, in a package, or more than five calls deep.
       *Built and reviewed 2026-12-16: middleware, layouts, rewrites, the repository's own packages, and
@@ -454,7 +459,7 @@ installed packages, recovery and write tests, are built and approved.*
       *Built and reviewed 2026-12-17: five kinds of harmless probe are let through by their exact address,
       a template that the guard would cut in half is not run at all, and templates that nuclei dropped or could
       not send without saying so now run.*
-- [ ] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 to 6 of 7 built).** Hundreds of
+- [x] **Scanner probes that write (found 2026-12-17, decided 2026-12-17, steps 1 to 6 built, step 7 decided against 2026-12-18).** Hundreds of
       nuclei's templates show signs of uploading a file, making an account or changing something on a target
       that has the flaw. Some do it with a GET. What was decided, and what is built: "Scanner probes that
       change something" below. 14 raw templates with a POST stay held back until they are reviewed.
@@ -475,8 +480,9 @@ held, not thrown away, and it runs only under controls that fit what it does.*
 |---|---|
 | **Exists** | Templates sorted by request method. The guard and the list of templates it would cut in half. Write tests and their canaries (3D), with the disposable setting for this computer and private addresses. The quarantine (step 1). The classes, the policy and the review (step 2). The ledger (step 3). Verified containment and the confirmation (step 4). The step and the port for additive templates (step 5). The same for state-modifying ones (step 6). |
 | **Assessed, not built** | A count by keywords, which is wrong in both directions: 325 of the 2,461 POST templates that Deep can run show signs of writing, 233 of them by an upload. nuclei's tag `intrusive` is missing on 79 of the 325. |
-| **Approved, not built** | Step 7. |
-| **Blocked or waiting for review** | All of them: 10,268 on Deep, 1,989 on Standard. Four groups with 4,668 and 1,329 of these are proposed as only reading. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. No template is reviewed as additive or as state-modifying, so the step of 5 and 6 has nothing to run yet. |
+| **Decided against** | Step 7 (2026-12-18). No test changes a UAT system. |
+| **Reviewed** | One group, approved 2026-12-17 by Patricio as read-only: 3,938 templates that ask for a fixed address, 1,273 of them on Standard. They run. |
+| **Blocked or waiting for review** | Everything else, 6,350 templates. Three groups are proposed as only reading and not approved: 251 that put a fixed value in the query, 281 that look for a text of their own in the answer, and 198 that read a file. 5,600 are to be read one by one, 660 of them on Standard. The twenty in quarantine, and the 14 raw templates with a POST, are held apart from that. No template is reviewed as additive or as state-modifying, so the step of 5 and 6 has nothing to run yet. |
 
 **The steps**
 - [x] **1. Quarantine.** Twenty templates that send only GET and still write or delete something no longer run on
@@ -486,8 +492,8 @@ held, not thrown away, and it runs only under controls that fit what it does.*
       yet, and not all of them will become runnable. *(Built and approved 2026-12-17.)*
 - [x] **2. Classes and the policy.** The four classes, the reviewed manifest, the stale check, `templatePolicy()`,
       and no unreviewed template on Standard or Deep. Nothing that changes a target runs yet.
-      *(Built and approved 2026-12-17. **Until a person approves the first group, nuclei runs nothing**, and the
-      scan says so.)*
+      *(Built and approved 2026-12-17. Until a person approved the first group, nuclei ran nothing. Since
+      2026-12-17 it runs the 3,938 templates of that group, and the scan says how many of the profile did not run.)*
       - **Proposals** (`nuclei-proposals.ts`, `nuclei-proposed.json`): rules that look for proof of reading. What they
         do not fully understand gets no proposal, with the reason. They know nothing of the quarantine, and none of
         the twenty passes them. No scan reads the proposals.
@@ -579,9 +585,10 @@ held, not thrown away, and it runs only under controls that fit what it does.*
         next template was stopped, so one with several requests went on. It holds for additive ones too.
       - **Limits:** as in 5. A way out that opens while a template runs stops the next one, not that one. And a deletion whose
         proof did not match is not put before a person: the step only says that no match is not proof.
-- [ ] **7. UAT:** the few templates that a reviewer marked as fit for it, with the warning. Not before the ledger of
-      step 3 is proven to work. Rule 7 in `TO_START_EVERY_SESSION.md` allows writes on a disposable target only, so
-      it has to be changed, by a decision of its own, before this is built.
+- **7. UAT: decided against, 2026-12-18.** It was to run the few templates that a reviewer marked as fit for UAT, with
+      a warning. It is not built. Rule 7 in `TO_START_EVERY_SESSION.md` got a second exception for contained targets
+      only, so a system that somebody calls staging or UAT is only read. `templatePolicy()` blocks it, and the mark
+      `--uat` of a review permits nothing.
 
 **There can be more GET templates that write:** these twenty were found by patterns and then read. Only step 2 closes
 this, because there nothing runs that was not reviewed.
@@ -607,14 +614,15 @@ the proxy enforces. Deep does not turn changes on.
 | Target | Read-only | Additive | State-modifying |
 |---|---|---|---|
 | Public | By profile | Blocked | Blocked |
-| Remote staging or UAT, so named by the operator | By profile | Only templates marked fit for UAT, explicit approval (step 7, blocked until then) | Blocked |
+| Remote staging or UAT, so named by the operator | By profile | Blocked (step 7 was decided against, 2026-12-18) | Blocked |
 | Private network, containment not verified | By profile | Blocked | Blocked |
 | This computer, containment not verified | By profile | Blocked | Blocked |
 | Contained Docker target, verified | By profile | Explicit approval | Explicit approval |
 
 A target that nobody named as staging or UAT goes by the other rows. Never templates are blocked everywhere.
 
-**UAT** (decided 2026-12-17; before that it was to stay read-only). Qaphela cannot check that such a system is separate
+**UAT** *(decided against 2026-12-18: nothing below is built, and UAT is only read. Kept as what was designed.)*
+(Decided 2026-12-17; before that it was to stay read-only.) Qaphela cannot check that such a system is separate
 from production, and a tick does not prove it. So what may run there is kept small instead:
 - Only an additive template that a reviewer also marked as fit for UAT, for its exact hash. It writes a harmless text
   of its own to one known place, under a random name long enough not to meet a file that is there, and runs no
@@ -627,7 +635,7 @@ from production, and a tick does not prove it. So what may run there is kept sma
 - First to be reviewed for it: CVE-2026-4631, CVE-2026-39808, CVE-2026-13001 and `raisecom-rce`. None is approved.
 
 An unresolved change blocks the next change step on that target. It does not block scanning that only reads. The one
-exception is in step 3: an ordinary scanner request on Deep and a sign-in. The templates of steps 5 to 7 are not excepted.
+exception is in step 3: an ordinary scanner request on Deep and a sign-in. The templates of steps 5 and 6 are not excepted.
 
 **Disposable is what a person says. Contained is what Qaphela checked.** A local address, a private address or the
 disposable setting is never proof: an application on this computer can be connected to a production database.

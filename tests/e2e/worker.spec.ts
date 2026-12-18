@@ -108,7 +108,8 @@ test("a newer worker waits for the running scan, then takes over", async () => {
   expect(await statusOf(first)).toEqual({ status: "done", error: null });
   await expect.poll(async () => (await statusOf(second))?.status, { timeout: 180_000 }).toBe("done");
   expect(old.output).not.toContain(second);
-  expect(fresh.output).toContain(`scan ${second} finished`);
+  // The line is written after the status, so wait for it.
+  await fresh.says(`scan ${second} finished`);
   expect(fresh.output).not.toContain("interrupted");
 });
 

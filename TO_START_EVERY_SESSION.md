@@ -89,20 +89,20 @@ login screen until Phase 11.
 - **Phase 3A (The foundation for signed-in scans) built 2026-12-15.** The egress proxy looks inside
   TLS and checks Host headers. Scan identities in an encrypted vault, sign-in by form, JSON, header
   or cookie, a crawl and a passive ZAP pass as each identity, recorded requests, HAR and Burp
-  import. Signed in, a scan only reads, on every profile. See `docs/completed/PHASE_3_PROGRESS.md`.
+  import. Signed in, a scan only reads, on every profile. See `docs/completed/PHASE_3_COMPLETE.md`.
 - **Phase 3B (Who can read what is not theirs) built 2026-12-15.** The access control engine, with a
   private text in a test account's records as proof, the access table with a person's decisions, and
   the Next.js route inventory. Two-factor sign-in, and sign-in by hand in a browser window for a
   CAPTCHA or single sign-on. A scan now signs in before it runs the heavy tools. Juice Shop scanned
   signed in, Standard and Deep. Known-answer app: `tests/fixtures/access-app.mjs`, a vulnerable and a
-  fixed copy. See `docs/completed/PHASE_3_PROGRESS.md`.
+  fixed copy. See `docs/completed/PHASE_3_COMPLETE.md`.
 - **Phase 3C (Headers, origins and sessions) built 2026-12-16.** The egress proxy also checks a second
   method, path or site named in a header, the query or the body, and calls inside a call
   (`scanner-images/egress-proxy/routing.ts`). Two steps of our own: `headers` (what answers miss, and
   which request headers the server believes, each with a control and a cache key) and `session`
   (cookie flags, made-up tokens, the identifier at sign-in, signing out). Known-answer app:
   `tests/fixtures/header-app.mjs`, a vulnerable and a fixed copy. See
-  `docs/completed/PHASE_3_PROGRESS.md`.
+  `docs/completed/PHASE_3_COMPLETE.md`.
 - **One scan worker is active at a time** (`lib/scan/worker-lease.ts`). Start a new one after an
   update: the old one finishes its scan and ends. A worker that meets a scan planned by a newer
   version puts it back in the queue and ends. Workers from before 2026-12-16 do not know this and
@@ -111,7 +111,7 @@ login screen until Phase 11.
   On a target marked disposable, write tests with records the scan makes itself, through a ledger in the
   proxy (`ledger.ts`, `recipes.ts`, `graphql.ts`), and account recovery with throwaway accounts and a
   local mailbox. Known-answer apps: `tests/fixtures/write-app.mjs`, a vulnerable and a fixed copy, and
-  crAPI (`scanner-images/dev-targets/crapi`). See `docs/completed/PHASE_3_PROGRESS.md`.
+  crAPI (`scanner-images/dev-targets/crapi`). See `docs/completed/PHASE_3_COMPLETE.md`.
 - **Every change is written down before it is sent** (Phase 3F, step 3): `hold.ts` in the proxy, `lib/writes/changes.ts`
   in the worker, tables `change_attempts` and `change_events`. Whoever starts a proxy gives
   it a ledger (`changes`), or it sends only GET, HEAD and OPTIONS, and no sign-in. `/changes` lists what needs a person.
@@ -121,7 +121,7 @@ login screen until Phase 11.
   stand-in for the check (`tests/e2e/contained.ts`). The worker cannot.
 - **Templates that make something new have a step of their own** (Phase 3F, step 5, built and approved 2026-12-17):
   `lib/scan/tools/change-templates.ts`, and a port in the proxy that is open for one approved template at a time. None is
-  reviewed as additive (`nuclei-reviewed.json` is empty), so it runs nothing yet. A test makes its reviews in memory.
+  reviewed as additive (`nuclei-reviewed.json` holds only templates that read), so it runs nothing yet. A test makes its reviews in memory.
   Templates that change or delete what is there (step 6, built and approved 2026-12-17) run in the same step under the same
   controls. `ChangeTemplate.class` tells the two apart, in the confirmation, the ledger and what a person is asked to do.
   With a new nuclei image, look again at `ROLLED_HERE` in `lib/runners/nuclei.ts`: an end-to-end test fails when it does not fit.
@@ -134,11 +134,21 @@ login screen until Phase 11.
 - **Local names:** a name that this computer's hosts file gives to 127.0.0.1 can be a target.
 - **A GET can change something.** The proxy's guard refuses addresses that sound like it, signed in or
   not (`guard.ts`, `identity.ts`): by the words of an address and of a link, in English and eleven other
-  languages, and for a Next.js or Laravel project with a source folder by what its GET routes do
-  (`lib/engine/source-changes.ts`, `laravel-changes.ts`), installed packages included. Packages in `BY_NAME` and
+  languages, and for a Next.js, Laravel or Yii 2 project with a source folder by what its GET routes do
+  (`lib/engine/source-changes.ts`, `laravel-changes.ts`, `yii-changes.ts`), installed packages included. Packages in `BY_NAME` and
   `PHP_BY_NAME` (`lib/scan/source-routes.ts`) go by the names of what is called. Without source a harmless name can be narrowed, not ruled out.
-- **Still open in Phase 3:** of 3F, other frameworks, the review of nuclei's templates by a person, and step 7 (UAT), which
-  needs a decision on Rule 7 first. 3E is built and approved. See `ROADMAP.md`.
+- **A Yii 2 app names its pages in a parameter** (`/index.php?r=order/view`, Phase 3F, built 2026-12-18, waiting for
+  review). The guard reads it (`query` and `unless` of a `SourceChange`, `guard.ts`), and so do the site map, the header
+  step and the access table (`pageTemplate()` and `routeParam()` in `lib/engine/fingerprint.ts`). **The identity of a
+  finding does not hold it:** `routeTemplate()` is unchanged, because a change there would lose every stored finding.
+  So two findings of one kind on two such pages are still one finding. Known-answer app: `tests/fixtures/yii-app.mjs`.
+  Egress proxy 0.21.0.
+- **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
+  and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
+  `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.
+- **Phase 3 is complete** (2026-12-18). What stays a limit is in `docs/completed/PHASE_3_COMPLETE.md`. Two things were
+  decided against, and are not open: tests that change a UAT system (step 7 of 3F), and reading frameworks other than
+  Next.js, Laravel and Yii 2.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
@@ -286,7 +296,7 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    real counts.
 
 7. **Nothing destructive, ever.** No check that writes, changes or deletes target data as its
-   method, with the one exception at the end of this rule. No denial-of-service, no stress or load testing, no password brute-force against a live
+   method, with the two exceptions at the end of this rule. No denial-of-service, no stress or load testing, no password brute-force against a live
    login except as an explicit, rate-limited, opt-in check on a target the user confirmed is
    theirs, and never in the default profile. If a check's only way to prove a bug is to cause harm,
    it is reported as "needs manual testing", not run.
@@ -297,6 +307,12 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    change or delete **only a record Qaphela itself created in that scan**. It never changes a role, a
    permission or a password of an existing account, never makes a payment, never messages a person,
    and never touches a record it did not create. The proxy enforces this, not only the check.
+
+   **Second exception, agreed 2026-12-18: reviewed templates on a contained target** (roadmap Phase 3F,
+   steps 5 and 6). On a container whose containment Qaphela checked, a template that a person reviewed
+   may add, change or delete something, after a yes for that one scan. Qaphela does not undo it.
+   Nowhere else: not on a public or private address, not on this computer without verified containment,
+   and not on a system that somebody calls staging or UAT.
 
 8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
    target, the start and end time, and the config. Re-running records a new scan and diffs it

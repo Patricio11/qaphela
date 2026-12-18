@@ -1,7 +1,8 @@
-# Phase 3 in progress: identities, access control and session testing
+# Phase 3 complete: identities, access control and session testing
 
-Phase 3 ships in four parts (ROADMAP.md). This page records each part as it is built. It becomes
-`PHASE_3_COMPLETE.md` when 3D ships.
+Completed 2026-12-18. Phase 3 was built in parts (ROADMAP.md), and this page records each part as it was built,
+in that order. The last section, "Where Phase 3 ends", says what was decided at the end, what was run on the
+final code, and every limit that is left.
 
 ## 3A. The foundation (built 2026-12-15)
 
@@ -717,7 +718,8 @@ are refused.
 - **A variable whose type is not written** goes by the name of the method, and only where few classes have it.
 - **A POST to another system does not count,** as with Next.js, because many only read that way.
 - **Volt and Folio pages** are only read as templates, or not at all.
-- **Other frameworks,** such as Symfony, Yii, Django and Rails, are not read. The scan page says so.
+- **Other frameworks,** such as Symfony, Django and Rails, are not read. The scan page says so. *(Yii 2 is read
+  since 2026-12-18, see "3F: Yii" below.)*
 
 ## 3F: nuclei's probes that the guard held back (built 2026-12-17, reviewed)
 
@@ -900,3 +902,122 @@ For an identity with two-factor codes, on Standard and Deep, as the last part of
 - **Guessing codes is not tried,** so whether there is a limit on wrong ones is not known.
 - **Without a private text and without a text for the signed-in check** it is not told whether the step can be skipped.
 - **An identity that signs in by hand,** with a copied cookie or with a header is not judged: how it signed in is not known.
+
+## 3F: Yii (built 2026-12-18, waiting for review)
+
+A Yii 2 project with a source folder gets what a Laravel project gets: its pages, and which of them change
+something when they are only opened. The source is read as text and never run. Egress proxy 0.21.0, no migration.
+The project form has "Yii" as a stack.
+
+- **The pages** (`lib/engine/yii-routes.ts`). Yii has no list of routes. A page is a method `action...` of a
+  controller, and its name follows from the module, the folder, the controller and the method. The reader knows
+  modules in the configuration, in another module and in a file of their own, `controllerMap`, `actions()`, default
+  actions and default routes, REST controllers, and several applications in one folder (`frontend`, `backend`).
+- **A parameter names the page.** Without pretty addresses every page is `/index.php?r=order/view`, so the path
+  says nothing. The proxy's guard now reads that parameter too, as PHP would: the last one counts, a space before
+  the name and what follows a null byte do not. A page is guarded by its plain name, behind `/index.php/`, and by
+  every address that a URL rule gives it. The parameter can have another name in the configuration.
+- **URL rules:** patterns with parameters, methods before the pattern, defaults, endings such as `.html`, groups,
+  REST rules, rules from another file, and `enableStrictParsing`. A rule that is not understood is listed.
+- **A page that only takes a POST is not refused:** `VerbFilter`, and `verbs()` of a REST controller. Only where it is
+  sure. A filter under a condition, one that is taken away again, or a list that is not written out does not count.
+- **A form that one action shows and saves** changes nothing on a GET: `if ($model->load($request->post()) && $model->save())`,
+  `isPost`, `$_POST`, and a return or an error at the start for everything that is no POST. A method of the app's own
+  that ends a GET with an error is known too. Where the app has its own `load()`, that one is not trusted.
+- **The guard check** (`lib/engine/yii-changes.ts`) shares its reader with Laravel and adds Yii's own ways: records
+  (`updateAll`, `updateAttributes`, `deleteAll`, `link`), commands (`createCommand()->update()`), components by their
+  name in the configuration, mail, jobs, rights, views, widgets and layouts. Before the page it reads the controller,
+  its filters, its modules, and what starts with the app (`bootstrap`, `on beforeRequest`, `as ...`).
+- **Elsewhere in Qaphela** such a page is a page of its own: in the site map, the header step and the access table.
+
+### How it was proven
+
+- 26 new unit tests, and 35 safeguards broken on purpose, one at a time. A unit test failed for 34. The other one
+  showed a case that no test had, `isPost && $a || $x`. The test was added, and then it failed too.
+- `tests/e2e/phase3f-yii.spec.ts`, a whole Standard scan of `tests/fixtures/yii-app.mjs` through the interface, with the
+  worker and Docker: every page that only reads was opened, and none of the four that change something, however its
+  address was written. The count is the app's own.
+- Read only, on five public apps: the basic and the advanced template, yii2-starter-kit, HumHub and Craft CMS.
+  - yii2-starter-kit: 94 pages take a GET, 10 are refused. All of them do change something.
+  - HumHub: 303 pages, and all are refused, rightly. Two things that start with every request save something: the
+    revision of the system, and a time zone that is not valid. Without those two, 45 pages change something themselves.
+  - A second, cruder look at every page that was not refused: all but one stand behind a POST. The one is
+    `tour/hide-panel` of HumHub, which saves a setting through an object whose type is not written anywhere.
+
+### What it still cannot do
+
+- **Yii 2 only.** Yii 1.1 and Yii 3 are built differently, and are not read.
+- **No app was run,** so the list was not compared with what a running Yii says.
+- **A variable whose type is not written** goes by the name of the method, as with Laravel. See HumHub above.
+- **Modules of installed packages** (gii, debug, a user module) are named on the scan page. Their pages are not listed
+  or guarded.
+- **A module that gets its name while the app runs** is listed with `{module}` for it, and guarded under any name.
+- **Events and behaviors of records** (`beforeSave`, `afterFind`, `EVENT_...`) are not followed. Themes are not read.
+- **Which application of a folder runs on the target is not known,** so the pages of all are listed and guarded.
+- **Records of a page that nothing links to are not filled in** where a parameter names the page. Such a page that
+  needs an id is listed as not tested.
+- **Two findings of one kind on two such pages are one finding,** because the identity of a finding leaves the
+  query out, and changing that would lose every stored finding. It needs a plan of its own.
+- **A header that changes the method** (`X-Http-Method-Override`) could turn a GET into a POST for Yii. The proxy
+  already refuses such headers.
+
+## Where Phase 3 ends (2026-12-18)
+
+Every item of Phase 3 in ROADMAP.md is built or decided against. Nothing of it is carried into Phase 4.
+
+### What was decided at the end
+
+- **Rule 7 has a second exception.** A reviewed template may change something on a contained target, after a yes for
+  that one scan. Qaphela does not undo what such a template changed. Nowhere else: not on a public target, not on a
+  private one, not on localhost, not on UAT.
+- **No test changes a UAT system.** Step 7 of 3F, a warning that would have opened UAT for write tests, is decided
+  against and not built. `templatePolicy()` refuses UAT, and no screen suggests otherwise.
+- **The first group of nuclei templates is approved,** by a person: `2026-12-17-fixed-address`, 3,938 templates that
+  only read, 1,273 of them on Standard. Since then the nuclei step runs on a real target.
+- **Yii 2 is read as Laravel is.** Other frameworks are not read, and the scan page says so.
+
+### Nuclei templates that are not approved
+
+They do not run, and the scan page says how many of the profile did not. Reading them is work for a person, as it
+comes, and no open item of this phase.
+
+- 251 that put a fixed value in the query, proposed as only reading.
+- 281 that look for a text of their own in the answer, proposed as only reading.
+- 198 that read a file, proposed as only reading.
+- 5,600 to be read one by one, 660 of them on Standard.
+- 14 that send a raw POST, and 20 in quarantine.
+- None is reviewed as making something new, or as changing or deleting what is there. Those two steps are built and
+  proven with templates of the tests, and run nothing on a real target until a person approves one.
+
+### What was run on the final code
+
+- `npm run check`: types, lint, 897 unit tests in 44 files, and the build. All pass.
+- Every end-to-end spec, with the worker and Docker, one after the other: 129 tests, all pass.
+  - Phase 0, 1, 2 and the worker: 7, 11, 10 and 5.
+  - 3A to 3E: `phase3` 7, `phase3-sign-in` 3, `phase3b` 7, `phase3c` 5, `phase3d` 10, `phase3d-writes` 5, `phase3e` 3.
+  - 3F: `containment` 8, `ledger` 12, `templates` 16, `reviewed` 4, `quarantine` 3, `nuclei` 4, `laravel` 1, `yii` 1.
+  - OWASP Juice Shop, signed in as two accounts, on Standard and on Deep: 2 and 2. Standard ran the 1,273 approved
+    templates in 1,202 requests, Deep the 3,938 in 2,903.
+  - OWASP crAPI, in containers without a way out: 3.
+- Two tests failed on the first run, and both were the tests.
+  - The ledger test counted an OPTIONS request as a change. The proxy treats OPTIONS as reading, as GET and HEAD.
+    An approved template sent one, which no scan did before. The test now uses the proxy's own list.
+  - The worker test read the worker's last line at the moment the scan was done, and the line comes a moment later.
+    It now waits for the line.
+
+### Every limit that is left
+
+Each part above lists its own under "What it still cannot do". These are the ones that matter most for what comes next.
+
+- **Source is read for Next.js, Laravel and Yii 2.** For any other framework the guard knows only what a person
+  lists, and what the proxy holds back by method.
+- **Source is read as text and never run.** A variable whose type is not written goes by the name of its method.
+- **An app that saves something on every request** (HumHub does, twice) has every page refused, until a person
+  allows that place on the scan page.
+- **Pages that a parameter names** (`?r=order/view`): two findings of one kind on two such pages are one finding. The
+  identity of a finding leaves the query out, and changing it would lose every stored finding. It needs a plan.
+- **Changing what is not yours** is tested on contained or disposable targets only, with recipes a person confirmed.
+- **What a reviewed template changed is not undone** by Qaphela. The ledger says what was sent.
+- **The second sign-in step** is tested for codes from an app (TOTP). Codes by SMS or mail, and passkeys, are not.
+- **Roles are optional.** Without them, a difference between two accounts is "Needs a decision" and no finding.
+- **No other tool confirms a finding yet.** That is the verification stage of Phase 5.
