@@ -733,13 +733,16 @@ inventory for Laravel, the other items of 3F, then 3E.
       **redacted** in the evidence (never store the live secret, Rule 9). The same rules read the
       scripts the target sends to a browser, where a payment provider's secret key must never be.
       Qaphela never tries a key it finds.
-      *(Built 2026-12-18, waiting for review. Two steps. gitleaks hides every value before it reports, so
+      *(Built and approved 2026-12-18. Two steps. gitleaks hides every value before it reports, so
       Qaphela never has one. A finding names the kind of secret, the file, the line and the commit. The
       scripts are fetched through the proxy inside the container. Stored answers of the target now also
       mask keys by their form. No migration.)*
-- [ ] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
+- [x] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
       listing, verbose error pages, source maps in production. These run against the live target.
       (Security headers, cookie flags and CORS moved to Phase 3C.)
+      *(Built 2026-12-18, waiting for review. One step on Standard and Deep, reads only, as a visitor. An
+      answer counts only when it has the form of the thing itself. Of a file of settings only the names are
+      kept. Proven on a careless and a fixed copy of one site. No migration, no new image.)*
 - [ ] **Unauthenticated data exposure** *(added 2026-12-17: an open requirement, not designed and not built)*:
       pages, API answers and files that show personal, financial, credential or internal information to a visitor
       who is not signed in.

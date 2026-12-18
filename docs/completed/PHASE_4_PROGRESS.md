@@ -78,7 +78,6 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
 - **The two tools' findings are joined by their name only.** Joining what ZAP, nuclei and these tools say about one
   flaw is Phase 5.
 - **A path with unusual characters** is not given to OSV-Scanner. Trivy still reads that lockfile.
-- **The checks of the live target** are the next item of 4A, and are not built.
 
 ## 4A: known to be exploited (built and approved 2026-12-18)
 
@@ -284,7 +283,7 @@ A finding of a package now says whether a file of the source itself names that p
 - **A file larger than 1 MB is not read,** and no more than 20,000 files. The log says how many were passed over.
 - **It is a rank, not a weight.** How much it should count against other signals is Phase 5.
 
-## 4A: secrets (built 2026-12-18, waiting for review)
+## 4A: secrets (built and approved 2026-12-18)
 
 A secret is a key, a token or a password that was written where others can read it. Two new steps look for them
 with gitleaks: in the source folder and its history, and in the scripts the target sends to a browser. One new
@@ -354,3 +353,60 @@ image. No migration.
 - **Two findings of one key:** the same key in the source and in a script are two findings, because the value is
   not known to compare.
 - **Juice Shop, crAPI and the specs of Phases 0 to 3 were not run again** on this code.
+
+## 4A: how the target is set up (built 2026-12-18, waiting for review)
+
+Our own checks against the live target: files and folders that a web server should never hand out, and answers
+that say too much. One new step, "Ask for files and folders that should not be handed out, error pages and source
+maps", on Standard and Deep. No new image and no migration.
+
+### What was built
+
+- **Five checks,** all with GET, as a visitor, through the scan's proxy:
+  - **The `.git` folder:** `.git/HEAD` is asked for. High when the answer is what only that file holds. No other
+    file of the folder is ever fetched.
+  - **A file of settings:** `.env`, `.env.local`, `.env.production`, `.env.bak`. High when the answer is mostly lines
+    of the form `NAME=value`. The names are kept, never a value. The first one found is enough: the others are
+    then not asked for.
+  - **A folder that lists its files:** the folders that the crawl's addresses lie in, ten at most. Medium.
+  - **An error page that shows how the application is built:** an address that does not exist, and up to five
+    that failed during the crawl. Medium when the page has a stack trace, a debug page of a framework or an error
+    of the database in it. The page is not kept, only which kind it was.
+  - **Public source maps:** for up to twenty scripts, the map the script names. Low. The map is not kept.
+- **An answer counts by its form, never by its status alone.** Many applications answer every address with their
+  front page and 200. Nothing is found on such a site.
+- **The target's own folder and the root of the site** are both asked, where they differ.
+- **On a local address,** an error page with a trace and a public source map are Info, with the reason: a
+  development copy shows them on purpose. The other three are not lowered.
+- **What the proxy refused is said,** and is never a finding.
+- **Stored answers:** a stored answer that has the form of a file of settings now loses every value, whatever the
+  name says. A scanner can ask for such a file too.
+
+### How it was proven
+
+- 24 new unit tests on a small site with known answers (`tests/fixtures/config-app.mjs`): a careless copy, a fixed
+  copy, and one that answers everything with its front page. 47 safeguards of the checks were broken on purpose, one
+  at a time, and 3 of the new masking. A unit test failed for 46. The other four showed cases no test had: the
+  right text with a status that says no, two ways of a page that looks like settings, and the order of the folders.
+  They were added, and then failed too.
+- `tests/e2e/phase4a-config.spec.ts`, whole Standard scans of two copies of the site:
+  - **Careless:** all five found, each at its address, High, High, Medium, Info and Info (the site is local).
+  - **No value of the file of settings is in any row the scan wrote.** The names are in the finding. One of the
+    values has a name that says nothing about a secret.
+  - The target got only reads, and one file of its `.git` folder.
+  - **Fixed:** the same step asks the same and finds nothing.
+  - **Careless again:** the same five findings, none new, though the made-up address is another one.
+
+### What it still cannot do
+
+- **Five checks, and a short list of names.** A backup of the source under another name, a database dump, an admin
+  page that is open, a `.svn` folder: none of these is asked for. nuclei asks for many more.
+- **As a visitor only.** What a signed-in user is handed is not checked here.
+- **A folder is asked only when the crawl saw an address in it.**
+- **An error is only provoked by an address that does not exist.** No broken input is sent to a form or an API,
+  so a trace that only a bad parameter brings out is not found.
+- **Only the first 256 KB of an answer is read.** A long script is cut before the line that names its map: then
+  the usual name is tried, the script's own with `.map`.
+- **Whether a listed folder or a source map holds something sensitive was not looked at.**
+- **The severities are fixed by the kind of check,** and the lowering on a local address goes by the name of the
+  host only.

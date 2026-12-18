@@ -25,6 +25,10 @@ describe("what a recording loses before it is stored", () => {
   it("masks secret fields in JSON and in a form, and leaves the others", () => {
     expect(cleanBody(`{"user":{"name":"Ann","token": "${SECRET}","pin":1234},"author":"Bo"}`, "application/json")).toBe('{"user":{"name":"Ann","token": "****","pin":"****"},"author":"Bo"}');
     expect(cleanBody(`email=a%40b.c&pass=${SECRET}&csrf=${SECRET}`, "application/x-www-form-urlencoded")).toBe("email=a%40b.c&pass=****&csrf=****");
+    // A file of settings that a target hands out: no value is kept, also where the name does not say "secret".
+    expect(cleanBody(`# settings\nAPP_ENV=production\nAPP_KEY=base64:${SECRET}\nexport MAIL_HOST = "smtp.${SECRET}.test"\n`, "text/plain")).toBe("# settings\nAPP_ENV=****\nAPP_KEY=****\nexport MAIL_HOST =****\n");
+    // One line with an equals sign is no such file.
+    expect(cleanBody("total=5 of the items", "text/plain")).toBe("total=5 of the items");
   });
   it("masks a secret that the length limit cuts in half", () => {
     const body = `${" ".repeat(MAX_BODY - 20)}"password":"${SECRET}"`;

@@ -1,4 +1,5 @@
 import { redactHeaderValue, redactSecrets } from "@/lib/engine/redact";
+import { envNames } from "@/lib/runners/config";
 
 /**
  * What a recorded request loses before it is stored (Rule 9). Pure. Stricter than the redaction of
@@ -74,5 +75,7 @@ export function cleanBody(body: string, contentType = ""): string {
   }
   // Postgres text cannot hold a zero byte.
   const plain = cut.replace(/\0/g, "");
+  // A file of settings (`NAME=value`) that the target handed out: every value goes, whatever its name says.
+  if (envNames(plain)) return plain.replace(/^(\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.]*\s*=)[^\r\n]*/gm, `$1${MASK}`);
   return redactSecrets(plain.replace(JSON_PAIR, (whole, head: string, name: string) => (isSecretName(name) ? `${head}"${MASK}"` : whole)));
 }

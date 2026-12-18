@@ -433,7 +433,8 @@ source" in the list, and comes after the other findings of its severity in the d
 the sentences under "Why this severity". An imported one has no tag: its reason names the files.
 
 *Built in Phase 4A:* a finding of a secret never shows the value, not even a part of it. Its evidence is plain text:
-the rule, the file or the address, the line, the commit, and "Value: not kept".
+the rule, the file or the address, the line, the commit, and "Value: not kept". The same holds for a file of
+settings that a target hands out: the names of the settings, and "Values: not kept".
 
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,

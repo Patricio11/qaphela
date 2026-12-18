@@ -152,12 +152,15 @@ login screen until Phase 11.
 - **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
   vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
-  scan, and whether the source imports a package that has a known vulnerability. Built 2026-12-18 and waiting for
-  review: secrets, with gitleaks, in the source with its history and in the scripts the target sends to a browser.
-  What to know before changing it:
+  scan, whether the source imports a package that has a known vulnerability, and secrets, with gitleaks, in the source
+  with its history and in the scripts the target sends to a browser. Built 2026-12-18 and waiting for review: our own
+  checks of how the target is set up (`lib/runners/config.ts`). What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
+  - **A config check counts an answer only by its form,** never by a status of 200 alone: many applications answer
+    every address with their front page. Of a `.env` only the names are kept, and of a `.git` folder only `HEAD` is
+    ever fetched. A stored answer that has the form of a file of settings loses every value (`cleanBody`).
   - **gitleaks is always run with `--redact=100`, and a report with a value in it is refused whole**
     (`parseGitleaks`). Qaphela never has a secret's value, so it cannot store, log or try one. Do not add a hash of
     the value for identity: a finding is one rule in one file by one commit and line, and a commit does not change.

@@ -6,6 +6,7 @@ import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
 import { changeTemplatesStep } from "./tools/change-templates";
 import { osvStep, syftStep, trivyStep } from "./tools/deps";
+import { configStep } from "./tools/config";
 import { gitleaksStep, scriptSecretsStep } from "./tools/secrets";
 import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
@@ -109,13 +110,14 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const access: PlannedStep[] =
     identities.length > 0 && SCANNING.includes(profile) ? [{ tool: "access", title: "Compare what each identity can reach", imageRef: IMAGES.egressProxy.ref, critical: false, run: accessStep }] : [];
   const headers: PlannedStep = { tool: "headers", title: profile === "recon" ? "Check the headers of the answers" : "Check the headers of the answers, and which request headers are believed", imageRef: IMAGES.egressProxy.ref, critical: false, run: headersStep };
+  const setup: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "config", title: "Ask for files and folders that should not be handed out, error pages and source maps", imageRef: IMAGES.egressProxy.ref, critical: false, run: configStep }] : [];
   // Last of the signed-in steps: signing out can end every session of the account.
   const sessions = SCANNING.includes(profile) ? identities.map((identity): PlannedStep => ({ tool: "session", title: `Test the session of ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: sessionStep })) : [];
   // After everything that reads, so no test record is ever crawled or compared, and before the sessions are tested.
   const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
   const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, headers, ...writes, ...sessions, ...recovery, ...anonymous(true), ...templates];
+  return [...anonymous(false), ...signedIn, ...access, headers, ...setup, ...writes, ...sessions, ...recovery, ...anonymous(true), ...templates];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */
