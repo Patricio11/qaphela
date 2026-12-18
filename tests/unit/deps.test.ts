@@ -81,8 +81,14 @@ describe("fetching the OSV databases", () => {
     expect(script).not.toContain("/repo");
   });
 
-  it("notes the time only when the database is there", () => {
-    expect(script).toContain("if [ -s /db/osv/osv-scalibr/npm/all.zip ]; then date -u +%Y-%m-%dT%H:%M:%SZ > /db/osv/fetched-npm");
+  it("notes the time only when the fetch worked and the database is there", () => {
+    // Without the internet the tool exits with 127 and the older database stays. It must keep its older day.
+    const lines = script.split("\n");
+    for (const name of ["npm", "Packagist"]) {
+      const scan = lines.findIndex((line) => line.includes(`--lockfile /tmp/stub/${name}/`));
+      expect(lines[scan]).toMatch(/ > \/dev\/null; code=\$\?$/);
+      expect(lines[scan + 1]).toContain(`if [ "$code" -le 1 ] && [ -s /db/osv/osv-scalibr/${name}/all.zip ]; then date -u +%Y-%m-%dT%H:%M:%SZ > /db/osv/fetched-${name}`);
+    }
   });
 
   it("refuses an ecosystem it does not know", () => {

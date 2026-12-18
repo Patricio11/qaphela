@@ -714,9 +714,10 @@ inventory for Laravel, the other items of 3F, then 3E.
       whichever of the two saw it. See `docs/completed/PHASE_4_PROGRESS.md`.)*
 - [x] **Known to be exploited:** the CISA KEV list, from a cached public feed. A package or product on it
       is listed first and says why. (EPSS and the rest of the risk scoring stay in Phase 5.)
-      *(Built 2026-12-18, waiting for review. A finding whose CVE number is in the catalogue is listed first and
+      *(Built and approved 2026-12-18. A finding whose CVE number is in the catalogue is listed first and
       has a panel that says why, in CISA's words. No severity changes. The CVE numbers come from Trivy,
-      OSV-Scanner, nuclei and testssl.sh. Migration 0013.)*
+      OSV-Scanner, nuclei and testssl.sh. Migration 0013. Built the same day and waiting for review: ZAP's
+      alerts are looked up too, and a fetch that fails no longer gives an old OSV database a new day.)*
 - [ ] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
       be checked against old scans without rescanning.
 - [ ] **Import-level reachability:** for each vulnerable package, record whether the source

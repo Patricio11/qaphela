@@ -1,6 +1,7 @@
 import type { ZapAlert, ZapInstance } from "@/lib/runners/zap";
 import { inScope, type Scope } from "@/lib/scope";
 import { fingerprint, routeTemplate } from "../fingerprint";
+import { cvesIn } from "../kev";
 import { redactHttpMessage, redactSecrets } from "../redact";
 import { PROXY_MARKER_HEADER } from "../sitemap";
 import type { Category, Confidence, Evidence, ObservationDraft, Severity } from "../types";
@@ -102,6 +103,9 @@ function draft(alert: ZapAlert, instance: ZapInstance, fp: string, extraDescript
   const category = zapCategory(alert.cwe);
   const { severity, reasons } = severityOf(alert, instance);
   const other = instance.otherInfo.trim();
+  // The CVE numbers ZAP itself names for this alert: in its name, its text, its references, or what it adds
+  // for this instance (the list a version in a header stands for). They are what the finding is looked up by.
+  const cves = cvesIn([alert.name, alert.description, other, ...alert.references]);
   return {
     tool: TOOL,
     ruleId: `zap:${alert.alertRef}`,
@@ -118,6 +122,7 @@ function draft(alert: ZapAlert, instance: ZapInstance, fp: string, extraDescript
     remediation: alert.solution || "ZAP gives no fix for this rule. See the references.",
     references: alert.references.slice(0, 6),
     evidence: evidenceOf(instance),
+    ...(cves.length > 0 ? { cves } : {}),
   };
 }
 

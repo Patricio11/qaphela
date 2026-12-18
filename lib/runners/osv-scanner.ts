@@ -80,9 +80,11 @@ export function osvFetchScript(ecosystems: string[]): string {
     const folder = `/tmp/stub/${one.name}`;
     lines.push(
       `mkdir -p ${folder} && printf '%s' '${one.stub.text}' > ${folder}/${one.stub.file}`,
-      // It exits with 1 when the made-up package has an advisory, which is no failure.
-      `/osv-scanner scan source --offline-vulnerabilities --download-offline-databases --no-call-analysis=all --format json --verbosity error --lockfile ${folder}/${one.stub.file} > /dev/null`,
-      `if [ -s ${OSV_CACHE}/osv-scalibr/${one.name}/all.zip ]; then date -u +%Y-%m-%dT%H:%M:%SZ > ${fetchedNote(one.name)}; echo "fetched ${one.name}"; fi`,
+      // It exits with 1 when the made-up package has an advisory, which is no failure. Anything higher is one:
+      // without the internet it is 127, and the database that was there before is still there. That one
+      // keeps the day it was fetched, so an old database is never said to be of today.
+      `/osv-scanner scan source --offline-vulnerabilities --download-offline-databases --no-call-analysis=all --format json --verbosity error --lockfile ${folder}/${one.stub.file} > /dev/null; code=$?`,
+      `if [ "$code" -le 1 ] && [ -s ${OSV_CACHE}/osv-scalibr/${one.name}/all.zip ]; then date -u +%Y-%m-%dT%H:%M:%SZ > ${fetchedNote(one.name)}; echo "fetched ${one.name}"; fi`,
     );
   }
   // The scan reads it as nobody.

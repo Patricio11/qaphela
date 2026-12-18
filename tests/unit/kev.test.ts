@@ -5,6 +5,8 @@ import { normaliseOsv, normaliseTrivyPackages } from "@/lib/engine/normalisers/d
 import type { ObservationDraft } from "@/lib/engine/types";
 import { parseOsvOutput } from "@/lib/runners/osv-scanner";
 import { parseTrivyOutput, type TrivyReport } from "@/lib/runners/trivy";
+import { normaliseZap } from "@/lib/engine/normalisers/zap";
+import { parseZapReport, type ZapAlert } from "@/lib/runners/zap";
 import { isStale, KEV_FETCH_SCRIPT, KEV_URL, parseDbState, STATE_SCRIPT } from "@/lib/runners/vuln-db";
 import { PLANTED_EXPLOITED } from "../fixtures/planted-repo.mjs";
 
@@ -73,6 +75,28 @@ describe("marking observations", () => {
 
   it("the CVE numbers are read out of whatever names a tool gives", () => {
     expect(cvesIn(["GHSA-xvch-5gv4-984h", "cve-2021-44906", "CVE-2014-0160 CVE-2014-0346", null, "CVE-2021-44906", "CVE-12-1"])).toEqual(["CVE-2014-0160", "CVE-2014-0346", "CVE-2021-44906"]);
+  });
+
+  it("a ZAP alert is looked up by the CVE numbers ZAP names for it, and one that names none is not", () => {
+    const alerts = parseZapReport(readFileSync("tests/fixtures/zap-report.txt", "utf8"))?.alerts ?? [];
+    const scope = { origins: [...new Set(alerts.flatMap((one) => one.instances.map((each) => new URL(each.uri))).map((url) => `${url.hostname}:${url.port || "80"}`))].map((one) => ({ host: one.split(":")[0] as string, port: Number(one.split(":")[1]) })), pathPrefixes: ["/"] };
+    const drafts = normaliseZap(alerts, scope).drafts;
+    const naming = drafts.filter((one) => one.cves);
+    // The one alert of the fixture that names any: the server's version in a header, and the list it stands for.
+    expect(naming.map((one) => one.ruleId)).toEqual(["zap:20020-5"]);
+    expect(naming[0]?.cves).toContain("CVE-2021-23017");
+    expect(naming[0]?.cves?.length).toBeGreaterThan(20);
+    expect(drafts.length).toBeGreaterThan(5);
+
+    const made = (over: Partial<ZapAlert>): ZapAlert => ({ ...(alerts[0] as ZapAlert), ...over });
+    const cvesOf = (alert: ZapAlert) => normaliseZap([alert], scope).drafts[0]?.cves;
+    expect(cvesOf(made({ name: "Log4Shell (CVE-2021-44228)" }))).toEqual(["CVE-2021-44228"]);
+    expect(cvesOf(made({ description: "The flaw known as cve-2021-44228." }))).toEqual(["CVE-2021-44228"]);
+    expect(cvesOf(made({ references: ["https://nvd.nist.gov/vuln/detail/CVE-2021-44228"] }))).toEqual(["CVE-2021-44228"]);
+    const instance = (alerts[0] as ZapAlert).instances[0] as ZapAlert["instances"][number];
+    expect(cvesOf(made({ instances: [{ ...instance, otherInfo: "High: CVE-2021-44228" }] }))).toEqual(["CVE-2021-44228"]);
+    expect(markExploited(normaliseZap([made({ name: "Log4Shell (CVE-2021-44228)" })], scope).drafts, list)[0]?.knownExploited?.cve).toBe("CVE-2021-44228");
+    expect("knownExploited" in (markExploited(normaliseZap([made({})], scope).drafts, list)[0] ?? {})).toBe(false);
   });
 
   it("says why, and says ransomware only where CISA knows of it", () => {

@@ -72,7 +72,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                 <PanelHeader title="Known to be exploited" />
                 <div className="flex flex-col gap-2 px-5 py-4">
                   <p className="break-words text-ink">{sayExploited(finding.knownExploited)}</p>
-                  {finding.knownExploited.product ? <p className="break-words text-ink-2">The catalogue names the product: {finding.knownExploited.product}.</p> : null}
+                  {finding.knownExploited.product ? <p className="break-words text-ink-2">The catalogue names the product: {finding.knownExploited.product}. The match is by the CVE number alone, so check that this is what was found here.</p> : null}
                   {finding.knownExploited.action ? (
                     <p className="break-words text-ink-2">
                       What CISA tells United States agencies to do{finding.knownExploited.due ? `, by ${finding.knownExploited.due}` : ""}: {finding.knownExploited.action}

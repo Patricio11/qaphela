@@ -422,7 +422,7 @@ the AI fix if on), the references, the tools that agreed, the first and last sca
 and the status control. Correlated findings show both evidences in one place.
 *Built in Phase 4A:* a finding in CISA's catalogue of known exploited vulnerabilities is listed first in the default
 order, above any severity, with a plain bordered mark "Known to be exploited" and no colour of its own. Its page has
-a panel of that name above "Why this severity": the sentence, the product, what CISA asks, and that neither the
+a panel of that name above "Why this severity": the sentence, the product and that the match is by the CVE number alone, what CISA asks, and that neither the
 severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
 
 ### Reports (`/reports`)
