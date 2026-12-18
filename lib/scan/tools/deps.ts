@@ -20,13 +20,13 @@ import { type DbRun, ensureOsvDbs, ensureTrivyDb } from "../vuln-db";
  * network.
  */
 
-const NO_SOURCE = "Not run: the project has no source folder. Add one to the project to have its packages checked.";
+const noSource = (what: string) => `Not run: the project has no source folder. Add one to the project to have ${what}.`;
 const MOST_FILES = 200_000;
 const DEEPEST = 12;
 
 /** The source folder as Docker is given it, or why not. */
-async function sourceFolder(env: ToolEnv): Promise<string> {
-  if (!env.state.repoPath) throw new StepSkip(NO_SOURCE);
+export async function sourceFolder(env: ToolEnv, what = "its packages checked"): Promise<string> {
+  if (!env.state.repoPath) throw new StepSkip(noSource(what));
   const real = await fs.realpath(/* turbopackIgnore: true */ env.state.repoPath).catch(() => null);
   if (!real || !(await fs.stat(real).catch(() => null))?.isDirectory()) throw new StepError("The project's source folder is not there any more.");
   return real;
@@ -92,7 +92,7 @@ function sayImports(drafts: ObservationDraft[]): string {
 const dbRun = (env: ToolEnv): DbRun => ({ docker: env.docker, clock: env.ctx.clock, scanId: env.scanId, signal: env.signal, onLog: env.log.sink, say: (line) => env.log.system(line) });
 
 /** Run a scanner over the source folder: no network, the folder and the databases read-only. Its report is not logged, only what it says about itself. */
-async function runOverSource(env: ToolEnv, folder: string, options: { image: string; cmd: string[]; env?: Record<string, string>; minutes: number; withoutDatabases?: boolean }): Promise<RunResult> {
+export async function runOverSource(env: ToolEnv, folder: string, options: { image: string; cmd: string[]; env?: Record<string, string>; minutes: number; withoutDatabases?: boolean }): Promise<RunResult> {
   const errorsOnly: LogSink = (stream, line) => (stream === "stderr" ? env.log.sink(stream, line) : undefined);
   const result = await runContainer(
     {

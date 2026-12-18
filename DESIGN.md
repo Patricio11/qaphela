@@ -432,6 +432,9 @@ packages: how many, in how many files, which tool, and a plain link that saves t
 source" in the list, and comes after the other findings of its severity in the default order. The reason is one of
 the sentences under "Why this severity". An imported one has no tag: its reason names the files.
 
+*Built in Phase 4A:* a finding of a secret never shows the value, not even a part of it. Its evidence is plain text:
+the rule, the file or the address, the line, the commit, and "Value: not kept".
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

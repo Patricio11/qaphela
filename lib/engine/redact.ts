@@ -48,6 +48,13 @@ const PATTERNS: [RegExp, (match: string, ...groups: string[]) => string][] = [
   ],
   // A cookie quoted on its own, as a tool does when it extracts one: recognised by the attribute that follows it.
   [/\b(?!(?:Path|Domain|Expires|Max-Age|SameSite)=)([A-Za-z0-9_.-]+)=[^;\s"=]+(?=;\s*(?:Path|Domain|Expires|Max-Age|HttpOnly|Secure|SameSite)\b)/gi, (_m, name = "") => `${name}=${MASK}`],
+  // Keys whose form says what they are, whatever they are called: the secret or restricted key of a payment
+  // provider, a token of GitHub or Slack, and a private key. The start is kept, so a reader sees which kind it was.
+  [/\b((?:sk|rk)_(?:live|test|prod)_)[A-Za-z0-9]{10,}/g, (_m, head = "") => `${head}${MASK}`],
+  [/\b(gh[pousr]_)[A-Za-z0-9]{30,}/g, (_m, head = "") => `${head}${MASK}`],
+  [/\b(github_pat_)[A-Za-z0-9_]{30,}/g, (_m, head = "") => `${head}${MASK}`],
+  [/\b(xox[abprs]-)[A-Za-z0-9-]{10,}/g, (_m, head = "") => `${head}${MASK}`],
+  [/(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?!\*{4})[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, (_m, head = "") => `${head}${MASK}`],
   // key=value and "key":"value" pairs whose key names a secret.
   [
     /((?:pass(?:word|wd)?|secret|api[-_]?key|access[-_]?token|refresh[-_]?token|auth[-_]?token|session[-_]?id)"?\s*[:=]\s*"?)[^\s"&;,}]{4,}/gi,

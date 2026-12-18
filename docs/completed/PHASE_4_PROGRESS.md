@@ -78,7 +78,7 @@ infrastructure files. Nothing is sent to the target. No migration, and no new pr
 - **The two tools' findings are joined by their name only.** Joining what ZAP, nuclei and these tools say about one
   flaw is Phase 5.
 - **A path with unusual characters** is not given to OSV-Scanner. Trivy still reads that lockfile.
-- **Secrets and the checks of the live target** are the next items of 4A, and are not built.
+- **The checks of the live target** are the next item of 4A, and are not built.
 
 ## 4A: known to be exploited (built and approved 2026-12-18)
 
@@ -228,7 +228,7 @@ now makes one of the source folder and keeps it. One new image, syft. Migration 
   that differ in those.
 - **Only npm and Composer lockfiles were run here.**
 
-## 4A: whether the source imports the package (built 2026-12-18, waiting for review)
+## 4A: whether the source imports the package (built and approved 2026-12-18)
 
 A lockfile names every package that is installed, and most of them are there because another package needs them.
 A finding of a package now says whether a file of the source itself names that package. No new image. Migration
@@ -283,3 +283,74 @@ A finding of a package now says whether a file of the source itself names that p
 - **A finding keeps what the last scan that could tell said.** If the source folder is taken away, the mark stays.
 - **A file larger than 1 MB is not read,** and no more than 20,000 files. The log says how many were passed over.
 - **It is a rank, not a weight.** How much it should count against other signals is Phase 5.
+
+## 4A: secrets (built 2026-12-18, waiting for review)
+
+A secret is a key, a token or a password that was written where others can read it. Two new steps look for them
+with gitleaks: in the source folder and its history, and in the scripts the target sends to a browser. One new
+image. No migration.
+
+### What was built
+
+- **The value of a secret never reaches Qaphela.** gitleaks is always told to hide it before it reports. The report
+  has the rule, the file, the line and the commit, and the word REDACTED where the value was. A report with a value
+  in it is refused whole. So no value can be stored, logged or tried, and none is ever tried.
+- **"Look for secrets in the source and its history"**, on Standard and Deep. No network, the folder read-only.
+  - With a git history every commit is read. A key that was taken out of a file again is still found, with the
+    commit that wrote it, and the finding says that removing the line does not make the old value safe.
+  - Without a history the files are read as they lie.
+  - Matches under `node_modules`, `vendor` and build folders are left out, and the log says how many.
+  - A source with its own `.gitleaksignore` or `.gitleaks.toml` is followed, and the log says so.
+- **"Look for secrets in the scripts the target sends to a browser"**, on Standard and Deep, also without a source
+  folder. The scripts the crawl found are fetched inside the container, through the scan's proxy, with GET only, and
+  are never on this computer's disk. At most 50 scripts and 4 MB of each.
+- **A finding** is category `secrets`, CWE-798, High with medium confidence. For a rule that only guesses from a
+  name and from how random a value looks, it is Medium with low confidence. Every finding says that the value was
+  not tried, so it is not known whether it still works.
+- **What a finding is:** in the source, one rule in one file by one commit and line. A commit does not change, so it
+  is the same finding in every later scan. In a script, one rule in one script.
+- **Stored answers of the target are now masked by the form of a key too.** The first run of the test showed that
+  the stored copy of the script hid the key only because the script called it `secret`. Under another name it would
+  have been stored. Now the secret and restricted keys of a payment provider, tokens of GitHub and Slack, and
+  private keys are masked whatever they are called. A publishable key is left alone.
+- **The image:** `ghcr.io/gitleaks/gitleaks` v8.30.1, by digest.
+
+### How it was proven
+
+- 13 new unit tests on a real, hidden report, and 1 for the new masking. 42 safeguards of the two steps were broken
+  on purpose, one at a time, and 13 of the masking. A unit test failed for 53. The other two showed cases no test
+  had: two commits in one file, and a word that only contains the start of a key. Both were added, and then failed.
+- `tests/e2e/phase4a-secrets.spec.ts`, whole Standard scans. Every key is made up when the test starts, so none lies
+  in the repository.
+  - The source has two commits: the first writes a key into `config/payment.php`, the second takes it out. Found, as
+    one finding, at line 3, with the first commit named.
+  - A key under `vendor` is not reported.
+  - The target's script has a key in the form of a secret key and one in the form of a publishable key. The first is
+    found, at the script's address. The second is not.
+  - **No key is anywhere in the database:** every column of every row the scan wrote was searched, for the three
+    secret keys. The stored copy of the script has `sk_live_****`.
+  - The steps' log has no report in it. The target was sent only reads.
+  - Second scan, the script without the key: that finding is not seen again, the one in the history is, as the same
+    finding.
+  - Without a source folder: the first step is skipped with the reason, and the script is still read.
+- `phase4a-deps` was run again with the two steps in the plan: 3 tests pass.
+- Found on the way: gitleaks' field `Match` keeps what stands around the value, such as a quote. The first check
+  asked for the bare word and refused every real report. It now asks that the value in it is hidden.
+
+### What it still cannot do
+
+- **It does not know whether a key works.** Qaphela never tries one, by rule. Every finding is a lead for a person.
+- **The severity is the same for every kind of key.** That a payment key is worse than a test token is not weighed.
+- **With a history, only what was committed is read.** A file that git does not track, such as a local `.env`, is
+  not read. Such a file is where a secret belongs, and it is not known here whether it is ignored.
+- **Only script files that the crawl found, as a visitor.** Scripts written into a page itself, scripts that only a
+  signed-in user gets, source maps and other answers are not read by this step.
+- **A script larger than 4 MB is cut, and a file larger than 5 MB is not read** by gitleaks.
+- **gitleaks' rules are gitleaks' own.** A secret in a form it has no rule for is not found. The new masking of
+  stored answers knows five forms only.
+- **A large history can take longer than fifteen minutes.** Then the step fails and says so.
+- **A target served over https was not run.** The fetch inside the container does not check the certificate, because
+  that connection ends at the scan's own proxy. This was only run against http.
+- **Two findings of one key:** the same key in the source and in a script are two findings, because the value is
+  not known to compare.
+- **Juice Shop, crAPI and the specs of Phases 0 to 3 were not run again** on this code.

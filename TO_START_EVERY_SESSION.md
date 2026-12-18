@@ -152,11 +152,17 @@ login screen until Phase 11.
 - **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
   vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
-  scan. Built 2026-12-18 and waiting for review: whether the source imports a package that has a known vulnerability.
+  scan, and whether the source imports a package that has a known vulnerability. Built 2026-12-18 and waiting for
+  review: secrets, with gitleaks, in the source with its history and in the scripts the target sends to a browser.
   What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
+  - **gitleaks is always run with `--redact=100`, and a report with a value in it is refused whole**
+    (`parseGitleaks`). Qaphela never has a secret's value, so it cannot store, log or try one. Do not add a hash of
+    the value for identity: a finding is one rule in one file by one commit and line, and a commit does not change.
+  - **A stored answer of the target is masked by the form of a key too** (`redactSecrets`): a script can hold a
+    secret key under any name. Publishable keys (`pk_`) are left alone on purpose.
   - **"Not imported" is about names, and never hides or lowers a severity** (`lib/engine/imports.ts`). A package can
     run as a part of another one. Such a finding is listed after the others of its severity. Where it cannot be told
     (another ecosystem, no file of the language, a Composer package without a namespace) nothing is said: never

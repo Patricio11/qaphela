@@ -31,6 +31,26 @@ describe("redactSecrets", () => {
     expect(redactSecrets(input)).toBe(expected);
   });
 
+  it("masks a key by its form, whatever it is called, and keeps the start that says which kind it is", () => {
+    // Put together here, so that no text in the form of a key lies in this repository.
+    const tail = "a1B2c3D4".repeat(5);
+    const forms: [string, string][] = [
+      [`const k = "sk_${"live"}_${tail}";`, 'const k = "sk_live_****";'],
+      [`x: 'rk_${"test"}_${tail}'`, "x: 'rk_test_****'"],
+      [`t=gh${"p"}_${tail}`, "t=ghp_****"],
+      [`github${"_pat"}_${tail}_${tail}`, "github_pat_****"],
+      [`slack xox${"b"}-1234567890-${tail}`, "slack xoxb-****"],
+      [`-----BEGIN RSA ${"PRIVATE"} KEY-----\nMIIEow${tail}\n${tail}\n-----END RSA PRIVATE KEY-----\nafter`, "-----BEGIN RSA PRIVATE KEY-----****\nafter"],
+      [`-----BEGIN ${"PRIVATE"} KEY-----\nMIIEow${tail}`, "-----BEGIN PRIVATE KEY-----****"],
+    ];
+    for (const [input, expected] of forms) {
+      expect(redactSecrets(input), expected).toBe(expected);
+      expect(redactSecrets(expected)).toBe(expected);
+    }
+    // What a browser may have, and what only looks alike, stays.
+    for (const plain of [`pk_live_${tail}`, "sk_live_short", "task_live_updatesareenablednow", "ghp_short", "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"]) expect(redactSecrets(plain)).toBe(plain);
+  });
+
   it("is safe to run twice and leaves ordinary text alone", () => {
     const once = redactSecrets('"set_cookie":"sid=SECRETVALUE123; Path=/" password=hunter2secret');
     expect(redactSecrets(once)).toBe(once);

@@ -6,6 +6,7 @@ import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
 import { changeTemplatesStep } from "./tools/change-templates";
 import { osvStep, syftStep, trivyStep } from "./tools/deps";
+import { gitleaksStep, scriptSecretsStep } from "./tools/secrets";
 import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
@@ -48,6 +49,8 @@ export const TOOLS: PlannedTool[] = [
   { tool: "syft", title: () => "List the packages of the source (SBOM)", image: IMAGES.syft, profiles: SCANNING, critical: false, intrusive: false, run: syftStep },
   { tool: "trivy", title: () => "Check the packages and the configuration files of the source with Trivy", image: IMAGES.trivy, profiles: SCANNING, critical: false, intrusive: false, run: trivyStep },
   { tool: "osv-scanner", title: () => "Check the packages of the source against the OSV database", image: IMAGES.osvScanner, profiles: SCANNING, critical: false, intrusive: false, run: osvStep },
+  { tool: "gitleaks", title: () => "Look for secrets in the source and its history", image: IMAGES.gitleaks, profiles: SCANNING, critical: false, intrusive: false, run: gitleaksStep },
+  { tool: "gitleaks-scripts", title: () => "Look for secrets in the scripts the target sends to a browser", image: IMAGES.gitleaks, profiles: SCANNING, critical: false, intrusive: false, run: scriptSecretsStep },
   {
     tool: "zap",
     title: (profile) => (profile === "deep" ? "Scan with OWASP ZAP: passive, then active" : "Scan with OWASP ZAP: passive only"),

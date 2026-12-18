@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "github-pat",
+  "Description": "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure.",
+  "StartLine": 1,
+  "EndLine": 1,
+  "StartColumn": 16,
+  "EndColumn": 55,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "public/js/app.js",
+  "SymlinkFile": "",
+  "Commit": "9ee666dbb3e3c24a8f4c0eb98b02ea7bed719b72",
+  "Entropy": 4.903056,
+  "Author": "t",
+  "Email": "t@example.test",
+  "Date": "2026-12-18T10:44:45Z",
+  "Message": "two",
+  "Tags": [],
+  "Fingerprint": "9ee666dbb3e3c24a8f4c0eb98b02ea7bed719b72:public/js/app.js:github-pat:1"
+ },
+ {
+  "RuleID": "stripe-access-token",
+  "Description": "Found a Stripe Access Token, posing a risk to payment processing services and sensitive financial data.",
+  "StartLine": 1,
+  "EndLine": 1,
+  "StartColumn": 15,
+  "EndColumn": 48,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "config.php",
+  "SymlinkFile": "",
+  "Commit": "0034546296ed66b0ec778f3708b0768b21df5c96",
+  "Entropy": 4.572469,
+  "Author": "t",
+  "Email": "t@example.test",
+  "Date": "2026-12-18T10:44:45Z",
+  "Message": "one",
+  "Tags": [],
+  "Fingerprint": "0034546296ed66b0ec778f3708b0768b21df5c96:config.php:stripe-access-token:1"
+ }
+]
