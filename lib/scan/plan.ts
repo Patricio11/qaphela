@@ -5,6 +5,7 @@ import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
 import { changeTemplatesStep } from "./tools/change-templates";
+import { osvStep, trivyStep } from "./tools/deps";
 import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
@@ -43,6 +44,9 @@ export const TOOLS: PlannedTool[] = [
   { tool: "httpx", title: () => "Probe the target and fingerprint its stack", image: IMAGES.httpx, profiles: ALL, critical: true, intrusive: false, run: httpxStep },
   { tool: "katana", title: () => "Crawl the target and map what is there", image: IMAGES.katana, profiles: ALL, critical: false, intrusive: false, run: katanaStep },
   { tool: "testssl", title: () => "Test the TLS configuration and certificate", image: IMAGES.testssl, profiles: ALL, critical: false, intrusive: false, run: testsslStep },
+  // These two read the source folder and send nothing to the target.
+  { tool: "trivy", title: () => "Check the packages and the configuration files of the source with Trivy", image: IMAGES.trivy, profiles: SCANNING, critical: false, intrusive: false, run: trivyStep },
+  { tool: "osv-scanner", title: () => "Check the packages of the source against the OSV database", image: IMAGES.osvScanner, profiles: SCANNING, critical: false, intrusive: false, run: osvStep },
   {
     tool: "zap",
     title: (profile) => (profile === "deep" ? "Scan with OWASP ZAP: passive, then active" : "Scan with OWASP ZAP: passive only"),

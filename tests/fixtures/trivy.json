@@ -1,0 +1,1811 @@
+{
+ "SchemaVersion": 2,
+ "Trivy": {
+  "Version": "0.77.0"
+ },
+ "ArtifactName": "/repo",
+ "ArtifactType": "filesystem",
+ "Results": [
+  {
+   "Target": "composer.lock",
+   "Class": "lang-pkgs",
+   "Type": "composer",
+   "Packages": [
+    {
+     "ID": "guzzlehttp/guzzle@6.5.5",
+     "Name": "guzzlehttp/guzzle",
+     "Identifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "Version": "6.5.5",
+     "Locations": [
+      {
+       "StartLine": 3,
+       "EndLine": 7
+      }
+     ],
+     "AnalyzedBy": "composer"
+    },
+    {
+     "ID": "symfony/http-kernel@v4.4.0",
+     "Name": "symfony/http-kernel",
+     "Identifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "Version": "v4.4.0",
+     "Locations": [
+      {
+       "StartLine": 8,
+       "EndLine": 12
+      }
+     ],
+     "AnalyzedBy": "composer"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2022-29248",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.4.3, 6.5.6",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-29248",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:446f30bde7deb1335605eededa227a9a72bacec61cdb4540f0b8f756eb94b2b4",
+     "Title": "Guzzle is a PHP HTTP client. Guzzle prior to versions 6.5.6 and 7.4.3  ...",
+     "Description": "Guzzle is a PHP HTTP client. Guzzle prior to versions 6.5.6 and 7.4.3 contains a vulnerability with the cookie middleware. The vulnerability is that it is not checked if the cookie domain equals the domain of the server which sets the cookie via the Set-Cookie header, allowing a malicious server to set cookies for unrelated domains. The cookie middleware is disabled by default, so most library consumers will not be affected by this issue. Only those who manually add the cookie middleware to the handler stack or construct the client with ['cookies' => true] are affected. Moreover, those who do ",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-200",
+      "CWE-565"
+     ],
+     "VendorSeverity": {
+      "bitnami": 3,
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "bitnami": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N",
+       "V3Score": 8.1
+      },
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "V3Score": 8
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:M/Au:N/C:P/I:P/A:N",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N",
+       "V2Score": 5.8,
+       "V3Score": 8.1
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-29248.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/74a8602c6faec9ef74b7a9391ac82c5e65b1cdab",
+      "https://github.com/guzzle/guzzle/pull/3018"
+     ],
+     "PublishedDate": "2022-05-25T18:15:08.503Z",
+     "LastModifiedDate": "2026-06-17T04:39:54.95Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2022-31042",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.4.4, 6.5.7",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-31042",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:9807a022a777496dacb63e65b38eba83f644ad25c685531c043a882c4d944159",
+     "Title": "Guzzle is an open source PHP HTTP client. In affected versions the `Co ...",
+     "Description": "Guzzle is an open source PHP HTTP client. In affected versions the `Cookie` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, or on making a request to a server which responds with a redirect to a a URI to a different host, we should not forward the `Cookie` header on. Prior to this fix, only cookies that were managed by our cookie middleware would be safely removed, and any `Cookie` header manually added to the initial request would not be stripped. We now always strip it, and",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-200",
+      "CWE-212"
+     ],
+     "VendorSeverity": {
+      "bitnami": 3,
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "bitnami": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 7.5
+      },
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 7.5
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:N/A:N",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V2Score": 5,
+       "V3Score": 7.5
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31042.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/e3ff079b22820c2029d4c2a87796b6a0b8716ad8",
+      "https://github.com/guzzle/guzzle/security/advisories/GHSA-f2wf-25xc-69c9"
+     ],
+     "PublishedDate": "2022-06-10T00:15:07.69Z",
+     "LastModifiedDate": "2026-06-17T04:44:40.3Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2022-31043",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.4.4, 6.5.7",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-31043",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:0434b7e807e61c9d64442b75dce99bce8697260aa58cf5e852ef9d81cbbee1e0",
+     "Title": "Guzzle is an open source PHP HTTP client. In affected versions `Author ...",
+     "Description": "Guzzle is an open source PHP HTTP client. In affected versions `Authorization` headers on requests are sensitive information. On making a request using the `https` scheme to a server which responds with a redirect to a URI with the `http` scheme, we should not forward the `Authorization` header on. This is much the same as to how we don't forward on the header if the host changes. Prior to this fix, `https` to `http` downgrades did not result in the `Authorization` header being removed, only changes to the host. Affected Guzzle 7 users should upgrade to Guzzle 7.4.4 as soon as possible. Affect",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-200",
+      "CWE-212"
+     ],
+     "VendorSeverity": {
+      "bitnami": 3,
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "bitnami": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 7.5
+      },
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 7.5
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:N/A:N",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V2Score": 5,
+       "V3Score": 7.5
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31043.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/e3ff079b22820c2029d4c2a87796b6a0b8716ad8",
+      "https://github.com/guzzle/guzzle/security/advisories/GHSA-w248-ffj2-4v5q"
+     ],
+     "PublishedDate": "2022-06-10T00:15:07.757Z",
+     "LastModifiedDate": "2026-06-17T04:44:40.427Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2022-31090",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.4.5, 6.5.8",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-31090",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:a71b402d0ffb7dafbf4639c23a492636d7c0db00952fe2ac571a4899fe396444",
+     "Title": "Guzzle, an extensible PHP HTTP client. `Authorization` headers on requ ...",
+     "Description": "Guzzle, an extensible PHP HTTP client. `Authorization` headers on requests are sensitive information. In affected versions when using our Curl handler, it is possible to use the `CURLOPT_HTTPAUTH` option to specify an `Authorization` header. On making a request which responds with a redirect to a URI with a different origin (change in host, scheme or port), if we choose to follow it, we should remove the `CURLOPT_HTTPAUTH` option before continuing, stopping curl from appending the `Authorization` header to the new request. Affected Guzzle 7 users should upgrade to Guzzle 7.4.5 as soon as possi",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-200",
+      "CWE-212"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
+       "V3Score": 7.7
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:S/C:P/I:N/A:N",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
+       "V2Score": 4,
+       "V3Score": 7.7
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31090.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/blob/6.5.8/CHANGELOG.md",
+      "https://github.com/guzzle/guzzle/blob/7.4.5/CHANGELOG.md"
+     ],
+     "PublishedDate": "2022-06-27T22:15:08.873Z",
+     "LastModifiedDate": "2026-06-17T04:44:46.55Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2022-31091",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.4.5, 6.5.8",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-31091",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:3d75118748191265e49f2b6d0bcdf114cb39d08af6136a98c5df7e98d1ddbb92",
+     "Title": "Guzzle, an extensible PHP HTTP client. `Authorization` and `Cookie` he ...",
+     "Description": "Guzzle, an extensible PHP HTTP client. `Authorization` and `Cookie` headers on requests are sensitive information. In affected versions on making a request which responds with a redirect to a URI with a different port, if we choose to follow it, we should remove the `Authorization` and `Cookie` headers from the request, before containing. Previously, we would only consider a change in host or scheme. Affected Guzzle 7 users should upgrade to Guzzle 7.4.5 as soon as possible. Affected users using any earlier series of Guzzle should upgrade to Guzzle 6.5.8 or 7.4.5. Note that a partial fix was i",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-200"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
+       "V3Score": 7.7
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:S/C:P/I:N/A:N",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
+       "V2Score": 4,
+       "V3Score": 7.7
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2022-31091.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/1dd98b0564cb3f6bd16ce683cb755f94c10fbd82",
+      "https://github.com/guzzle/guzzle/security/advisories/GHSA-q559-8m2m-g699"
+     ],
+     "PublishedDate": "2022-06-27T22:15:08.933Z",
+     "LastModifiedDate": "2026-06-17T04:44:46.673Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-69246",
+     "VendorIDs": [
+      "GHSA-v5mv-p594-2x33"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.15.2, 8.0.1",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-69246",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:8f4c84de67ee0dc16a627ae030e1d0d198a2edd3a9c7eca99cdaacbe95794524",
+     "Title": "Guzzle is an extensible PHP HTTP client. Prior to 7.15.2 and 8.0.1, Gu ...",
+     "Description": "Guzzle is an extensible PHP HTTP client. Prior to 7.15.2 and 8.0.1, Guzzle gives a transport the request URI as text and supplies the Host header separately. The cURL handlers set CURLOPT_URL to the URI exactly as written and push that Host into CURLOPT_HTTPHEADER; StreamHandler does the same through fopen(). libcurl then parses the authority itself, percent-decoding it and, on an IDN-capable build, applying IDNA mapping, and uses the result to resolve, connect, name the TLS peer and address a proxy CONNECT, while the supplied Host suppresses the aligned one libcurl would have generated. For a",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-180",
+      "CWE-436",
+      "CWE-918",
+      "CWE-941"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N",
+       "V3Score": 7.2
+      }
+     },
+     "References": [
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/3aeea0406aab88cbbd86531313d7cebf8ae149a4",
+      "https://github.com/guzzle/guzzle/commit/744101956d78b7c1384d0cbf379db13e859167bf",
+      "https://github.com/guzzle/guzzle/pull/3907"
+     ],
+     "PublishedDate": "2026-08-03T21:16:42.563Z",
+     "LastModifiedDate": "2026-09-08T20:41:31.497Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-55568",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.12.1",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-55568",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:6c76db14322ad1820f01f1d4e18ac1604e26fd0e46877597ef551f86963c1a25",
+     "Title": "Guzzle is an extensible PHP HTTP client. Prior to 7.12.1, in certain c ...",
+     "Description": "Guzzle is an extensible PHP HTTP client. Prior to 7.12.1, in certain configurations, traffic expected to be protected by TLS on the hop to the proxy is transmitted in cleartext. Proxy authentication credentials (the Proxy-Authorization header, proxy userinfo in the proxy URL, or CURLOPT_PROXYUSERPWD) are sent without encryption, and the CONNECT target host and port for tunneled HTTPS requests are exposed. The built-in cURL handlers (GuzzleHttp\\Handler\\CurlHandler and GuzzleHttp\\Handler\\CurlMultiHandler, used by default whenever the PHP cURL extension is available) accept an https:// proxy. lib",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-311",
+      "CWE-319",
+      "CWE-636"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 5.9
+      }
+     },
+     "References": [
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/security/advisories/GHSA-wpwq-4j6v-78m3"
+     ],
+     "PublishedDate": "2026-06-23T16:17:02.99Z",
+     "LastModifiedDate": "2026-06-26T19:34:13.833Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-55767",
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.12.1",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-55767",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:9dbed1bbba8678f036489cff69552881608ee75f1d8482f8c01d57902e792c66",
+     "Title": "Guzzle is an extensible PHP HTTP client. Prior to 7.12.1, CookieJar in ...",
+     "Description": "Guzzle is an extensible PHP HTTP client. Prior to 7.12.1, CookieJar incorrectly accepts cookies with a dot-only Domain attribute and whitespace-padded variants. SetCookie::matchesDomain() removes leading dots from the cookie domain, normalizing dot-only values to the empty string; SetCookie::validate() only rejected a strictly empty domain, so these cookies could be stored and the empty normalized domain was treated as matching any request host. An attacker-controlled origin that an application requests with a shared cookie jar can therefore set a cookie that Guzzle later sends to unrelated ho",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-346",
+      "CWE-1286"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:N",
+       "V3Score": 5.8
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/guzzlehttp/guzzle/CVE-2026-55767.yaml",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/7f537cded1912349abf5081258d6db19106d774d",
+      "https://github.com/guzzle/guzzle/pull/3653"
+     ],
+     "PublishedDate": "2026-06-23T16:17:03.263Z",
+     "LastModifiedDate": "2026-08-05T22:17:07.543Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-59883",
+     "VendorIDs": [
+      "GHSA-g446-98w2-8p5w"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.12.3",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-59883",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:335e9ef624105e0c084cad9df4a26ee3e18d500d35a74daa21a4a5c87d143839",
+     "Title": "guzzle/guzzle: Guzzle: Cross-host cookie disclosure and injection due to improper domain matching in CookieJar.",
+     "Description": "Guzzle is an extensible PHP HTTP client. Prior to 7.12.3, CookieJar did not restrict cookies scoped to IP-address or bare-numeric Domain values to the exact host that set them, because SetCookie::matchesDomain() applied ordinary suffix matching to domains such as 192.168.0.1, [::1], or 1, allowing cross-host cookie disclosure, cookie injection, or session fixation. This issue is fixed in version 7.12.3.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-346",
+      "CWE-384"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "nvd": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "V3Score": 4.7
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "V3Score": 6.1
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "V3Score": 4.7
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2026-59883",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/b9944c161b12d9ee9c9334cfc5b9659ecd7451f8",
+      "https://github.com/guzzle/guzzle/pull/3694"
+     ],
+     "PublishedDate": "2026-07-08T17:17:26.737Z",
+     "LastModifiedDate": "2026-07-13T14:01:39.7Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-67339",
+     "VendorIDs": [
+      "GHSA-94pj-82f3-465w"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.14.2",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-67339",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:e5f9e903068a0ad1e789ddb8395f6656c159ecc1757b54e06a7f573763c00d99",
+     "Title": "guzzlehttp/guzzle: guzzlehttp/guzzle: Proxy-Authorization header disclosure via improper isolation",
+     "Description": "guzzlehttp/guzzle versions before 7.14.2 fail to properly isolate Proxy-Authorization headers from origin servers in cURL handlers. Attackers can capture proxy credentials through origin server access logs when requests are redirected, bypassed, or sent through SOCKS proxies that Guzzle misclassifies as direct connections.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-200"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2026-67339",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/9e4580d4b9981e903dc6323fe37f50a96e85b05e",
+      "https://github.com/guzzle/guzzle/pull/3876"
+     ],
+     "PublishedDate": "2026-08-01T13:17:04.99Z",
+     "LastModifiedDate": "2026-10-08T16:17:32.447Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-67353",
+     "VendorIDs": [
+      "GHSA-f283-ghqc-fg79"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.15.1",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-67353",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:8a0df898ac216b1c072b416fb85fb67a34cb162d1034dddb47f736bb41a3d941",
+     "Title": "guzzlehttp/guzzle: guzzlehttp/guzzle: Denial of Service via unbounded cookie storage",
+     "Description": "guzzlehttp/guzzle versions before 7.15.1 contain a denial of service vulnerability in the CookieJar that accepts unlimited Set-Cookie header fields with no size restrictions. Attackers can return many large cookies from a malicious server, causing Guzzle to store excessive data in memory and generate oversized Cookie headers that fail in handlers or destination servers.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-770"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2026-67353",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4",
+      "https://github.com/guzzle/guzzle/pull/3901"
+     ],
+     "PublishedDate": "2026-08-01T13:17:06Z",
+     "LastModifiedDate": "2026-10-08T16:17:32.6Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-67354",
+     "VendorIDs": [
+      "GHSA-h95v-h523-3mw8"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.15.1",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-67354",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:04ef88e59a835c6d7d5b4eaea1a0619ae477e045067617e784f717e0ba71e43c",
+     "Title": "guzzlehttp/guzzle: guzzlehttp/guzzle: URI Fragment Disclosure in Referer Header",
+     "Description": "guzzlehttp/guzzle versions before 7.15.1 contain an information disclosure vulnerability in RedirectMiddleware. When the optional allow_redirects.referer setting is enabled, the middleware copies the URI fragment (the portion after '#') from the referring request into the generated Referer header when following a same-scheme redirect (e.g., HTTPS to HTTPS). An attacker who controls the redirect destination can read this fragment from the incoming Referer header, potentially disclosing one-time login secrets, access tokens, state values, or other sensitive client data to a server never meant to",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-201"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 5.9
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 5.9
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2026-67354",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4",
+      "https://github.com/guzzle/guzzle/pull/3901"
+     ],
+     "PublishedDate": "2026-08-01T13:17:06.143Z",
+     "LastModifiedDate": "2026-10-08T16:17:32.753Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-67355",
+     "VendorIDs": [
+      "GHSA-wm3w-8rrp-j577"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.15.1",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-67355",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:2263986eb94c5b4cd1e23ea06a6142df80f17d8e670a271f3e1ff61441ffe657",
+     "Title": "guzzlehttp/guzzle: guzzlehttp/guzzle: Information disclosure from host-only cookie scope issue",
+     "Description": "guzzlehttp/guzzle versions before 7.15.1 fail to preserve host-only cookie scope, storing the request host in the Domain field instead of marking cookies as host-only. Attackers controlling child hosts can receive host-only cookies intended only for parent hosts, potentially disclosing session identifiers and authorization tokens when the same cookie jar is reused across trust boundaries.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-201"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "redhat": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 5.9
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "V3Score": 5.9
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2026-67355",
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/7b68220d6543f6f80fe62e633361fc9d4ead14d4",
+      "https://github.com/guzzle/guzzle/pull/3901"
+     ],
+     "PublishedDate": "2026-08-01T13:17:06.283Z",
+     "LastModifiedDate": "2026-10-08T16:17:32.907Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-69245",
+     "VendorIDs": [
+      "GHSA-f7vp-7xgx-4w4r"
+     ],
+     "PkgID": "guzzlehttp/guzzle@6.5.5",
+     "PkgName": "guzzlehttp/guzzle",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/guzzlehttp/guzzle@6.5.5",
+      "UID": "b285cde35e2c173f"
+     },
+     "InstalledVersion": "6.5.5",
+     "FixedVersion": "7.15.2, 8.0.1",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-69245",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory Composer",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Acomposer"
+     },
+     "Fingerprint": "sha256:4973af7c045d6db8d8cb7773bf9bd46a15d56a3aed56ba3c7583c27fc6b41787",
+     "Title": "Guzzle is an extensible PHP HTTP client. Prior to 7.15.2 and 8.0.1, Se ...",
+     "Description": "Guzzle is an extensible PHP HTTP client. Prior to 7.15.2 and 8.0.1, SetCookie::matchesDomain() gives every subdomain of a cookie Domain that cookie unless SetCookie::matchesDomain() recognizes the Domain as an IP literal or a numeric host, and the decision comes from the domain's own text, so two spellings a transport reads as an address keep subdomain scope. Hexadecimal and mixed-base forms such as 0x7f000001 and 0177.0.0.0x1 go unrecognized while libcurl 8.21.0 reads both as 127.0.0.1. A percent-escaped Domain keeps that scope on both branches because percent-decoding sits above numeric pars",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-180",
+      "CWE-346",
+      "CWE-384"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+       "V3Score": 6.5
+      }
+     },
+     "References": [
+      "https://github.com/guzzle/guzzle",
+      "https://github.com/guzzle/guzzle/commit/3aeea0406aab88cbbd86531313d7cebf8ae149a4",
+      "https://github.com/guzzle/guzzle/commit/744101956d78b7c1384d0cbf379db13e859167bf",
+      "https://github.com/guzzle/guzzle/pull/3907"
+     ],
+     "PublishedDate": "2026-08-03T21:16:42.413Z",
+     "LastModifiedDate": "2026-09-08T20:41:31.497Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-15094",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "4.4.0, 4.4.13, 5.1.0, 5.1.5",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-15094",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:8625fd55ef956b9d56760c5bcceec4752647fc82492a9ce2ed0d06431d247afc",
+     "Title": "In Symfony before versions 4.4.13 and 5.1.5, the CachingHttpClient cla ...",
+     "Description": "In Symfony before versions 4.4.13 and 5.1.5, the CachingHttpClient class from the HttpClient Symfony component relies on the HttpCache class to handle requests. HttpCache uses internal headers like X-Body-Eval and X-Body-File to control the restoration of cached responses. The class was initially written with surrogate caching and ESI support in mind (all HTTP calls come from a trusted backend in that scenario). But when used by CachingHttpClient and if an attacker can control the response for a request being made by the CachingHttpClient, remote code execution is possible. This has been fixed",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-212"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 3
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:C/C:H/I:H/A:H",
+       "V3Score": 8.1
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 7.5,
+       "V3Score": 8.8
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2020-15094.yaml",
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/symfony/CVE-2020-15094.yaml",
+      "https://github.com/symfony/symfony",
+      "https://github.com/symfony/symfony/commit/d9910e0b33a2e0f993abff41c6fbc86951b66d78"
+     ],
+     "PublishedDate": "2020-09-02T18:15:11.187Z",
+     "LastModifiedDate": "2026-06-17T02:56:02.457Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2022-24894",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "3.3.0, 3.4.0, 4.3.0, 2.3.0, 2.7.0, 4.1.0, 4.4.50, 5.1.0, 5.2.0, 5.3.0, 5.4.20, 2.5.0, 2.6.0, 3.2.0, 4.0.0, 6.0.20, 6.1.12, 6.2.6, 2.8.0, 4.2.0, 4.4.0, 5.4.0, 2.1.0, 2.2.0, 2.4.0, 3.0.0, 3.1.0",
+     "Status": "fixed",
+     "SeveritySource": "nvd",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2022-24894",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:bac33ed8df7d31fcd1830ebee55ba9d9a8b0b5b2d61a961bded0b77b5a97de84",
+     "Title": "Symfony is a PHP framework for web and console applications and a set  ...",
+     "Description": "Symfony is a PHP framework for web and console applications and a set of reusable PHP components. The Symfony HTTP cache system, acts as a reverse proxy: It caches entire responses (including headers) and returns them to the clients. In a recent change in the `AbstractSessionListener`, the response might contain a `Set-Cookie` header. If the Symfony HTTP cache system is enabled, this response might bill stored and return to the next clients. An attacker can use this vulnerability to retrieve the victim's session. This issue has been patched and is available for branch 4.4.",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-285"
+     ],
+     "VendorSeverity": {
+      "ghsa": 2,
+      "nvd": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:U/C:H/I:L/A:L",
+       "V3Score": 5.9
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+       "V3Score": 8.8
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2022-24894.yaml",
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/symfony/CVE-2022-24894.yaml",
+      "https://github.com/symfony/symfony",
+      "https://github.com/symfony/symfony/commit/d2f6322af9444ac5cd1ef3ac6f280dbef7f9d1fb"
+     ],
+     "PublishedDate": "2023-02-03T22:15:10.823Z",
+     "LastModifiedDate": "2026-06-17T04:32:44.99Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-123339",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "5.4.56, 6.2.0, 6.4.0, 5.0.0, 6.3.0, 7.2.0, 4.0.0, 6.4.50, 7.1.0, 7.3.0, 5.1.0, 5.3.0, 6.1.0, 7.4.0, 7.4.23, 8.1.0, 8.1.11, 3.0.0, 5.2.0, 5.4.0",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-123339",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:108be6f0e1f75ec70a9059a4f57cf2243d1bf94a268bf5a11ede6ce1190ca32b",
+     "Title": "Improper trust of forwarded headers inRouterListener::onKernelFinishRe ...",
+     "Description": "Improper trust of forwarded headers in\u00a0RouterListener::onKernelFinishRequest()\u00a0in Symfony HttpKernel versions prior to 5.4.56, 6.x prior to 6.4.50, 7.x prior to 7.4.23, and 8.x prior to 8.1.11 allows a remote attacker to control the host, scheme, and port of absolute URLs generated for the rest of the request, poisoning links in pages stored by a shared cache and in e-mails sent after the page was rendered.When a page renders an inline fragment (render() in Twig, or an ESI tag rendered inline), SubRequestHandler temporarily adds 127.0.0.1 to the trusted proxies, and RouterListener rebuilds the",
+     "Severity": "LOW",
+     "CweIDs": [
+      "CWE-348"
+     ],
+     "VendorSeverity": {
+      "ghsa": 1
+     },
+     "CVSS": {
+      "ghsa": {
+       "V40Vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:L/VA:N/SC:L/SI:N/SA:N",
+       "V40Score": 2.3
+      }
+     },
+     "References": [
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/http-kernel/CVE-2026-123339.yaml",
+      "https://github.com/FriendsOfPHP/security-advisories/blob/master/symfony/symfony/CVE-2026-123339.yaml",
+      "https://github.com/symfony/symfony",
+      "https://github.com/symfony/symfony/commit/4b4e683b2c280083c6758bb776af952076add612"
+     ],
+     "PublishedDate": "2026-11-06T15:17:17.41Z",
+     "LastModifiedDate": "2026-11-06T21:40:43.45Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-133743",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "5.3.0, 5.4.0, 6.1.0, 7.2.0, 7.3.0, 7.4.0, 8.1.0, 5.0.0, 6.4.0, 6.4.51, 5.2.0, 6.3.0, 7.1.0, 7.4.24, 3.0.0, 5.1.0, 5.4.57, 6.2.0, 8.1.12, 4.0.0",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-133743",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:f5e5570087e2e99b45de3d77e4dc4c4e2825b8cd94bfdbaf15c3d8cfe78a2845",
+     "Title": "The fix for CVE-2026-123339 (GHSA-wg5q-m2ww-f3c9) restores the router  ...",
+     "Description": "The fix for CVE-2026-123339 (GHSA-wg5q-m2ww-f3c9) restores the router context of the main request after an inline fragment, but the cause of that issue is still there. A page can render an inline fragment with render() in Twig, or with an ESI tag when no gateway cache is used. While the fragment runs, SubRequestHandler adds 127.0.0.1 to the trusted proxies of every request. Code that reads the main request during that time trusts its X-Forwarded-* and Forwarded headers if the main request came from 127.0.0.1.\n\nSymfony itself reads the main request there:\n- asset() takes the base path and the s",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-348"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/2bba2bdaf3d33b897c74a81eb96b28d7b0076ee4",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-8cww-v5fg-2mf9",
+      "https://symfony.com/cve-2026-133743"
+     ],
+     "PublishedDate": "2026-11-25T10:17:11.093Z",
+     "LastModifiedDate": "2026-12-01T17:17:28.01Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-149617",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "7.2.0, 7.3.0, 7.4.27, 3.0.0, 5.1.0, 5.2.0, 5.3.0, 5.4.0, 6.1.0, 7.1.0, 8.1.0, 8.1.15, 5.4.59, 6.2.0, 6.3.0, 6.4.0, 6.4.53, 7.4.0, 8.2.2, 4.0.0, 5.0.0",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-149617",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:e470ee47e2c6f6164800010643a5def79cfb73daf8dac33d51a8cbd2853ab63c",
+     "Title": "Esi and Ssi applied their patterns to the whole body of a response, so ...",
+     "Description": "Esi and Ssi applied their patterns to the whole body of a response, so they also processed the tags found inside CDATA sections and comments. XmlEncoder puts values that contain <, > or & in CDATA sections. When an XML response contains a value sent by the client, the client can make HttpCache process ESI tags of their choice. The application doesn't need to use ESI on that response, since SurrogateListener enables ESI on any response whose body contains <esi:include.\n\nSince Symfony 6.3, the validation errors of #[MapRequestPayload] and #[MapQueryString] contain the invalid value in a CDATA se",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-79",
+      "CWE-674"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/4003fc93e45f3cb92a50e3e95835aac7f5ffbe12",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-f86g-j348-2m4q",
+      "https://symfony.com/cve-2026-149617"
+     ],
+     "PublishedDate": "2026-12-16T09:17:49.15Z",
+     "LastModifiedDate": "2026-12-17T19:19:33.123Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-149618",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "5.1.0, 5.3.0, 5.4.59, 7.2.0, 7.4.27, 3.0.0, 4.0.0, 5.0.0, 6.1.0, 6.4.0, 7.3.0, 7.4.0, 8.1.0, 5.2.0, 5.4.0, 6.2.0, 7.1.0, 8.1.15, 8.2.2, 6.3.0, 6.4.53",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-149618",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:09ace32078f728be90585683f747c8f7124e11359c0d3f16322a6fa5b55f7256",
+     "Title": "The default_ttl option of HttpCache gives a lifetime to the responses  ...",
+     "Description": "The default_ttl option of HttpCache gives a lifetime to the responses that have none. It's 0 by default, which disables it. When set, HttpCache also gave this lifetime to responses marked private, like with Cache-Control: private. Response::setTtl() sets s-maxage, which makes the response public. HttpCache then stored these responses and served them to other clients, without calling the application.\n\nRequests that have a Cookie or an Authorization header aren't affected, since HttpCache keeps their responses private. Requests authenticated another way are, like with an API key in a custom head",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-524"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/31fe6f8f06df7b5adf2c1c149dce271fb5f2280c",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-83g4-qcjw-vqpp",
+      "https://symfony.com/cve-2026-149618"
+     ],
+     "PublishedDate": "2026-12-16T09:17:49.323Z",
+     "LastModifiedDate": "2026-12-17T19:19:33.123Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-149623",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "8.1.0, 5.0.0, 7.1.0, 7.4.27, 3.0.0, 5.1.0, 6.1.0, 8.1.15, 4.0.0, 5.2.0, 5.4.59, 6.4.0, 7.2.0, 7.4.0, 8.2.2, 5.3.0, 5.4.0, 6.2.0, 6.3.0, 6.4.53, 7.3.0",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-149623",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:dd814833df65334c20d726521ad52f60da51a5cca85296eec4920d88a48aed80",
+     "Title": "When a cache entry is stale, HttpCache revalidates it with a condition ...",
+     "Description": "When a cache entry is stale, HttpCache revalidates it with a conditional request to the application. This request contained the If-None-Match and If-Modified-Since values sent by the client, along with the validators of the entry. HttpCache took any 304 response as proof that its entry was still current.\n\nA client could send If-None-Match: *, a weak ETag or a recent date. The application then answered 304 for a version that the cache doesn't have. The old body was then stored with the new validators and served to every client. Later revalidations kept it.\n\nOne request from an anonymous client ",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-349"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/cf03b6c521fa666843f88aa94e50d64222a03108",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-5r3j-4v8m-2cj3",
+      "https://symfony.com/cve-2026-149623"
+     ],
+     "PublishedDate": "2026-12-16T09:17:50.057Z",
+     "LastModifiedDate": "2026-12-17T19:19:33.123Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-149628",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "6.3.0, 6.4.0, 3.0.0, 5.0.0, 6.1.0, 6.2.0, 6.4.53, 4.0.0, 5.1.0, 5.2.0, 5.3.0, 5.4.0, 5.4.59",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-149628",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:720e5b871426a14d336c8ea9dba7bec2b8733836f6bba60f2659a4b7eefcd1db",
+     "Title": "UriSigner checks the hash of a URI against its query string, as parse_ ...",
+     "Description": "UriSigner checks the hash of a URI against its query string, as parse_url() and parse_str() read it. These functions rewrite control characters to _, and parse_str() also turns ., spaces and [ in parameter names into _. PHP doesn't always do the same when it fills the query parameters of the request. For example, it keeps a control character in a parameter name. A client could then add a parameter whose name differs from a signed one only by such a byte, like \\x01path next to _path. UriSigner checked the signed value, while the application read the value chosen by the client.\n\nFragmentListener",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-347",
+      "CWE-436"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/2e1ad1b33ae3e080118ee32d6fe83051e31aab8c",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-37r6-p6wq-5762",
+      "https://symfony.com/cve-2026-149628"
+     ],
+     "PublishedDate": "2026-12-16T09:17:51.16Z",
+     "LastModifiedDate": "2026-12-17T19:19:33.123Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-149630",
+     "PkgID": "symfony/http-kernel@v4.4.0",
+     "PkgName": "symfony/http-kernel",
+     "PkgIdentifier": {
+      "PURL": "pkg:composer/symfony/http-kernel@v4.4.0",
+      "UID": "ad76e8e3a0c706fb"
+     },
+     "InstalledVersion": "v4.4.0",
+     "FixedVersion": "7.1.0, 7.4.0, 8.1.15, 5.0.0, 6.1.0, 6.3.0, 6.4.0, 7.3.0, 8.1.0, 5.1.0, 5.4.0, 6.2.0, 6.4.53, 7.2.0, 8.2.2, 5.2.0, 5.4.59, 7.4.27, 3.0.0, 4.0.0, 5.3.0",
+     "Status": "fixed",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-149630",
+     "DataSource": {
+      "ID": "php-security-advisories",
+      "Name": "PHP Security Advisories Database",
+      "URL": "https://github.com/FriendsOfPHP/security-advisories"
+     },
+     "Fingerprint": "sha256:4dcfae3ff48b495b92e4ad6c35c720fb2eaa5efd2252ef31f3ab49dc9c462d2c",
+     "Title": "ErrorListener of HttpKernel and ErrorHandler log exceptions with a mes ...",
+     "Description": "ErrorListener of HttpKernel and ErrorHandler log exceptions with a message that quotes the message of the exception. They pass the exception itself as the exception entry of the context. PSR-3 loggers replace placeholders like {exception} in the logged message with the entries of the context. Each {exception} in the message of the exception was then replaced with the whole exception, trace included.\n\nMany exception messages quote client input. On Symfony 5.4 to 8.1, a GET request to an unknown URL is enough. The 404 error quotes the path and the Referer header, and ErrorListener logs this erro",
+     "Severity": "UNKNOWN",
+     "CweIDs": [
+      "CWE-405",
+      "CWE-1336"
+     ],
+     "References": [
+      "https://github.com/symfony/symfony/commit/3c147e45e7379f9895048e62a76e929e675fc44d",
+      "https://github.com/symfony/symfony/commit/d22346d6a6c5156579ca5f5b8fa030461d9e7ebb",
+      "https://github.com/symfony/symfony/security/advisories/GHSA-2hvp-j574-xwc3",
+      "https://symfony.com/cve-2026-149630"
+     ],
+     "PublishedDate": "2026-12-16T09:17:51.487Z",
+     "LastModifiedDate": "2026-12-17T19:19:33.123Z"
+    }
+   ]
+  },
+  {
+   "Target": "package-lock.json",
+   "Class": "lang-pkgs",
+   "Type": "npm",
+   "Packages": [
+    {
+     "ID": "lodash@4.17.20",
+     "Name": "lodash",
+     "Identifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "419aaccc259ccebf"
+     },
+     "Version": "4.17.20",
+     "Relationship": "direct",
+     "Locations": [
+      {
+       "StartLine": 15,
+       "EndLine": 17
+      }
+     ],
+     "AnalyzedBy": "npm"
+    },
+    {
+     "ID": "minimist@1.2.5",
+     "Name": "minimist",
+     "Identifier": {
+      "PURL": "pkg:npm/minimist@1.2.5",
+      "UID": "4d7248cb9ae70fa2"
+     },
+     "Version": "1.2.5",
+     "Relationship": "direct",
+     "Locations": [
+      {
+       "StartLine": 18,
+       "EndLine": 20
+      }
+     ],
+     "AnalyzedBy": "npm"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2021-23337",
+     "VendorIDs": [
+      "GHSA-35jh-r3h4-6jhm"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "419aaccc259ccebf"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.21",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-23337",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:547373a2e7c39aa91d2ad1d261b1c04962d23660fefc2d46a780d5b5699d7cfb",
+     "Title": "nodejs-lodash: command injection via template",
+     "Description": "Lodash versions prior to 4.17.21 are vulnerable to Command Injection via the template function.",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-94"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 3,
+      "redhat": 2,
+      "ruby-advisory-db": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 7.2
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:S/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 6.5,
+       "V3Score": 7.2
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 7.2
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2021-23337",
+      "https://cert-portal.siemens.com/productcert/pdf/ssa-637483.pdf",
+      "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+      "https://github.com/lodash/lodash"
+     ],
+     "PublishedDate": "2021-02-15T13:15:12.56Z",
+     "LastModifiedDate": "2026-10-08T22:17:07.363Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-4800",
+     "VendorIDs": [
+      "GHSA-r5fr-rjxr-66jc"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "419aaccc259ccebf"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.18.0",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-4800",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:466d31c07c1325acab934a5ae40b62a11d4f274b6e8e46d2c46f83999ee0819b",
+     "Title": "lodash: lodash: Arbitrary code execution via untrusted input in template imports",
+     "Description": "The fix for CVE-2021-23337 added validation for the variable option in _.template but did not apply the same validation to options.imports key names, and both paths flow into the same Function() constructor sink. When an application passes untrusted input as options.imports key names, an attacker can inject default-parameter expressions that execute arbitrary code at template compilation time. Additionally, _.template uses assignInWith to merge imports, which enumerates inherited properties via for..in, so if Object.prototype has been polluted by another vector the polluted keys are copied int",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-94"
+     ],
+     "VendorSeverity": {
+      "alma": 3,
+      "ghsa": 3,
+      "nvd": 4,
+      "oracle-oval": 3,
+      "redhat": 3,
+      "rocky": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 8.1
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 9.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 8.1
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHBA-2026:21387",
+      "https://access.redhat.com/errata/RHSA-2026:10131",
+      "https://access.redhat.com/errata/RHSA-2026:10175",
+      "https://access.redhat.com/errata/RHSA-2026:10710"
+     ],
+     "PublishedDate": "2026-03-31T20:16:29.66Z",
+     "LastModifiedDate": "2026-10-15T07:18:00.61Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-28500",
+     "VendorIDs": [
+      "GHSA-29mw-wpgm-hmr9"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "419aaccc259ccebf"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.21",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-28500",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:b92862a331d52ac5345a12fdc589c13914e37ca49f28f7a64a8795342c39bbb9",
+     "Title": "nodejs-lodash: ReDoS via the toNumber, trim and trimEnd functions",
+     "Description": "Lodash versions prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the toNumber, trim and trimEnd functions.",
+     "Severity": "MEDIUM",
+     "VendorSeverity": {
+      "ghsa": 2,
+      "nvd": 2,
+      "redhat": 2,
+      "ruby-advisory-db": 2,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V2Score": 5,
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2020-28500",
+      "https://cert-portal.siemens.com/productcert/pdf/ssa-637483.pdf",
+      "https://github.com/advisories/GHSA-29mw-wpgm-hmr9",
+      "https://github.com/github/advisory-database/pull/6139"
+     ],
+     "PublishedDate": "2021-02-15T11:15:12.397Z",
+     "LastModifiedDate": "2026-10-08T22:16:59.333Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2025-13465",
+     "VendorIDs": [
+      "GHSA-xxjr-mmjv-4gpg"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "419aaccc259ccebf"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.23",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-13465",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:54dc8e4413f41bb97efb5f689718e3375b57c9cd1a6985a45821aee025a023ea",
+     "Title": "lodash: prototype pollution in _.unset and _.omit functions",
+     "Description": "The _.unset and _.omit functions in Lodash are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes. The issue permits deletion of properties but does not allow overwriting their original behavior. The issue is patched from 4.17.23 to 4.18.0 depending on the package: lodash, lodash-es, and lodash-amd in 4.17.23, and the standalone lodash.unset and lodash.omit packages in 4.18.0.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-1321"
+     ],
+     "VendorSeverity": {
+      "alma": 3,
+      "ghsa": 2,
+      "nvd": 2,
+      "oracle-oval": 3,
+      "redhat": 3,
+      "rocky": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L",
+       "V40Vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P",
+       "V3Score": 6.5,
+       "V40Score": 6.9
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H",
+       "V3Score": 8.2
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHSA-2026:11414",
+      "https://access.redhat.com/errata/RHSA-2026:13542",
+      "https://access.redhat.com/errata/RHSA-2026:13548",
+      "https://access.redhat.com/errata/RHSA-2026:13829"
+     ],
+     "PublishedDate": "2026-01-21T20:16:05.25Z",
+     "LastModifiedDate": "2026-10-15T07:17:53.62Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2021-44906",
+     "VendorIDs": [
+      "GHSA-xvch-5gv4-984h"
+     ],
+     "PkgID": "minimist@1.2.5",
+     "PkgName": "minimist",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/minimist@1.2.5",
+      "UID": "4d7248cb9ae70fa2"
+     },
+     "InstalledVersion": "1.2.5",
+     "FixedVersion": "1.2.6, 0.2.4",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-44906",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:3ea9971ff8c07ceabe95a7e2452b34d51a096d9f05d73fca5e7a0cef672277c1",
+     "Title": "minimist: prototype pollution",
+     "Description": "Minimist <=1.2.5 is vulnerable to Prototype Pollution via file index.js, function setKey() (lines 69-95).",
+     "Severity": "CRITICAL",
+     "CweIDs": [
+      "CWE-1321"
+     ],
+     "VendorSeverity": {
+      "alma": 2,
+      "ghsa": 4,
+      "nvd": 4,
+      "oracle-oval": 2,
+      "redhat": 2,
+      "rocky": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 9.8
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 7.5,
+       "V3Score": 9.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:L/A:N",
+       "V3Score": 3.1
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHSA-2023:0321",
+      "https://access.redhat.com/security/cve/CVE-2021-44906",
+      "https://bugzilla.redhat.com/2066009",
+      "https://bugzilla.redhat.com/2130518"
+     ],
+     "PublishedDate": "2022-03-17T16:15:07.51Z",
+     "LastModifiedDate": "2026-10-08T21:17:42.2Z"
+    }
+   ]
+  },
+  {
+   "Target": "tools/package-lock.json",
+   "Class": "lang-pkgs",
+   "Type": "npm",
+   "Packages": [
+    {
+     "ID": "lodash@4.17.20",
+     "Name": "lodash",
+     "Identifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "deff46edcfeabda7"
+     },
+     "Version": "4.17.20",
+     "Relationship": "direct",
+     "Locations": [
+      {
+       "StartLine": 14,
+       "EndLine": 16
+      }
+     ],
+     "AnalyzedBy": "npm"
+    }
+   ],
+   "Vulnerabilities": [
+    {
+     "VulnerabilityID": "CVE-2021-23337",
+     "VendorIDs": [
+      "GHSA-35jh-r3h4-6jhm"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "deff46edcfeabda7"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.21",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-23337",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:650ef6214ec34c7ade591157995d94dc042bea16b0cec64a50ae5a6f82cf9008",
+     "Title": "nodejs-lodash: command injection via template",
+     "Description": "Lodash versions prior to 4.17.21 are vulnerable to Command Injection via the template function.",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-94"
+     ],
+     "VendorSeverity": {
+      "ghsa": 3,
+      "nvd": 3,
+      "redhat": 2,
+      "ruby-advisory-db": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 7.2
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:S/C:P/I:P/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V2Score": 6.5,
+       "V3Score": 7.2
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 7.2
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2021-23337",
+      "https://cert-portal.siemens.com/productcert/pdf/ssa-637483.pdf",
+      "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+      "https://github.com/lodash/lodash"
+     ],
+     "PublishedDate": "2021-02-15T13:15:12.56Z",
+     "LastModifiedDate": "2026-10-08T22:17:07.363Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2026-4800",
+     "VendorIDs": [
+      "GHSA-r5fr-rjxr-66jc"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "deff46edcfeabda7"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.18.0",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2026-4800",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:c8549e60c55397d6f7a721f27f49f828097ad30d43db9f2a888c914b6a7b8dc5",
+     "Title": "lodash: lodash: Arbitrary code execution via untrusted input in template imports",
+     "Description": "The fix for CVE-2021-23337 added validation for the variable option in _.template but did not apply the same validation to options.imports key names, and both paths flow into the same Function() constructor sink. When an application passes untrusted input as options.imports key names, an attacker can inject default-parameter expressions that execute arbitrary code at template compilation time. Additionally, _.template uses assignInWith to merge imports, which enumerates inherited properties via for..in, so if Object.prototype has been polluted by another vector the polluted keys are copied int",
+     "Severity": "HIGH",
+     "CweIDs": [
+      "CWE-94"
+     ],
+     "VendorSeverity": {
+      "alma": 3,
+      "ghsa": 3,
+      "nvd": 4,
+      "oracle-oval": 3,
+      "redhat": 3,
+      "rocky": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 8.1
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 9.8
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "V3Score": 8.1
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHBA-2026:21387",
+      "https://access.redhat.com/errata/RHSA-2026:10131",
+      "https://access.redhat.com/errata/RHSA-2026:10175",
+      "https://access.redhat.com/errata/RHSA-2026:10710"
+     ],
+     "PublishedDate": "2026-03-31T20:16:29.66Z",
+     "LastModifiedDate": "2026-10-15T07:18:00.61Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2020-28500",
+     "VendorIDs": [
+      "GHSA-29mw-wpgm-hmr9"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "deff46edcfeabda7"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.21",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2020-28500",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:7d6488a0cb52f2a4b0e92407a3b909156da02deb6c464221bb8da26e8528733d",
+     "Title": "nodejs-lodash: ReDoS via the toNumber, trim and trimEnd functions",
+     "Description": "Lodash versions prior to 4.17.21 are vulnerable to Regular Expression Denial of Service (ReDoS) via the toNumber, trim and trimEnd functions.",
+     "Severity": "MEDIUM",
+     "VendorSeverity": {
+      "ghsa": 2,
+      "nvd": 2,
+      "redhat": 2,
+      "ruby-advisory-db": 2,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      },
+      "nvd": {
+       "V2Vector": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V2Score": 5,
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "V3Score": 5.3
+      }
+     },
+     "References": [
+      "https://access.redhat.com/security/cve/CVE-2020-28500",
+      "https://cert-portal.siemens.com/productcert/pdf/ssa-637483.pdf",
+      "https://github.com/advisories/GHSA-29mw-wpgm-hmr9",
+      "https://github.com/github/advisory-database/pull/6139"
+     ],
+     "PublishedDate": "2021-02-15T11:15:12.397Z",
+     "LastModifiedDate": "2026-10-08T22:16:59.333Z"
+    },
+    {
+     "VulnerabilityID": "CVE-2025-13465",
+     "VendorIDs": [
+      "GHSA-xxjr-mmjv-4gpg"
+     ],
+     "PkgID": "lodash@4.17.20",
+     "PkgName": "lodash",
+     "PkgIdentifier": {
+      "PURL": "pkg:npm/lodash@4.17.20",
+      "UID": "deff46edcfeabda7"
+     },
+     "InstalledVersion": "4.17.20",
+     "FixedVersion": "4.17.23",
+     "Status": "fixed",
+     "SeveritySource": "ghsa",
+     "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2025-13465",
+     "DataSource": {
+      "ID": "ghsa",
+      "Name": "GitHub Security Advisory npm",
+      "URL": "https://github.com/advisories?query=type%3Areviewed+ecosystem%3Anpm"
+     },
+     "Fingerprint": "sha256:6d1f2398be6c8ad37e718e47fd9c6ee3af08f4bb33b962d29081a1e56954f00c",
+     "Title": "lodash: prototype pollution in _.unset and _.omit functions",
+     "Description": "The _.unset and _.omit functions in Lodash are vulnerable to prototype pollution. An attacker can pass crafted paths which cause Lodash to delete methods from global prototypes. The issue permits deletion of properties but does not allow overwriting their original behavior. The issue is patched from 4.17.23 to 4.18.0 depending on the package: lodash, lodash-es, and lodash-amd in 4.17.23, and the standalone lodash.unset and lodash.omit packages in 4.18.0.",
+     "Severity": "MEDIUM",
+     "CweIDs": [
+      "CWE-1321"
+     ],
+     "VendorSeverity": {
+      "alma": 3,
+      "ghsa": 2,
+      "nvd": 2,
+      "oracle-oval": 3,
+      "redhat": 3,
+      "rocky": 3,
+      "ubuntu": 2
+     },
+     "CVSS": {
+      "ghsa": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L",
+       "V40Vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P",
+       "V3Score": 6.5,
+       "V40Score": 6.9
+      },
+      "nvd": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+       "V3Score": 5.3
+      },
+      "redhat": {
+       "V3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H",
+       "V3Score": 8.2
+      }
+     },
+     "References": [
+      "https://access.redhat.com/errata/RHSA-2026:11414",
+      "https://access.redhat.com/errata/RHSA-2026:13542",
+      "https://access.redhat.com/errata/RHSA-2026:13548",
+      "https://access.redhat.com/errata/RHSA-2026:13829"
+     ],
+     "PublishedDate": "2026-01-21T20:16:05.25Z",
+     "LastModifiedDate": "2026-10-15T07:17:53.62Z"
+    }
+   ]
+  },
+  {
+   "Target": "Dockerfile",
+   "Class": "config",
+   "Type": "dockerfile",
+   "MisconfSummary": {
+    "Successes": 24,
+    "Failures": 3
+   },
+   "Misconfigurations": [
+    {
+     "Type": "Dockerfile Security Check",
+     "ID": "DS-0001",
+     "Title": "':latest' tag used",
+     "Description": "When using a 'FROM' statement you should use a specific tag to avoid uncontrolled behavior when the image is updated.",
+     "Message": "Specify a tag in the 'FROM' statement for image 'node'",
+     "Namespace": "builtin.dockerfile.DS001",
+     "Query": "data.builtin.dockerfile.DS001.deny",
+     "Resolution": "Add a tag to the image in the 'FROM' statement",
+     "Severity": "MEDIUM",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0001",
+     "References": [
+      "https://avd.aquasec.com/misconfig/ds-0001"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Provider": "Dockerfile",
+      "Service": "general",
+      "StartLine": 1,
+      "EndLine": 1,
+      "Code": {
+       "Lines": [
+        {
+         "Number": 1,
+         "Content": "FROM node:latest",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": true,
+         "LastCause": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "Type": "Dockerfile Security Check",
+     "ID": "DS-0002",
+     "Title": "Image user should not be 'root'",
+     "Description": "Running containers with 'root' user can lead to a container escape situation. It is a best practice to run containers as non-root users, which can be done by adding a 'USER' statement to the Dockerfile.",
+     "Message": "Last USER command in Dockerfile should not be 'root'",
+     "Namespace": "builtin.dockerfile.DS002",
+     "Query": "data.builtin.dockerfile.DS002.deny",
+     "Resolution": "Add 'USER <non root user name>' line to the Dockerfile",
+     "Severity": "HIGH",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0002",
+     "References": [
+      "https://docs.docker.com/develop/develop-images/dockerfile_best-practices/",
+      "https://avd.aquasec.com/misconfig/ds-0002"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Provider": "Dockerfile",
+      "Service": "general",
+      "StartLine": 2,
+      "EndLine": 2,
+      "Code": {
+       "Lines": [
+        {
+         "Number": 2,
+         "Content": "USER root",
+         "IsCause": true,
+         "Annotation": "",
+         "Truncated": false,
+         "FirstCause": true,
+         "LastCause": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "Type": "Dockerfile Security Check",
+     "ID": "DS-0026",
+     "Title": "No HEALTHCHECK defined",
+     "Description": "You should add HEALTHCHECK instruction in your docker container images to perform the health check on running containers.",
+     "Message": "Add HEALTHCHECK instruction in your Dockerfile",
+     "Namespace": "builtin.dockerfile.DS026",
+     "Query": "data.builtin.dockerfile.DS026.deny",
+     "Resolution": "Add HEALTHCHECK instruction in Dockerfile",
+     "Severity": "LOW",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0026",
+     "References": [
+      "https://blog.aquasec.com/docker-security-best-practices",
+      "https://avd.aquasec.com/misconfig/ds-0026"
+     ],
+     "Status": "FAIL",
+     "CauseMetadata": {
+      "Provider": "Dockerfile",
+      "Service": "general"
+     }
+    }
+   ]
+  }
+ ]
+}

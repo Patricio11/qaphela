@@ -3,7 +3,7 @@ import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { RoleReport } from "@/lib/engine/roles";
-import type { ObservationDraft, Profile, SiteMapEntry } from "@/lib/engine/types";
+import type { ObservationDraft, Profile, Severity, SiteMapEntry } from "@/lib/engine/types";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { Scope } from "@/lib/scope";
@@ -38,6 +38,10 @@ export interface ScanState {
   changeTemplates: { templates: ChangeTemplate[]; refused: string | null };
   /** Look again whether the target is still contained, the way it was approved. Why nothing more may be changed, or null. */
   stillContained: () => Promise<string | null>;
+  /** How an earlier step of this scan rated each known vulnerability of a package, by fingerprint. */
+  rated?: Map<string, { severity: Severity; reason: string }>;
+  /** The project's source folder on this computer. Absent: it has none. */
+  repoPath?: string;
   /** The routes of the project's source, read once when the scan started. Absent: the project has no source folder. */
   source?: SourceReading;
   /** What the write tests and the recovery check found, for the scan's summary. */

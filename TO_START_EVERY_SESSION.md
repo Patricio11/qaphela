@@ -149,6 +149,16 @@ login screen until Phase 11.
 - **Phase 3 is complete** (2026-12-18). What stays a limit is in `docs/completed/PHASE_3_COMPLETE.md`. Two things were
   decided against, and are not open: tests that change a UAT system (step 7 of 3F), and reading frameworks other than
   Next.js, Laravel and Yii 2.
+- **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built 2026-12-18 and waiting for review:
+  known vulnerabilities in the packages of the source, with Trivy and OSV-Scanner. What to know before changing it:
+  - The scan of the source has **no network**. The databases of advisories are in the Docker volume `qaphela-vuln-db`
+    and are fetched once a day by another container (`lib/scan/vuln-db.ts`). That one is the only container that
+    reaches the internet past a scan's proxy, and it is given nothing of the project. Keep the two apart.
+  - A tool's report is never written to the step's log, only what the tool says about itself.
+  - Both tools must name an advisory the same way, or one finding becomes two (`advisoryOf` and `ecosystemOf` in
+    `lib/engine/normalisers/deps.ts`).
+  - Trivy 0.69.4 to 0.69.6 were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23). The image is pinned
+    by digest, as every image is. Read the release's own page before changing it.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
@@ -157,7 +167,7 @@ login screen until Phase 11.
   `headers()`), or the browser blocks it. Style attributes are allowed.
 - **To run it:** `npm run db:up`, `npm run db:migrate`, `npm run images:build` (the proxy, nuclei
   with its templates, the out-of-band listener), pull the other images from the Integrations
-  screen, then `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
+  screen (since Phase 4A also Trivy and OSV-Scanner: a Standard or Deep scan does not start without them), then `npm run dev` (the dashboard, port 4310) and `npm run worker` in a second terminal.
 - **Screenshots** from the end-to-end tests are written to `screenshots/phase-N/`. The folder is
   in `.gitignore`: they are proof on this machine, not part of the repository.
 

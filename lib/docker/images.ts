@@ -75,6 +75,21 @@ export const IMAGES = {
     "sha256:a7fcd4110283d101904d504e612dab7b9d31b6d749282e5d3922dd05d651d143",
     "DAST: API testing from the target's OpenAPI specification, read-only",
   ),
+  trivy: remote(
+    "trivy",
+    "ghcr.io/aquasecurity/trivy",
+    // Not 0.69.4 to 0.69.6: those were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23).
+    "0.77.0",
+    "sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36",
+    "Supply chain: known vulnerabilities in the packages of the source, and the configuration of Dockerfiles and infrastructure files",
+  ),
+  osvScanner: remote(
+    "osvScanner",
+    "ghcr.io/google/osv-scanner",
+    "v2.7.1",
+    "sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde",
+    "Supply chain: known vulnerabilities in the packages of the source, from the OSV database",
+  ),
   nuclei: {
     kind: "local",
     key: "nuclei",

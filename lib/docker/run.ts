@@ -16,6 +16,10 @@ import { getDocker } from "./client";
  *     (see createScanNetwork); the egress proxy is the only exit
  *   - host paths mounted read-only
  *
+ * One kind of container is not on a scan network and does reach the internet: the one that fetches
+ * the public databases of advisories (lib/scan/vuln-db.ts). It is given nothing of the project and
+ * nothing of the target, and it is the only one that may write to the volume the databases are kept in.
+ *
  * Every container and network carries the scan label, and cleanupScan() removes whatever carries
  * it. Callers run it in a `finally`, so a failed or killed scan leaves nothing behind.
  */
@@ -41,6 +45,8 @@ export interface SandboxOptions {
   aliases?: string[];
   /** Host paths, always mounted read-only. */
   readOnlyMounts?: { hostPath: string; containerPath: string }[];
+  /** Named Docker volumes, read-only unless `writable`. Only the databases of advisories are kept in one: it outlives a scan. */
+  volumes?: { name: string; containerPath: string; writable?: boolean }[];
   memoryMb?: number;
   cpus?: number;
   pidsLimit?: number;
@@ -90,7 +96,7 @@ function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
       NanoCpus: Math.round((o.cpus ?? 1) * 1e9),
       PidsLimit: o.pidsLimit ?? 256,
       Tmpfs: { "/tmp": `rw,nosuid,nodev,size=${tmpfsMb}m` },
-      Binds: (o.readOnlyMounts ?? []).map((m) => `${m.hostPath}:${m.containerPath}:ro`),
+      Binds: [...(o.readOnlyMounts ?? []).map((m) => `${m.hostPath}:${m.containerPath}:ro`), ...(o.volumes ?? []).map((v) => `${v.name}:${v.containerPath}:${v.writable ? "rw" : "ro"}`)],
       ...(o.extraHosts ? { ExtraHosts: o.extraHosts } : {}),
       AutoRemove: false,
     },

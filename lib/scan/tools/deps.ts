@@ -1,0 +1,130 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { IMAGES } from "@/lib/docker/images";
+import { type LogSink, runContainer, type RunResult } from "@/lib/docker/run";
+import { normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, withHigher } from "@/lib/engine/normalisers/deps";
+import { lockfilesIn, OSV_ENV, osvCommand, parseOsvOutput } from "@/lib/runners/osv-scanner";
+import { DB_DIR, parseTrivyOutput, REPO_DIR, SKIPPED_DIRS, trivyCommand } from "@/lib/runners/trivy";
+import { sayWhen, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
+import { StepError, StepSkip } from "../steps";
+import { plural, storedSentence, type ToolEnv, type ToolStep } from "../tool-env";
+import { type DbRun, ensureOsvDbs, ensureTrivyDb } from "../vuln-db";
+
+/**
+ * The supply chain steps: what is known about the packages that the source folder's lockfiles name.
+ * They send nothing to the target. They read the source folder, read-only, in a container without a
+ * network.
+ */
+
+const NO_SOURCE = "Not run: the project has no source folder. Add one to the project to have its packages checked.";
+const MOST_FILES = 200_000;
+const DEEPEST = 12;
+
+/** The source folder as Docker is given it, or why not. */
+async function sourceFolder(env: ToolEnv): Promise<string> {
+  if (!env.state.repoPath) throw new StepSkip(NO_SOURCE);
+  const real = await fs.realpath(/* turbopackIgnore: true */ env.state.repoPath).catch(() => null);
+  if (!real || !(await fs.stat(real).catch(() => null))?.isDirectory()) throw new StepError("The project's source folder is not there any more.");
+  return real;
+}
+
+/** Every file of the project by its relative path, without what is other people's code or was built. Links are not followed. */
+export async function filesOf(root: string): Promise<{ files: string[]; cut: boolean }> {
+  const files: string[] = [];
+  const skipped = new Set(SKIPPED_DIRS);
+  let cut = false;
+  const walk = async (relative: string, depth: number): Promise<void> => {
+    const entries = await fs.readdir(/* turbopackIgnore: true */ path.join(root, relative), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (files.length >= MOST_FILES) return void (cut = true);
+      const next = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (skipped.has(entry.name) || entry.name.startsWith(".")) continue;
+        if (depth >= DEEPEST) cut = true;
+        else await walk(next, depth + 1);
+      } else if (entry.isFile()) files.push(next);
+    }
+  };
+  await walk("", 0);
+  return { files, cut };
+}
+
+const dbRun = (env: ToolEnv): DbRun => ({ docker: env.docker, clock: env.ctx.clock, scanId: env.scanId, signal: env.signal, onLog: env.log.sink, say: (line) => env.log.system(line) });
+
+/** Run a scanner over the source folder: no network, the folder and the databases read-only. Its report is not logged, only what it says about itself. */
+async function runOverSource(env: ToolEnv, folder: string, options: { image: string; cmd: string[]; env?: Record<string, string>; minutes: number }): Promise<RunResult> {
+  const errorsOnly: LogSink = (stream, line) => (stream === "stderr" ? env.log.sink(stream, line) : undefined);
+  const result = await runContainer(
+    {
+      scanId: env.scanId,
+      image: options.image,
+      cmd: options.cmd,
+      env: options.env,
+      readOnlyMounts: [{ hostPath: folder, containerPath: REPO_DIR }],
+      volumes: [{ name: VULN_DB_VOLUME, containerPath: DB_DIR }],
+      memoryMb: 2048,
+      cpus: 2,
+      tmpfsMb: 512,
+      timeoutMs: options.minutes * 60_000,
+      maxStdoutBytes: 128 * 1024 * 1024,
+      signal: env.signal,
+      onLog: errorsOnly,
+    },
+    env.docker,
+  );
+  if (env.signal.aborted) throw new StepError("Cancelled.");
+  return result;
+}
+
+export const trivyStep: ToolStep = async (env) => {
+  const folder = await sourceFolder(env);
+  const db = await ensureTrivyDb(dbRun(env));
+  if (!db) throw new StepError("Trivy's database of advisories is not there and could not be fetched. This computer needs the internet for that, once a day. The packages were not checked.");
+  env.log.system(`Trivy's database of advisories was made ${sayWhen(db.updatedAt)} and fetched ${sayWhen(db.downloadedAt)}. The scan itself has no network.`);
+
+  const result = await runOverSource(env, folder, { image: IMAGES.trivy.ref, cmd: trivyCommand(), minutes: 10 });
+  if (result.stdoutTruncated) throw new StepError("Trivy's report was too large to read.", result.exitCode);
+  const report = parseTrivyOutput(result.stdout);
+  if (!report) throw new StepError(result.timedOut ? "Trivy did not finish within ten minutes and was stopped." : `Trivy exited with code ${result.exitCode} and wrote no report.`, result.exitCode);
+
+  for (const one of report.files) env.log.system(`Read ${one.file} (${one.type})${one.packages === null ? "" : `: ${plural(one.packages, "package")}`}.`);
+  const packages = normaliseTrivyPackages(report);
+  const config = normaliseTrivyConfig(report);
+  env.state.rated = ratedBy(packages);
+  const stored = await env.store([...packages, ...config]);
+  const read = report.files.length === 0 ? "No lockfile that Trivy reads was found, so no package was checked." : `${plural(report.files.length, "lockfile")} read, ${plural(packages.length, "known vulnerability", "known vulnerabilities")} in their packages.`;
+  return { summary: `${read} ${plural(config.length, "configuration problem")} in Dockerfiles and infrastructure files. Advisories as of ${sayWhen(db.updatedAt)}. ${storedSentence(stored)}`, exitCode: result.exitCode, value: undefined };
+};
+
+export const osvStep: ToolStep = async (env) => {
+  const folder = await sourceFolder(env);
+  const { files, cut } = await filesOf(folder);
+  if (cut) env.log.system("The source folder is very large or very deep. Not every folder was looked into for lockfiles.");
+  const found = lockfilesIn(files);
+  if (found.length === 0) throw new StepSkip("Not run: no lockfile that OSV-Scanner reads was found in the source folder.");
+
+  const fetched = await ensureOsvDbs(dbRun(env), [...new Set(found.map((one) => one.ecosystem))].sort());
+  const lockfiles = found.filter((one) => fetched[one.ecosystem]);
+  const without = found.filter((one) => !fetched[one.ecosystem]);
+  for (const one of without) env.log.system(`Not checked, because the OSV database for ${one.ecosystem} is not there: ${one.path}.`);
+  if (lockfiles.length === 0) throw new StepError("The OSV databases are not there and could not be fetched. This computer needs the internet for that, once a day. The packages were not checked.");
+  const oldest = [...new Set(lockfiles.map((one) => fetched[one.ecosystem] as string))].sort()[0] as string;
+  env.log.system(`The OSV databases were fetched ${sayWhen(oldest)} or later. The scan itself has no network.`);
+
+  const result = await runOverSource(env, folder, { image: IMAGES.osvScanner.ref, cmd: osvCommand(lockfiles), env: OSV_ENV, minutes: 10 });
+  if (result.stdoutTruncated) throw new StepError("OSV-Scanner's report was too large to read.", result.exitCode);
+  const report = parseOsvOutput(result.stdout);
+  // It exits with 1 when it found something. Anything else without a report is a failure.
+  if (!report || (result.exitCode !== 0 && result.exitCode !== 1)) throw new StepError(result.timedOut ? "OSV-Scanner did not finish within ten minutes and was stopped." : `OSV-Scanner exited with code ${result.exitCode}.`, result.exitCode);
+
+  const read = new Set(report.files.map((one) => one.file));
+  for (const one of report.files) env.log.system(`Read ${one.file}: ${plural(one.packages, "package")} with a known vulnerability.`);
+  const drafts = withHigher(normaliseOsv(report), env.state.rated ?? new Map());
+  const stored = await env.store(drafts);
+  const missing = without.length > 0 ? ` ${plural(without.length, "lockfile")} could not be checked: see the log.` : "";
+  return {
+    summary: `${plural(lockfiles.length, "lockfile")} checked, ${plural(drafts.length, "known vulnerability", "known vulnerabilities")} in ${read.size} of them.${missing} Advisories as fetched ${sayWhen(oldest)}. ${storedSentence(stored)}`,
+    exitCode: result.exitCode,
+    value: undefined,
+  };
+};

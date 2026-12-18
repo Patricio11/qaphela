@@ -1,0 +1,133 @@
+import http from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { NOT_THE_PROJECTS, PLANTED_ADVISORIES, PLANTED_CHECKS, writePlantedRepo } from "../fixtures/planted-repo.mjs";
+import { createProject, leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
+
+/**
+ * Phase 4A, dependencies, through the real interface, with the worker and Docker running. The source
+ * folder has packages with advisories that have been public for years, and lockfiles in `node_modules`
+ * and `vendor` that are not the project's own.
+ *
+ * It needs the internet once a day: the databases of advisories are fetched when they are older.
+ */
+
+const WITH = "E2E Phase 4A packages";
+const WITHOUT = "E2E Phase 4A no source";
+const PORT = 4431;
+const opened: string[] = [];
+const app = http.createServer((req, res) => {
+  opened.push(`${req.method} ${req.url}`);
+  res.writeHead(200, { "content-type": "text/html" }).end("<title>Quay</title><h1>Quay</h1>");
+});
+let repo = "";
+
+test.describe.configure({ mode: "serial" });
+test.beforeAll(async () => {
+  repo = writePlantedRepo(mkdtempSync(path.join(tmpdir(), "qaphela-planted-")));
+  await new Promise<void>((resolve) => app.listen(PORT, "127.0.0.1", resolve));
+});
+test.afterAll(() => {
+  app.closeAllConnections();
+  app.close();
+  rmSync(repo, { recursive: true, force: true });
+});
+
+const stepsOf = (scanId: string) => query<{ tool: string; status: string; summary: string }>("select tool, status, summary from scan_steps where scan_id = $1 and tool in ('trivy', 'osv-scanner') order by position", [scanId]);
+
+test("a Standard scan finds every planted advisory with both tools, as one finding each", async ({ page, context }) => {
+  test.setTimeout(40 * 60_000);
+  await removeProject(WITH);
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(WITH);
+  await dialog.locator("[name=repoPath]").fill(repo);
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(dialog).toBeHidden();
+  await useProject(context, WITH);
+  await registerTarget(page, { name: "Quay", baseUrl: `http://localhost:${PORT}`, profile: "Standard" });
+
+  const id = await startScan(page, "Quay");
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 35 * 60_000 });
+  expect(leftovers()).toBe("");
+
+  const steps = await stepsOf(id);
+  expect(steps.map((one) => [one.tool, one.status]), JSON.stringify(steps)).toEqual([
+    ["trivy", "done"],
+    ["osv-scanner", "done"],
+  ]);
+  expect(steps[0]?.summary).toMatch(/^3 lockfiles read, \d+ known vulnerabilities in their packages\. \d+ configuration problems in Dockerfiles and infrastructure files\. Advisories as of 20\d\d-/);
+  expect(steps[1]?.summary).toMatch(/^3 lockfiles checked, \d+ known vulnerabilities in 3 of them\. Advisories as fetched 20\d\d-/);
+
+  const found = await query<{ title: string; severity: string; category: string; tools: string[]; location: { kind: string; value: string } }>(
+    "select f.title, f.severity, f.category, f.location, array_agg(distinct o.tool order by o.tool) as tools from findings f join observations o on o.finding_id = f.id where o.scan_id = $1 and f.category in ('deps', 'config') group by f.id",
+    [id],
+  );
+  for (const [name, advisories] of Object.entries(PLANTED_ADVISORIES)) {
+    for (const advisory of advisories) {
+      const rows = found.filter((one) => one.title === `${name}: ${advisory}`);
+      expect(rows.map((one) => one.tools), `${name}: ${advisory}`).toEqual([["osv-scanner", "trivy"]]);
+    }
+  }
+  // Nothing that only a folder of other people's code names.
+  const everything = JSON.stringify(found);
+  for (const name of NOT_THE_PROJECTS) expect(everything).not.toContain(name);
+  // Where the two tools disagree the higher severity stays, though the lower one came last.
+  expect(found.find((one) => one.title === "symfony/http-kernel: CVE-2022-24894")?.severity).toBe("high");
+  expect(found.find((one) => one.title === "minimist: CVE-2021-44906")?.severity).toBe("critical");
+
+  const checks = await query<{ rule_id: string }>("select o.rule_id from observations o where o.scan_id = $1 and o.tool = 'trivy' and o.rule_id like 'trivy:DS-%'", [id]);
+  for (const check of PLANTED_CHECKS) expect(checks.map((one) => one.rule_id)).toContain(`trivy:${check}`);
+
+  // The log has what the tools say about themselves, and never the reports.
+  const logged = await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool in ('trivy', 'osv-scanner')", [id]);
+  const log = logged.map((one) => one.line).join("\n");
+  expect(log).toContain("The scan itself has no network.");
+  expect(log).toContain("Read tools/package-lock.json");
+  expect(log).not.toContain("VulnerabilityID");
+  expect(log).not.toContain('"vulnerabilities"');
+
+  // These steps sent nothing to the target: every request of the scan came through the proxy, from another step.
+  expect(opened.length).toBeGreaterThan(0);
+
+  await page.goto("/findings");
+  await expect(page.getByText("minimist: CVE-2021-44906").first()).toBeVisible();
+  await page.getByText("minimist: CVE-2021-44906").first().click();
+  await expect(page.getByText("minimist@1.2.5 (fixed in 1.2.6) CVE-2021-44906").first()).toBeVisible();
+  await expect(page.getByText("Update minimist from 1.2.5 to 1.2.6 or later").first()).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-4/p4a-package.png", fullPage: true });
+});
+
+test("the second scan sees the same findings again, and fetches nothing", async ({ page, context }) => {
+  test.setTimeout(30 * 60_000);
+  await useProject(context, WITH);
+  const id = await startScan(page, "Quay");
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 25 * 60_000 });
+  const steps = await stepsOf(id);
+  for (const one of steps) {
+    expect(one.status, one.summary).toBe("done");
+    expect(one.summary).toMatch(/ 0 new finding\(s\), \d+ seen before\.$/);
+  }
+  const logged = await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool in ('trivy', 'osv-scanner')", [id]);
+  expect(logged.map((one) => one.line).join("\n")).not.toContain("Fetching");
+  await page.screenshot({ path: "screenshots/phase-4/p4a-scan.png", fullPage: true });
+});
+
+test("without a source folder both steps say why they did not run", async ({ page, context }) => {
+  test.setTimeout(20 * 60_000);
+  await removeProject(WITHOUT);
+  await createProject(page, WITHOUT);
+  await useProject(context, WITHOUT);
+  await registerTarget(page, { name: "Quay", baseUrl: `http://localhost:${PORT}`, profile: "Standard" });
+  const id = await startScan(page, "Quay");
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 15 * 60_000 });
+  const steps = await stepsOf(id);
+  expect(steps.map((one) => [one.tool, one.status, one.summary])).toEqual([
+    ["trivy", "skipped", "Not run: the project has no source folder. Add one to the project to have its packages checked."],
+    ["osv-scanner", "skipped", "Not run: the project has no source folder. Add one to the project to have its packages checked."],
+  ]);
+  expect(leftovers()).toBe("");
+});

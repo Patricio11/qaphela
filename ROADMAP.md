@@ -705,9 +705,13 @@ inventory for Laravel, the other items of 3F, then 3E.
       loopback address, and pins it for that scan. If the file says anything else, the scan is refused.
       Whether such a target may be marked disposable is decided separately, with its own test for a name
       that changes. *(Built and reviewed 2026-12-16. Such a target cannot be disposable yet.)*
-- [ ] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
+- [x] **Dependencies:** `trivy` and `osv-scanner` over the repo and its lockfiles. Each vulnerable
       package is an observation of category `deps` with the package, the version, the fixed
       version and the advisory id. Trivy also checks Dockerfiles and infrastructure config.
+      *(Built 2026-12-18, waiting for review. Both run on Standard and Deep, on a project with a source folder,
+      in a container without a network. The databases of advisories are public, and are fetched once a day by
+      another container that is given nothing of the project. One advisory for one package is one finding,
+      whichever of the two saw it. See `docs/completed/PHASE_4_PROGRESS.md`.)*
 - [ ] **Known to be exploited:** the CISA KEV list, from a cached public feed. A package or product on it
       is listed first and says why. (EPSS and the rest of the risk scoring stay in Phase 5.)
 - [ ] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can

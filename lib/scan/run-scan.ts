@@ -374,6 +374,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // Before the first request: the guard must know these routes before anything can open one.
       const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
       // Read now and not when the scan was queued: what a person took back meanwhile no longer counts.
+      if (project?.repoPath) state.repoPath = project.repoPath;
       if (project?.repoPath) state.source = await readSource(project.repoPath, await allowancesOf(db, targetId), new URL(baseUrl).pathname);
       source = summariseSource(state.source);
       for (const sentence of sourceSentences(source)) proxyStep.logger.system(sentence);
