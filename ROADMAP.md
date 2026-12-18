@@ -740,10 +740,10 @@ inventory for Laravel, the other items of 3F, then 3E.
 - [x] **Our own config checks (`lib/runners/config`):** exposed `.git`, exposed `.env`, directory
       listing, verbose error pages, source maps in production. These run against the live target.
       (Security headers, cookie flags and CORS moved to Phase 3C.)
-      *(Built 2026-12-18, waiting for review. One step on Standard and Deep, reads only, as a visitor. An
+      *(Built and approved 2026-12-18. One step on Standard and Deep, reads only, as a visitor. An
       answer counts only when it has the form of the thing itself. Of a file of settings only the names are
       kept. Proven on a careless and a fixed copy of one site. No migration, no new image.)*
-- [ ] **Unauthenticated data exposure** *(added 2026-12-17: an open requirement, not designed and not built)*:
+- [x] **Unauthenticated data exposure** *(added 2026-12-17)*:
       pages, API answers and files that show personal, financial, credential or internal information to a visitor
       who is not signed in.
       - Read-only, and strictly inside the authorised scope.
@@ -751,6 +751,15 @@ inventory for Laravel, the other items of 3F, then 3E.
       - Evidence is redacted, and a complete sensitive record is never kept.
       - That something is public is not a finding by itself. First comes whether it is meant to be.
       - Proven on a vulnerable and a fixed copy.
+
+      *(Built 2026-12-18, waiting for review. One step on Standard and Deep. It asks again, as a visitor, for one
+      address of each route that answered a visitor in the crawl, 60 at most, and guesses none. It counts the
+      kinds of values and keeps the names of the fields, never a value. A credential counts at once, anything
+      else from three different values on, or one record that says three things about a person. Whether a
+      visitor is meant to have it is the decision in the access table: "allow" means no finding, and until
+      somebody decides the finding has low confidence. Besides the step: no finding, no line of a tool's
+      output and no stored answer of any scan keeps such a value any more. Proven on an open and a fixed copy
+      of one site with made-up people. No migration, no new image.)*
 
 ### 4B. Our own source rules (after Phase 5)
 - [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an

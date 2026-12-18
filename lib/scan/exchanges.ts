@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { exchanges, scanIdentities, scans } from "@/db/schema";
-import { cleanBody, cleanRequestHeaders, cleanResponseHeaders, cleanUrl } from "@/lib/traffic/clean";
+import { cleanAnswer, cleanRequestHeaders, cleanResponseHeaders, cleanUrl } from "@/lib/traffic/clean";
 import type { RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 
 /** Recorded requests are kept for this many of a target's most recent scans, then deleted. */
@@ -23,7 +23,7 @@ export async function storeExchanges(db: Db, owner: { projectId: string; targetI
       requestHeaders: cleanRequestHeaders(e.requestHeaders),
       status: e.status,
       responseHeaders: cleanResponseHeaders(e.responseHeaders),
-      responseBody: e.body === null ? null : cleanBody(e.body, String(e.responseHeaders["content-type"] ?? "")),
+      responseBody: e.body === null ? null : cleanAnswer(e.body, String(e.responseHeaders["content-type"] ?? "")),
       responseBytes: e.bodyBytes,
       at: new Date(e.at),
     };

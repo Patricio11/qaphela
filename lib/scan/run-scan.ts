@@ -34,6 +34,8 @@ import { sayPlace, sayPlaces, sourceSentences } from "./source-sentences";
 import { type Allowance, mayAllow, sayWrites } from "@/lib/engine/source-changes";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
 import { linkedKey } from "./tools/katana";
+import { type Kind, sensitiveValues } from "@/lib/engine/sensitive";
+import { maskAnswer, maskSeen, seenPattern } from "./clean-draft";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
 
 export { upstreamAnswered };
@@ -277,7 +279,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   });
   if (!claimed) return "finished";
   const steps = await stored();
-  const loggers = new Map<string, StepLogger>(steps.map((step) => [step.id, createStepLogger(ctx, step.id)]));
+  // What a tool prints loses the sensitive values this scan saw in the answers of the target. Set further down.
+  let cleanLog = (line: string) => line;
+  const loggers = new Map<string, StepLogger>(steps.map((step) => [step.id, createStepLogger(ctx, step.id, (line) => cleanLog(line))]));
   const plan = planFor(profile, scan.config);
   // By position, because a tool can run more than once.
   const stepAt = (position: number, tool: string) => {
@@ -317,7 +321,29 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), holding: [], writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
+  // The sensitive values in the answers of the target, so that no finding quotes one. In memory only, for this scan.
+  const told = new Map<string, Kind>();
+  const heard = new WeakSet<object>();
+  const listen = () => {
+    for (const e of recordings.flat()) {
+      if (heard.has(e) || e.body === null) continue;
+      heard.add(e);
+      for (const [value, kind] of sensitiveValues(e.body)) told.set(value, kind);
+    }
+  };
+  let pattern: { size: number; all: RegExp | null } = { size: -1, all: null };
+  let listened = 0;
+  cleanLog = (line) => {
+    // A tool can print thousands of lines a second: the answers are looked through once a second at most.
+    if (performance.now() - listened > 1000) {
+      listen();
+      listened = performance.now();
+    }
+    if (pattern.size !== told.size) pattern = { size: told.size, all: seenPattern(told, true) };
+    return pattern.all ? line.replace(pattern.all, "****") : line;
+  };
   const keepExchanges = async () => {
+    listen();
     const recorded = recordings.flatMap((list) => list.splice(0));
     for (const e of recorded) {
       // A header that could be a credential is not passed on.
@@ -423,12 +449,14 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         state,
         identity: tool.identity,
         store: async (drafts: ObservationDraft[]) => {
-          let marked = drafts;
+          // Rule 9, for every tool: no finding keeps a record of a person that the target handed out.
+          listen();
+          let marked = drafts.map((one) => maskSeen(maskAnswer(one), told));
           if (drafts.some((one) => one.cves?.length)) {
             // Once for the scan, by the first step that names a CVE. That step's log says what it was compared with.
             state.kev ??= loadKev({ docker, clock, scanId, signal: abort.signal, say: (line) => step.logger.system(line) }).catch(() => null);
             const list = await state.kev;
-            if (list) marked = markExploited(drafts, list);
+            if (list) marked = markExploited(marked, list);
           }
           return persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId, identity: tool.identity?.label }, marked);
         },

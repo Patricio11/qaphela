@@ -4,6 +4,7 @@ import { scanStepLogs, scanSteps } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import type { LogSink } from "@/lib/docker/run";
 import { redactSecrets } from "@/lib/engine/redact";
+import { maskSensitive } from "@/lib/engine/sensitive";
 
 export interface ScanContext {
   db: Db;
@@ -52,8 +53,9 @@ export interface StepLogger {
 /**
  * Buffers a step's log lines and writes them in order, in batches. A container can produce
  * thousands of lines a second; one insert per line would make the database the bottleneck.
+ * `alsoClean`: what a scan takes out of a tool's line beyond what has a form, such as the values it saw.
  */
-export function createStepLogger(ctx: ScanContext, stepId: string): StepLogger {
+export function createStepLogger(ctx: ScanContext, stepId: string, alsoClean: (line: string) => string = (line) => line): StepLogger {
   type Row = typeof scanStepLogs.$inferInsert;
   let buffer: Row[] = [];
   let timer: NodeJS.Timeout | undefined;
@@ -76,7 +78,9 @@ export function createStepLogger(ctx: ScanContext, stepId: string): StepLogger {
 
   const push = (stream: Row["stream"], raw: string) => {
     // Rule 9: whatever a tool prints is redacted before it is stored.
-    const line = redactSecrets(raw);
+    // What a tool prints can quote an answer of the target, and that can be a list of customers. A line of
+    // Qaphela itself names an identity by its label, which can be an email address, and is left as it is.
+    const line = stream === "system" ? redactSecrets(raw) : alsoClean(maskSensitive(redactSecrets(raw)));
     buffer.push({
       scanId: ctx.scanId,
       projectId: ctx.projectId,

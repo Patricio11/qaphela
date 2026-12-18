@@ -434,7 +434,11 @@ the sentences under "Why this severity". An imported one has no tag: its reason 
 
 *Built in Phase 4A:* a finding of a secret never shows the value, not even a part of it. Its evidence is plain text:
 the rule, the file or the address, the line, the commit, and "Value: not kept". The same holds for a file of
-settings that a target hands out: the names of the settings, and "Values: not kept".
+settings that a target hands out: the names of the settings, and "Values: not kept". And for what a visitor who is
+not signed in is handed: the kinds of values, how many of each, the names of the fields, and "Values: not kept". Such
+a finding with no decision behind it has a title that ends in a question, "Is it meant to be public?", and low
+confidence. The access table gets a line for its route, where a person answers for "Signed out". A stored answer on
+the requests page shows `****` where a personal or financial value was, and an email address keeps its domain.
 
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,

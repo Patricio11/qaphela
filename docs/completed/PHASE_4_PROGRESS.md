@@ -354,7 +354,7 @@ image. No migration.
   not known to compare.
 - **Juice Shop, crAPI and the specs of Phases 0 to 3 were not run again** on this code.
 
-## 4A: how the target is set up (built 2026-12-18, waiting for review)
+## 4A: how the target is set up (built and approved 2026-12-18)
 
 Our own checks against the live target: files and folders that a web server should never hand out, and answers
 that say too much. One new step, "Ask for files and folders that should not be handed out, error pages and source
@@ -410,3 +410,90 @@ maps", on Standard and Deep. No new image and no migration.
 - **Whether a listed folder or a source map holds something sensitive was not looked at.**
 - **The severities are fixed by the kind of check,** and the lowering on a local address goes by the name of the
   host only.
+
+## 4A: what a visitor is handed (built 2026-12-18, waiting for review)
+
+Pages, API answers and files that show personal, financial, credential or internal information to somebody who
+is not signed in. One new step on Standard and Deep, after the comparison of the identities: "Look at what a
+visitor is handed for personal, financial, credential and internal information". No new image and no migration.
+This was the last open item of 4A.
+
+### What was decided before it was built (2026-12-18)
+
+- **Nobody has said whether it is meant to be public:** a finding with low confidence that says a decision is
+  needed.
+- **Which addresses:** only what the crawl of this scan reached as a visitor. Nothing is guessed.
+- **What is kept:** the kinds, how many of each, and the names of the fields. No value and no part of one.
+- **National forms:** the South African identity number, the IBAN, and a South African bank account by the name
+  of its field.
+
+### What was built
+
+- **The step** (`lib/runners/exposure.ts`). It takes the addresses that answered a visitor with a 2xx in the
+  crawl, one for each route, an API before a page, 60 at most. It asks for each once, with GET, as a visitor,
+  through the scan's proxy. No address is made up and no identifier is changed.
+- **What it looks for** (`lib/engine/sensitive.ts`), in memory only:
+  - **By form, with the check digit where there is one:** password hashes, keys of a service, card numbers,
+    South African identity numbers, IBANs, email addresses, and inner addresses and paths of a server.
+  - **By the name of the field, in JSON and in a table as text:** phone numbers, bank account numbers, dates of
+    birth beside a name, and a password in a field named for one.
+- **When it counts.** A credential at once. Anything else from three different values of one kind on. One record
+  counts too when it says three different things about a person.
+- **Whether it is meant to be public.** The decision for "Signed out" at that route in the access table.
+  - "Allow": no finding. The log says so.
+  - "Refuse" or "Open, without private values": a finding with high confidence.
+  - Nothing: a finding with low confidence, with a title that asks.
+  The step writes a line for the route into the access table of the scan, so that there is a place to decide,
+  also on a target with no identity.
+- **How bad.** High with a credential, a financial value or an identity number. Medium with other personal
+  values. Low with only where the servers stand.
+- **One finding for each route,** whichever record the crawl happened to reach.
+- **No scan keeps such a value any more.** The first whole scan of the fixture showed three places that did, none
+  of them the new step. All three are closed, for every scan and every tool:
+  - **A stored answer** of the target (`cleanAnswer`): the values go, an email address keeps its domain, a hash
+    keeps the name of its method. The whole answer is masked first and cut after.
+  - **A finding of any tool** (`maskAnswer`, `maskSeen`): the answer it quotes is masked. The values the scan saw
+    in the answers of the target are also taken out of the finding's own words. ZAP took a bank account number
+    for a timestamp and wrote it into its description.
+  - **What a tool prints** (`createStepLogger`): ZAP prints its whole report, with the answers in it.
+
+### How it was proven
+
+- 61 new unit tests on a small site with made-up people (`tests/fixtures/exposure-app.mjs`): an open copy and a
+  fixed copy. The numbers are made when the site is made, with the right check digits.
+- 100 safeguards were broken on purpose, one at a time. A unit test failed for 94. One check was the same as
+  another and was removed. Five showed cases no test had, which were added and then failed too.
+- A test that was added for the masking found a fault in the step itself: a card or identity number at the end of
+  a sentence, with a full stop after it, was not seen. Fixed.
+- `tests/e2e/phase4a-exposure.spec.ts`, whole Standard scans. It failed three times, once for each of the three
+  places above, and passes now:
+  - **Open copy:** five routes found, High for four and Medium for the list of staff, all with low confidence.
+  - **No made-up value of a customer is in any row the scan wrote:** findings, observations, logs, steps,
+    addresses, the access table and the stored answers.
+  - The access table shows the five routes. A person decides there: the customers "refuse", the staff "allow".
+  - **Open copy again:** the customers have high confidence, the staff list is no finding and the log says why,
+    nothing is new.
+  - **Fixed copy:** only the staff list, which is public on purpose, is asked about.
+- **Every other spec was run again on this code,** because the masking touches every scan: 134 of 134 tests pass
+  in 23 spec files, in three hours.
+- **Juice Shop and crAPI were not run again** on this code.
+
+### What it still cannot do
+
+- **Only as a visitor, and only what the crawl reached.** An address that nothing links to is not found here.
+- **One address for each route, and 60 routes.** Another record of the same route may hold more.
+- **Only the first 256 KB of an answer is read.** The finding then says "at least".
+- **Phone numbers, bank accounts and dates of birth are found only in JSON and in a table as text,** by the name
+  of the field, and the names are English. In a page they are not found.
+- **A name and a street address have no form** and are not counted.
+- **Three is a number I chose.** A page with three email addresses of the staff is asked about until a person
+  says it is meant to be public.
+- **A token of a session (JWT) is not counted:** a visitor is often given one of its own.
+- **Whether a value is real and in use is not looked at,** and none is tried.
+- **The masking has limits too:**
+  - An email address in a finding of our own steps stays, because an identity is named by it.
+  - A value shorter than seven characters is not taken out of a finding's own words.
+  - Where a server stands is not masked.
+  - A phone number that only a tool saw, in an answer longer than what the proxy keeps of one, is not known to
+    the scan.
+- **The severities and CWE-200 are my own mapping.**

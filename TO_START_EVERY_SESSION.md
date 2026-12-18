@@ -153,14 +153,24 @@ login screen until Phase 11.
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
   vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
   scan, whether the source imports a package that has a known vulnerability, and secrets, with gitleaks, in the source
-  with its history and in the scripts the target sends to a browser. Built 2026-12-18 and waiting for review: our own
-  checks of how the target is set up (`lib/runners/config.ts`). What to know before changing it:
+  with its history and in the scripts the target sends to a browser, and our own checks of how the target is set up
+  (`lib/runners/config.ts`). Built 2026-12-18 and waiting for review: what a visitor who is not signed in is handed
+  (`lib/runners/exposure.ts`). With that, every item of 4A is built. What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
   - **A config check counts an answer only by its form,** never by a status of 200 alone: many applications answer
     every address with their front page. Of a `.env` only the names are kept, and of a `.git` folder only `HEAD` is
     ever fetched. A stored answer that has the form of a file of settings loses every value (`cleanBody`).
+  - **The exposure step never guesses an address and never changes an identifier.** It asks once for what the crawl
+    reached as a visitor. That something is public is no finding: it takes a credential or several values, and then
+    the decision for "Signed out" in the access table says whether it is meant to be. Without one the confidence is
+    low.
+  - **No scan keeps a personal or financial value that the target handed out** (`lib/engine/sensitive.ts`). Three
+    places take them out, and a whole scan proves each: a stored answer (`cleanAnswer`), every finding
+    (`maskAnswer` and `maskSeen`, in the one `store` of `run-scan.ts`), and every line a tool prints
+    (`createStepLogger`). The values a scan saw are held in memory for that scan only. A new place that stores
+    text of the target has to go through one of these.
   - **gitleaks is always run with `--redact=100`, and a report with a value in it is refused whole**
     (`parseGitleaks`). Qaphela never has a secret's value, so it cannot store, log or try one. Do not add a hash of
     the value for identity: a finding is one rule in one file by one commit and line, and a commit does not change.

@@ -1,4 +1,5 @@
 import { redactHeaderValue, redactSecrets } from "@/lib/engine/redact";
+import { maskSensitive } from "@/lib/engine/sensitive";
 import { envNames } from "@/lib/runners/config";
 
 /**
@@ -78,4 +79,14 @@ export function cleanBody(body: string, contentType = ""): string {
   // A file of settings (`NAME=value`) that the target handed out: every value goes, whatever its name says.
   if (envNames(plain)) return plain.replace(/^(\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.]*\s*=)[^\r\n]*/gm, `$1${MASK}`);
   return redactSecrets(plain.replace(JSON_PAIR, (whole, head: string, name: string) => (isSecretName(name) ? `${head}"${MASK}"` : whole)));
+}
+
+/**
+ * The body of an answer of the target, as it is stored: as `cleanBody`, and also without the personal and
+ * financial values that have a form of their own or stand in a field named for one. A scan keeps what the
+ * target answered, and a target that hands out its customers must not make Qaphela a second copy of them.
+ */
+export function cleanAnswer(body: string, contentType = ""): string {
+  // The whole answer first, and the cut after it: a value that the cut would go through is then gone, not halved.
+  return cleanBody(maskSensitive(body), contentType);
 }
