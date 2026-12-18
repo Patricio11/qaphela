@@ -630,9 +630,11 @@ export const findingLinks = pgTable(
     findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
     relatedFindingId: uuid("related_finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
     kind: text("kind").$type<LinkKind>().notNull(),
+    /** For "duplicates": which weakness the two are, in words (`lib/engine/same-weakness.ts`). */
+    about: text("about"),
     createdAt: at("created_at").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.findingId, t.relatedFindingId, t.kind] })],
+  (t) => [primaryKey({ columns: [t.findingId, t.relatedFindingId, t.kind] }), index("finding_links_related_idx").on(t.relatedFindingId)],
 );
 
 export const findingStatusHistory = pgTable(

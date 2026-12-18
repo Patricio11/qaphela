@@ -40,7 +40,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const detail = await findingDetail(getDb(), id);
   if (!detail) notFound();
   const { finding } = detail;
-  const tools = [...new Set(detail.evidence.map((e) => e.tool))];
+  const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
 
   return (
     <>
@@ -56,6 +56,18 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
             <SeverityMark severity={finding.severity} />
           </div>
           <p className="font-mono text-[13px] break-all text-ink-2">{locationText(finding.location)}</p>
+          {detail.inFront.length > 0 ? (
+            <p className="break-words text-ink-2">
+              Another finding says the same weakness{detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""} more exactly, so the list shows that one and this one under it:{" "}
+              {detail.inFront.map((front, index) => (
+                <span key={front.id}>
+                  {index > 0 ? ", " : ""}
+                  <Link href={`/findings/${front.id}`}>{front.title}</Link>
+                </span>
+              ))}
+              .
+            </p>
+          ) : null}
         </Panel>
 
         <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-lg:grid-cols-1">
@@ -116,6 +128,30 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                 ))}
               </div>
             </Panel>
+
+            {detail.sameWeakness.length > 0 ? (
+              <Panel>
+                <PanelHeader title="The same weakness, as other tools reported it" note="Each has a finding of its own, with its own words and severity. The list shows them here, as one. Nothing was changed or removed." />
+                <div className="flex flex-col gap-4 px-5 py-4">
+                  {detail.sameWeakness.map((other) => (
+                    <div key={other.id} className="flex min-w-0 flex-col gap-1.5">
+                      <p className="break-words text-ink">
+                        <Link href={`/findings/${other.id}`} className="font-medium">
+                          {other.title}
+                        </Link>
+                      </p>
+                      <p className="text-[13px] text-ink-2">
+                        From <span className="font-mono">{other.tools.join(", ")}</span>, which rates it <span className="capitalize">{other.severity}</span>
+                        {other.about ? `. The same because both are about ${other.about}.` : "."}
+                      </p>
+                      {other.evidence.map((item) => (
+                        <EvidenceBlock key={`${item.tool}:${item.ruleId}`} evidence={item.evidence} source={item.ruleId} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            ) : null}
 
             <Panel>
               <PanelHeader title="How to fix it" />

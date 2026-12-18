@@ -411,7 +411,7 @@ maps", on Standard and Deep. No new image and no migration.
 - **The severities are fixed by the kind of check,** and the lowering on a local address goes by the name of the
   host only.
 
-## 4A: what a visitor is handed (built 2026-12-18, waiting for review)
+## 4A: what a visitor is handed (built and approved 2026-12-18)
 
 Pages, API answers and files that show personal, financial, credential or internal information to somebody who
 is not signed in. One new step on Standard and Deep, after the comparison of the identities: "Look at what a

@@ -149,13 +149,13 @@ login screen until Phase 11.
 - **Phase 3 is complete** (2026-12-18). What stays a limit is in `docs/completed/PHASE_3_COMPLETE.md`. Two things were
   decided against, and are not open: tests that change a UAT system (step 7 of 3F), and reading frameworks other than
   Next.js, Laravel and Yii 2.
-- **Phase 4A is being built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
+- **Phase 4A is built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
   vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
   scan, whether the source imports a package that has a known vulnerability, and secrets, with gitleaks, in the source
   with its history and in the scripts the target sends to a browser, and our own checks of how the target is set up
-  (`lib/runners/config.ts`). Built 2026-12-18 and waiting for review: what a visitor who is not signed in is handed
-  (`lib/runners/exposure.ts`). With that, every item of 4A is built. What to know before changing it:
+  (`lib/runners/config.ts`), and what a visitor who is not signed in is handed (`lib/runners/exposure.ts`). Every
+  item of 4A is built and approved, and `main` holds it. What to know before changing it:
   - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
@@ -194,6 +194,19 @@ login screen until Phase 11.
     `lib/engine/normalisers/deps.ts`).
   - Trivy 0.69.4 to 0.69.6 were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23). The image is pinned
     by digest, as every image is. Read the release's own page before changing it.
+- **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
+  Built 2026-12-18 and waiting for review: one weakness that several tools reported is shown once. What to know
+  before changing it:
+  - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
+    `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
+    until a person adds it to a line.
+  - **Where one fingerprint can do it, use one fingerprint:** our own header checks take ZAP's rule family, so both
+    are one finding. The table is for the rest, where the tools name another place.
+  - The links are rows in `finding_links` with the kind "duplicates", and are **worked out again from every finding
+    of the target after each scan** (`lib/scan/same-weakness.ts`). Do not add to them by hand.
+  - A finding that stands behind another is **left out of the list and of every count** (`standsBehind` in
+    `db/queries.ts`), and never out of the database. A new list or count of findings has to use it too.
+  - A finding never stands behind one that the last scan did not see any more.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

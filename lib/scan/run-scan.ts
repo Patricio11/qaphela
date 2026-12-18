@@ -25,6 +25,7 @@ import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } f
 import { pruneExchanges, storeExchanges } from "./exchanges";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
+import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
 import { loadKev } from "./vuln-db";
@@ -500,6 +501,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await keepExchanges();
       await pruneExchanges(db, targetId);
       await storeSiteMap(db, scanId, projectId, state.siteMap);
+      // Also after a scan that failed or was stopped: what it stored is in the list all the same.
+      await linkSameWeakness(db, clock, { projectId, targetId });
       summary = { ...summary, ...(await countStored(db, scanId)), urls: state.siteMap.length };
     } catch (caught) {
       console.error("[scan] summary", caught);

@@ -752,7 +752,7 @@ inventory for Laravel, the other items of 3F, then 3E.
       - That something is public is not a finding by itself. First comes whether it is meant to be.
       - Proven on a vulnerable and a fixed copy.
 
-      *(Built 2026-12-18, waiting for review. One step on Standard and Deep. It asks again, as a visitor, for one
+      *(Built and approved 2026-12-18. One step on Standard and Deep. It asks again, as a visitor, for one
       address of each route that answered a visitor in the crawl, 60 at most, and guesses none. It counts the
       kinds of values and keeps the names of the fields, never a value. A credential counts at once, anything
       else from three different values on, or one record that says three things about a person. Whether a
@@ -784,9 +784,19 @@ findings connect. Built after Phase 4A.*
 
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
-- [ ] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
+- [x] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
       `.git/config`, the missing headers and the cookie flags, as separate findings today. Link
       them as one finding with both evidences.
+      *(Built 2026-12-18, waiting for review. A table that a person wrote says which rules of which tools are
+      one weakness (`lib/engine/same-weakness.ts`): the three cookie flags, Strict-Transport-Security, the
+      version in the Server header, the `.git` folder, a file of settings, a folder that lists its files. After
+      every scan the findings of the target are compared by it. Where two are the same weakness on the same
+      server, one stands behind the other: our own check before ZAP, ZAP before httpx and testssl, those before
+      nuclei. The list, the counts and the scan's page show the weakness once, and the page of the finding in
+      front shows what each other tool said, with its severity and its evidence. No finding is removed or
+      changed, and no severity moves. Not joined: nuclei's one finding of all missing headers, which names more
+      headers than any other finding covers, and anything whose rule is not in the table.
+      `docs/completed/PHASE_5_PROGRESS.md`.)*
 - [ ] **Send less** (carried from Phase 2): choose nuclei templates by the technologies httpx and
       the crawl detected, so an Express app is not asked for four thousand other products' paths.
       A Standard scan sent about 7,000 requests when Phase 2 shipped, and that was enough to

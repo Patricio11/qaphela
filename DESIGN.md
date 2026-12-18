@@ -440,6 +440,12 @@ a finding with no decision behind it has a title that ends in a question, "Is it
 confidence. The access table gets a line for its route, where a person answers for "Signed out". A stored answer on
 the requests page shows `****` where a personal or financial value was, and an email address keeps its domain.
 
+*Built in Phase 5:* a weakness that several tools reported, each in a finding of its own, is one row in the list. The
+row has a tag for every tool that reported it. The page of the finding in front has a panel "The same weakness, as
+other tools reported it": for each other finding its title as a link, its tool, the severity that tool gave, why the
+two are the same, and its evidence. The page of a finding that stands behind another says so under its title, with a
+link to the one in front. No colour and no mark of its own.
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

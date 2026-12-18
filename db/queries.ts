@@ -1,11 +1,21 @@
-import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import type { Db } from "./client";
-import { accessRoutes, accessRules, exchanges, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
+import { accessRoutes, accessRules, exchanges, findingLinks, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
+
+/**
+ * True for a finding that stands behind another one of the same weakness (`lib/engine/same-weakness.ts`).
+ * It is shown under that one and not counted by itself. `inScan`: only when the one in front was seen
+ * by that scan too, so the page of an older scan never loses a weakness to a finding it did not make.
+ */
+function standsBehind(inScan?: string): SQL {
+  const seen = inScan ? sql` and ${findingLinks.relatedFindingId} in (select ${observations.findingId} from ${observations} where ${observations.scanId} = ${inScan})` : sql``;
+  return sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} = 'duplicates'${seen})`;
+}
 
 const emptyCounts = () => Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
 
@@ -16,7 +26,7 @@ export async function openSeverityCounts(db: Db, projectId: string | null): Prom
   const rows = await db
     .select({ severity: findings.severity, n: count() })
     .from(findings)
-    .where(and(eq(findings.projectId, projectId), inArray(findings.status, [...OPEN_STATUSES])))
+    .where(and(eq(findings.projectId, projectId), inArray(findings.status, [...OPEN_STATUSES]), not(standsBehind())))
     .groupBy(findings.severity);
   for (const row of rows) counts[row.severity] = row.n;
   return counts;
@@ -178,7 +188,10 @@ function filterConditions(filters: FindingFilters | undefined): (SQL | undefined
     category ? eq(findings.category, category) : undefined,
     filters.status === "open" ? inArray(findings.status, [...OPEN_STATUSES]) : status ? eq(findings.status, status) : undefined,
     filters.targetId && UUID.test(filters.targetId) ? eq(findings.targetId, filters.targetId) : undefined,
-    filters.tool ? sql`${findings.id} in (select ${observations.findingId} from ${observations} where ${observations.tool} = ${filters.tool})` : undefined,
+    // A tool also counts for the finding that its own finding stands behind: the weakness is one line, and that tool reported it.
+    filters.tool
+      ? sql`(${findings.id} in (select ${observations.findingId} from ${observations} where ${observations.tool} = ${filters.tool}) or ${findings.id} in (select ${findingLinks.relatedFindingId} from ${findingLinks} inner join ${observations} on ${observations.findingId} = ${findingLinks.findingId} where ${findingLinks.kind} = 'duplicates' and ${observations.tool} = ${filters.tool}))`
+      : undefined,
     like
       ? or(ilike(findings.title, like), ilike(findings.description, like), ilike(sql`${findings.location}->>'value'`, like), ilike(sql`coalesce(${findings.cwe}, '')`, like))
       : undefined,
@@ -220,10 +233,11 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     .select({ finding: findings, targetName: targets.name })
     .from(findings)
     .innerJoin(targets, eq(targets.id, findings.targetId))
-    .where(and(eq(findings.projectId, filter.projectId), seenInScan, ...filterConditions(filter.filters)))
+    .where(and(eq(findings.projectId, filter.projectId), seenInScan, not(standsBehind(filter.scanId)), ...filterConditions(filter.filters)))
     .orderBy(...sort)
     .limit(500);
   if (rows.length === 0) return [];
+  const behind = await sameWeaknessBehind(db, rows.map((r) => r.finding.id), filter.scanId);
 
   // One piece of evidence per tool rule: from the scan being shown, or else from the last scan that saw the finding.
   const evidenceRows = await db
@@ -262,8 +276,26 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     imported: finding.imported,
     targetName,
     isNew: filter.scanId ? finding.firstSeenScanId === filter.scanId : null,
+    alsoReportedBy: [...new Set(behind.filter((b) => b.leaderId === finding.id).flatMap((b) => b.tools))].sort(),
     evidence: evidenceRows.filter((e) => e.findingId === finding.id).map(({ tool, ruleId, evidence, identity }) => ({ tool, ruleId, evidence, identity })),
   }));
+}
+
+/** The findings that stand behind these, each with the tools that reported it. With `scanId`: only those that scan saw. */
+async function sameWeaknessBehind(db: Db, leaderIds: string[], scanId?: string) {
+  const rows = await db
+    .selectDistinct({ leaderId: findingLinks.relatedFindingId, id: findingLinks.findingId, about: findingLinks.about, tool: observations.tool })
+    .from(findingLinks)
+    .innerJoin(observations, eq(observations.findingId, findingLinks.findingId))
+    .where(and(eq(findingLinks.kind, "duplicates"), inArray(findingLinks.relatedFindingId, leaderIds), scanId ? eq(observations.scanId, scanId) : undefined));
+  const out = new Map<string, { leaderId: string; id: string; about: string | null; tools: string[] }>();
+  for (const row of rows) {
+    const key = `${row.leaderId} ${row.id}`;
+    const one = out.get(key) ?? { leaderId: row.leaderId, id: row.id, about: row.about, tools: [] };
+    one.tools.push(row.tool);
+    out.set(key, one);
+  }
+  return [...out.values()];
 }
 
 /** What the filter bar can offer for this project: only values that have at least one finding. */
@@ -272,7 +304,7 @@ export async function findingFacets(db: Db, projectId: string) {
     db.selectDistinct({ tool: observations.tool }).from(observations).where(eq(observations.projectId, projectId)).orderBy(asc(observations.tool)),
     db.selectDistinct({ id: targets.id, name: targets.name }).from(targets).innerJoin(findings, eq(findings.targetId, targets.id)).where(eq(targets.projectId, projectId)).orderBy(asc(targets.name)),
     db.selectDistinct({ category: findings.category }).from(findings).where(eq(findings.projectId, projectId)),
-    db.select({ n: count() }).from(findings).where(eq(findings.projectId, projectId)),
+    db.select({ n: count() }).from(findings).where(and(eq(findings.projectId, projectId), not(standsBehind()))),
   ]);
   return {
     tools: toolRows.map((r) => r.tool),
@@ -291,7 +323,7 @@ export async function findingDetail(db: Db, findingId: string) {
     .where(eq(findings.id, findingId))
     .limit(1);
   if (!row) return null;
-  const [evidence, history, scanRows, [seen]] = await Promise.all([
+  const [evidence, history, scanRows, [seen], behind, inFront] = await Promise.all([
     db
       .selectDistinctOn([observations.tool, observations.ruleId], {
         tool: observations.tool,
@@ -314,9 +346,36 @@ export async function findingDetail(db: Db, findingId: string) {
       .orderBy(desc(findingStatusHistory.at)),
     db.select({ id: scans.id, queuedAt: scans.queuedAt }).from(scans).where(inArray(scans.id, [row.finding.firstSeenScanId, row.finding.lastSeenScanId])),
     db.select({ scans: sql<number>`count(distinct ${observations.scanId})::int` }).from(observations).where(eq(observations.findingId, findingId)),
+    sameWeaknessBehind(db, [findingId]),
+    db
+      .select({ id: findings.id, title: findings.title, about: findingLinks.about })
+      .from(findingLinks)
+      .innerJoin(findings, eq(findings.id, findingLinks.relatedFindingId))
+      .where(and(eq(findingLinks.kind, "duplicates"), eq(findingLinks.findingId, findingId)))
+      .orderBy(asc(findings.createdAt)),
   ]);
+  // What the other tools said of the same weakness: their own words, their own severity and their own evidence.
+  const others = behind.length === 0 ? [] : await db.select({ id: findings.id, title: findings.title, severity: findings.severity }).from(findings).where(inArray(findings.id, behind.map((b) => b.id))).orderBy(asc(findings.createdAt));
+  const otherEvidence =
+    behind.length === 0
+      ? []
+      : await db
+          .selectDistinctOn([observations.findingId, observations.tool, observations.ruleId], { findingId: observations.findingId, tool: observations.tool, ruleId: observations.ruleId, evidence: observations.evidence })
+          .from(observations)
+          .innerJoin(scans, eq(scans.id, observations.scanId))
+          .where(inArray(observations.findingId, behind.map((b) => b.id)))
+          .orderBy(observations.findingId, observations.tool, observations.ruleId, ...shownFirst);
   return {
     ...row,
+    /** The findings this one stands behind. When there is one, this finding is not in the list by itself. */
+    inFront,
+    /** The findings that stand behind this one. */
+    sameWeakness: others.map((other) => ({
+      ...other,
+      about: behind.find((b) => b.id === other.id)?.about ?? null,
+      tools: [...new Set(behind.find((b) => b.id === other.id)?.tools ?? [])].sort(),
+      evidence: otherEvidence.filter((e) => e.findingId === other.id),
+    })),
     evidence,
     history,
     firstSeen: scanRows.find((s) => s.id === row.finding.firstSeenScanId) ?? null,

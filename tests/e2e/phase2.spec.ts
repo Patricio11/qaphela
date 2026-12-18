@@ -134,8 +134,13 @@ test("a Deep scan finds every planted flaw, with evidence", async ({ page }) => 
   await expect(ssrf).toContainText("High");
   await ssrf.getByRole("button", { name: /Show the evidence/ }).click();
   await expect(ssrf).toContainText("Callback received by the out-of-band listener");
-  // The exposed file and the API error, as on Standard.
-  await expect(findings.filter({ hasText: "Git Configuration - Detect" })).toContainText("Medium");
+  // The exposed file, as on Standard. On Deep ZAP asks for it too, so the list shows it once, under ZAP's
+  // finding, with nuclei named on the row (Phase 5).
+  const hidden = findings.filter({ hasText: "Hidden File Found" });
+  await expect(hidden).toContainText("Medium");
+  await expect(hidden).toContainText("/.git/config");
+  await expect(hidden.getByText("nuclei", { exact: true })).toBeVisible();
+  await expect(findings.filter({ hasText: "Git Configuration - Detect" })).toHaveCount(0);
   await expect(findings.filter({ hasText: "The API answers generated input with a server error" })).toBeVisible();
   await expect(page.getByText(/1 parameter called back/)).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/p2-scan-deep.png`, fullPage: true });

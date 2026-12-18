@@ -35,7 +35,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget: boolean }) {
   const [open, setOpen] = useState(false);
-  const tools = [...new Set(finding.evidence.map((e) => e.tool))];
+  // With the tools whose own finding of the same weakness stands behind this one.
+  const tools = [...new Set([...finding.evidence.map((e) => e.tool), ...finding.alsoReportedBy])];
   return (
     // A low-confidence finding wears a lighter rail, so it never reads as loud as a certain one.
     <li className="relative border-b border-rule pl-[3px] last:border-b-0">
