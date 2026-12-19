@@ -776,8 +776,8 @@ These were my choices. The owner read them in the report and approved them on 20
 ### What it still cannot do
 
 - **A check that asks only when something points to a place stays "not looked for" when the pointer goes.**
-  The source map above is the case. Nothing asks at the old place again. That is the item "Retest" of the
-  roadmap.
+  The source map above is the case. No scan asks at the old place again. A retest of the finding does (see
+  "Retest" below).
 - **The place is host, port and path.** A step that asked at the path with another parameter, another method
   or as another person has asked there.
 - **A place the crawl reached counted as looked at for every step.** That was wrong for a step that goes by a
@@ -827,3 +827,80 @@ My choice. The owner read it in the report and approved it on 2026-12-19.
   front page, which nuclei always asks for. The rule is proven by the unit tests only.
 - **The list is tied to the code by the names of two fields.** A step that is handed the crawl in another way
   would not be seen by the test.
+
+## Retest: the checks of one finding run again (built and approved 2026-12-19)
+
+Somebody fixes a finding and wants to know whether it is still there. Until now the only way was a whole scan,
+which takes minutes to hours and looks for everything. Now the page of a finding has "Test this finding again".
+No migration: the kind of a run is text, and the plan of a retest is in the settings of the run.
+
+### What was decided
+
+All of it is my choice. The owner read it in the report and approved it on 2026-12-19.
+
+- **A retest is a run of its own kind.** It is in the table of scans with the kind "retest". It is in no
+  comparison, no trend, no count of scans and not in the list of scans. A comparison would read it as a scan
+  that looked for almost nothing.
+- **It crawls first, as a visitor, and then runs only the steps that reported the finding.** The crawl also
+  starts from the address of the finding, when the scope has that address and it does not look like it
+  changes something. So a page that nothing links to any more is still asked for.
+- **All the steps that reported the finding, or none.** A retest that ran half of them could not say "not
+  seen". What reported it is read from the last run that saw it.
+- **Only steps that run whole can run alone:** `config`, `exposure`, `gitleaks-scripts` and `headers`
+  (`RETESTED_ALONE`). Each is our own, reads only and needs nobody signed in. ZAP and nuclei are not in the
+  list on purpose. Run on one rule or one template they would end "done" without having looked for their
+  other findings, and the comparison and every later retest would read that as "looked for and not seen".
+  Running them whole is a scan.
+- **As a visitor only.** A finding that was seen signed in cannot be retested yet. The page says so.
+- **It says one of three things, by the rules of the comparison** (`whyNotLooked`): seen again, looked for
+  and not seen, or not looked for with the reason. A retest that failed or was cancelled says that and
+  "It says nothing about the finding." It never says "fixed".
+- **It changes no status but one,** which a scan changes too: a finding that a person marked fixed and that
+  is seen again is opened again.
+- **One run of a target at a time.** A retest is refused while a scan or a retest of the target is queued or
+  running, and the other way round.
+
+### What was built
+
+- `lib/engine/retest.ts`, pure: `planRetest` (which steps, or the sentence that says why not), `retestSeed`
+  and `retestOutcome`.
+- `lib/scan/retest.ts`: `createRetest` (the scope is checked, one run at a time, the audit entry
+  `retest.started` with the steps and the address it also starts at), `retestPlanOf` and `retestsOf`.
+- The plan (`planFor` and `imagesFor` in `lib/scan/plan.ts`): for a retest, the crawl and the named steps in
+  the order of a scan, no sign-in, no write test, and only the images of those steps.
+- The source map check (`lib/runners/config.ts`) asks again for a map that no script names any more, when
+  the retest starts at it and it is of the same site. A finding of it then says "can be downloaded, though
+  no script of the pages names it any more."
+- The page of a finding has the panel "Retest". The page of a run shows a retest as one. The targets page
+  shows the last scan of a target and never a retest, and its Scan button is disabled while a retest runs.
+
+### How it was proven
+
+- 21 unit tests in `tests/unit/retest.test.ts`, and 6 more in `tests/unit/config-checks.test.ts` for the
+  source map asked for again.
+- 34 safeguards were broken on purpose, one at a time. 33 were caught at first. For one a test was not exact
+  enough and was tightened. Then that one was caught.
+- Whole scans, `tests/e2e/phase5-retest.spec.ts`, on two small sites made for it. A `.env` file is taken
+  away: the retest runs the proxy, httpx, katana and config and nothing else, and says "looked for and not
+  seen". A source map is taken away, then put back with no script naming it: "not seen", then "seen again".
+  A finding marked fixed is seen again and is open again. A finding of ZAP has no button and the page says
+  why. A page that nothing links to any more is seen again, and not seen once it is closed. A second retest
+  of a target is refused while one runs, and a scan of another target is not.
+- That test found an error in what was there before: the targets page showed a retest as the last scan of a
+  target. It is fixed, and the test checks it.
+- Looking at the screenshots found another: a retest asked for every image of the profile and listed them
+  as "the images that ran". A retest of a `.env` finding would have refused to start without the image of
+  ZAP. It is fixed, with a unit test.
+
+### What it still cannot do
+
+- **Most findings cannot be retested yet.** What ZAP, nuclei, the access check, the session check and the
+  source steps reported has no button. Those are most of the findings of a Standard scan of a real target.
+- **Nothing that was seen signed in.**
+- **A retest is not one request.** It crawls first. On the small sites it took about 20 seconds. On a large
+  target the crawl takes as long as it does in a scan, and that was not measured.
+- **It looks for every finding of its steps, not only the one.** It can report a finding that is new, and a
+  finding it sees again counts it under "Seen in" and "Last seen".
+- **Only the source map check asks at the place of the finding by itself.** The other three are handed the
+  address through the crawl, which starts there.
+- **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.

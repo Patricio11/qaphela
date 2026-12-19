@@ -48,7 +48,7 @@ export const MOST_EARLIER = 20;
  * it, the steps that ran to their end, and where those steps asked, as far as `places` goes. Three
  * queries for all the scans together.
  */
-async function seenBy(db: Db, list: { id: string; identities: string[] }[], places: string[]): Promise<ScanSeen[]> {
+export async function seenBy(db: Db, list: { id: string; identities: string[] }[], places: string[]): Promise<ScanSeen[]> {
   const ids = list.map((one) => one.id);
   if (ids.length === 0) return [];
   const [sightings, steps, asked] = await Promise.all([

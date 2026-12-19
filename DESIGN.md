@@ -428,7 +428,9 @@ are explained in plain words on the form.
 The list of scans with target, profile, when, duration, and summary. The scan page: while running,
 the step list with live logs and the elapsed time; when done, the site map (what was tested) and
 the finding list for that scan, with one line that compares it with the scans before and a link to the
-diff view. The "What was scanned"
+diff view. A retest (built in Phase 5) has the same page under the title "Retest of a finding of" and the
+name of the target, with a link "The finding", a first panel that says what a retest is and that it is in no
+comparison, and no comparison line. Retests are not in the list of scans. The "What was scanned"
 panel has a Requests line: how many the egress proxy let through, how many it refused and to which
 hosts, how many it refused for their method because the profile does not send them, and how many
 because a header, the query or the body asked for another method, path or site.
@@ -446,6 +448,16 @@ order, above any severity, with a plain bordered mark "Known to be exploited" an
 a panel of that name above "Why this severity": the sentence, the product and that the match is by the CVE number alone, what CISA asks, and that neither the
 severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
 *(Changed in Phase 5: the panel now says that it is listed first and rated at least High.)*
+
+*Built in Phase 5:* the panel "Retest", under the status control. It says in one sentence what a retest runs
+("It crawls the target, starting also from the address of this finding, and runs the step config.") and has
+one button, "Test this finding again", which opens the page of the run. When the finding cannot be retested
+there is no button and no disabled one: the panel says why in a sentence and names a scan of the target. Under
+the button, the last five retests, each a link with its date and one sentence: "The retest is running.",
+"Seen again: the finding is still there.", "Looked for and not seen. Whether it is fixed is for a person to
+say.", or the reason it did not look, ending "It says nothing about the finding." No colour and no mark says
+"passed": a retest that did not see the finding is not a verdict. While a retest runs, the Scan button of
+the target is disabled, as it is while a scan runs.
 
 *Built in Phase 5:* the rating. "Why this severity" lists the tool's own reasons first and then one sentence for
 each thing that moved the severity, starting "Raised from" or "Rated". Under them, in the quieter ink, "Also looked

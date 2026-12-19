@@ -5,7 +5,9 @@ import { STATE_WORD } from "@/components/findings/attack-path";
 import { EvidenceBlock } from "@/components/findings/evidence-block";
 import { SeverityMark } from "@/components/findings/severity";
 import { StatusControl } from "@/components/findings/status-control";
+import { RetestControl } from "@/components/findings/retest-control";
 import { Page, TopBar } from "@/components/shell/top-bar";
+import { retestPlanOf, retestsOf } from "@/lib/scan/retest";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { RichText } from "@/components/ui/rich-text";
@@ -42,6 +44,8 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const detail = await findingDetail(getDb(), id);
   if (!detail) notFound();
   const { finding } = detail;
+  const [retest, retests] = await Promise.all([retestPlanOf(getDb(), id), retestsOf(getDb(), id)]);
+  const retestPlan = retest?.plan;
   const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
   const looked = alsoLooked(
     { ...finding, severity: finding.baseSeverity ?? finding.severity, reasons: finding.baseSeverityReasons ?? finding.severityReasons },
@@ -221,6 +225,36 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
             <Panel>
               <PanelHeader title="Status" note={`Now: ${STATUS_WORD[finding.status]}`} />
               <StatusControl findingId={finding.id} current={finding.status} />
+            </Panel>
+
+            <Panel aria-label="Retest">
+              <PanelHeader title="Retest" note="Runs the checks that reported this finding again, as a visitor, without a whole scan. It changes no status, but a finding that was marked fixed and is seen again is opened again." />
+              <div className="flex flex-col gap-3 px-5 py-4">
+                {retestPlan?.ok ? (
+                  <>
+                    <p className="break-words text-ink-2">
+                      It crawls the target, starting also from the address of this finding, and runs the step{retestPlan.steps.length === 1 ? "" : "s"} <span className="font-mono text-[13px] text-ink">{retestPlan.steps.join(", ")}</span>.
+                    </p>
+                    <div>
+                      <RetestControl findingId={finding.id} />
+                    </div>
+                  </>
+                ) : (
+                  <p className="break-words text-ink-2">{retestPlan && !retestPlan.ok ? retestPlan.why : "This finding belongs to no target, so nothing can be run again for it."}</p>
+                )}
+                {retests.length > 0 ? (
+                  <ul className="flex flex-col border-t border-rule">
+                    {retests.map((one) => (
+                      <li key={one.scanId} className="flex flex-col gap-0.5 border-b border-rule py-2 last:border-b-0">
+                        <Link href={`/scans/${one.scanId}`} className="font-medium">
+                          Retest of <LocalTime iso={one.queuedAt.toISOString()} />
+                        </Link>
+                        <p className="break-words text-ink">{one.outcome.text}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             </Panel>
 
             <Panel>

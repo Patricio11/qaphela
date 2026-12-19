@@ -14,7 +14,6 @@ import { changeOffer } from "@/lib/containment/check";
 import { SEVERITIES } from "@/lib/engine/types";
 import { formatCount } from "@/lib/format";
 import { currentProject } from "@/lib/project";
-import { isLive } from "@/lib/scan/progress";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 
 export const metadata = { title: "Targets" };
@@ -58,7 +57,7 @@ export default async function TargetsPage() {
                         </h2>
                         <p className="font-mono text-[13px] break-all text-ink-2">{target.baseUrl}</p>
                       </div>
-                      <ScanButton targetId={target.id} name={target.name} busy={target.lastScan ? isLive(target.lastScan.status) : false} offer={offerIn(changes.get(target.id))} />
+                      <ScanButton targetId={target.id} name={target.name} busy={target.busy} offer={offerIn(changes.get(target.id))} />
                     </div>
                     <dl className="grid flex-1 grid-cols-[auto_1fr] content-start gap-x-5 gap-y-2 px-5 py-3">
                       <dt className="text-ink-3">Scope</dt>

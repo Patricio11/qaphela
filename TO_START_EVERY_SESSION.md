@@ -199,7 +199,7 @@ login screen until Phase 11.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
   the verification stage, both parts of attack paths, risk scoring, and the comparison of a scan with the
   scans before it with the Dashboard and its limits (places, scans that did not finish, a scan of one's
-  own choice) (2026-12-19). The table at the head
+  own choice), and the retest of one finding (2026-12-19). The table at the head
   of Phase 5 in `ROADMAP.md` says what is done, partly done and open.
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
@@ -266,6 +266,16 @@ login screen until Phase 11.
     A step that sends requests past the proxy's list of that turn would be read as not having asked.
   - The comparison is worked out when a page asks for it, from `observations` and `scan_steps`. Nothing of
     it is stored. The Dashboard works it out for the last finished scan of every target.
+  - **A retest is a run of the kind "retest" in the table `scans`** (`lib/engine/retest.ts`, pure, and
+    `lib/scan/retest.ts`). Every query that means "the scans of a target" has to say `kind = "scan"`, or a
+    retest shows up as a scan: in a comparison, a trend, a count or as the last scan of a target. A query
+    that means "is something running on this target" has to leave the kind out.
+  - **A step is in `RETESTED_ALONE` only when it runs whole, reads only and needs nobody signed in.** A step
+    that would be run narrowly for a retest (one rule of ZAP, one template of nuclei) would end "done" without
+    having looked for its other findings, and everything that reads "this step ran and did not see it" would be wrong.
+    A retest runs all the steps that reported the finding, or it does not start.
+  - A retest says what it says by `whyNotLooked`, the same function as the comparison. Its plan, its seed and
+    its steps are in `scans.config.retest`. It needs and records the images of its own steps only.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

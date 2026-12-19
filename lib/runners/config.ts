@@ -33,6 +33,11 @@ export interface ConfigInput {
   seen: string[];
   /** Addresses that answered the crawl with a server error. */
   failed: string[];
+  /**
+   * For a retest: addresses where an earlier scan found something. A source map among them is asked
+   * for by itself when no script names it any more. A file that is still handed out is still handed out.
+   */
+  again?: string[];
   ask: (url: string) => Promise<ConfigAnswer>;
   /** A word that is on no page. Different every time. */
   random: () => string;
@@ -309,7 +314,7 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
   // 5. Source maps.
   const scripts = [...new Set(input.scripts)].sort();
   if (scripts.length > MOST_SCRIPTS) notes.push(`The crawl found ${scripts.length} scripts. The first ${MOST_SCRIPTS} were asked for a source map.`);
-  const maps: { script: string; map: string; count: number; withSource: boolean }[] = [];
+  const maps: { script: string | null; map: string; count: number; withSource: boolean }[] = [];
   for (const script of scripts.slice(0, MOST_SCRIPTS)) {
     const answer = await ask(script);
     if (!ok(answer)) continue;
@@ -319,6 +324,20 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
     const got = await ask(map);
     const sources = ok(got) ? sourcesOfMap(got.body) : null;
     if (sources) maps.push({ script, map, ...sources });
+  }
+  // A map that an earlier scan found and that no script named this time: asked for by itself.
+  for (const map of [...new Set(input.again ?? [])].sort()) {
+    if (!/\.map([?#]|$)/.test(map) || maps.some((one) => one.map === map)) continue;
+    let same = false;
+    try {
+      same = new URL(map).origin === base.origin;
+    } catch {
+      // Not an address: nothing to ask for.
+    }
+    if (!same) continue;
+    const got = await ask(map);
+    const sources = ok(got) ? sourcesOfMap(got.body) : null;
+    if (sources) maps.push({ script: null, map, ...sources });
   }
   const first = maps[0];
   if (first) {
@@ -337,7 +356,7 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
           ...(input.local ? [LOCAL] : []),
         ],
         url: first.map,
-        description: `The source map ${first.map} of the script ${first.script} can be downloaded. It names ${first.count > 0 ? `at least ${first.count} files` : "the files"} of the original source${first.withSource ? ", and has their text in it" : ""}.${maps.length > 1 ? ` ${maps.length - 1} more of the ${Math.min(scripts.length, MOST_SCRIPTS)} scripts that were asked have one too.` : ""} The maps were not kept.`,
+        description: `The source map ${first.map} ${first.script === null ? "can be downloaded, though no script of the pages names it any more." : `of the script ${first.script} can be downloaded.`} It names ${first.count > 0 ? `at least ${first.count} files` : "the files"} of the original source${first.withSource ? ", and has their text in it" : ""}.${maps.length > 1 ? ` ${maps.length - 1} more of the ${Math.min(scripts.length, MOST_SCRIPTS)} scripts that were asked have one too.` : ""} The maps were not kept.`,
         remediation: "Do not put source maps where visitors can fetch them: build without them for production, or keep them on a server that only the error tracking can reach. Check that no secret is in the original source they show.",
         evidence: [`GET ${first.map}`, "The answer is a source map (version 3).", `Scripts with a public map: ${maps.length} of ${Math.min(scripts.length, MOST_SCRIPTS)} asked`],
         references: ["https://cwe.mitre.org/data/definitions/540.html"],

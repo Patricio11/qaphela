@@ -21,6 +21,8 @@ import { type ScanContext, StepError, type StepLogger, type StepOutcome, StepSki
 export interface ScanState {
   /** The site map so far. The crawl fills it; the scanners after it are pointed at it. */
   siteMap: SiteMapEntry[];
+  /** For a retest: the address of its finding. The crawl starts there too, and a check may ask there again. Absent: a scan. */
+  again?: string;
   /** The proxy address of each identity that is signed in, by identity id. */
   sessions: Map<string, string>;
   /** What answered whom during the crawls. Held in memory for the access step, before it is cleaned for storage, and never logged. */

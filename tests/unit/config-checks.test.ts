@@ -260,3 +260,60 @@ describe("where the step is", () => {
     }
   });
 });
+
+describe("a retest asks again for a source map that no script names any more", () => {
+  const MAP = JSON.stringify({ version: 3, sources: ["webpack://wharf/src/index.ts"], mappings: "AAAA" });
+  const run = async (again: string[] | undefined, answers: Record<string, ConfigAnswer>) => {
+    const asked: string[] = [];
+    const got = await checkConfig({
+      baseUrl: `${BASE}/`,
+      scripts: [`${BASE}/assets/app.js`],
+      seen: [],
+      failed: [],
+      ...(again ? { again } : {}),
+      ask: async (url) => (asked.push(url), answers[url] ?? { status: 404, headers: {}, body: "Not found" }),
+      random: () => "x",
+      local: false,
+    });
+    return { asked, maps: got.drafts.filter((one) => one.ruleId === "config:source-map") };
+  };
+  const SCRIPT = { [`${BASE}/assets/app.js`]: { status: 200, headers: {}, body: "console.log(1)" } };
+
+  it("the map is still handed out: found, and the finding says that no script names it", async () => {
+    const { asked, maps } = await run([`${BASE}/assets/app.js.map`], { ...SCRIPT, [`${BASE}/assets/app.js.map`]: { status: 200, headers: {}, body: MAP } });
+    expect(asked).toContain(`${BASE}/assets/app.js.map`);
+    expect(maps).toHaveLength(1);
+    expect(maps[0]?.location).toEqual({ kind: "url", value: `${BASE}/assets/app.js.map`, method: "GET" });
+    expect(maps[0]?.description).toContain("can be downloaded, though no script of the pages names it any more.");
+  });
+
+  it("the map is gone: asked for, and nothing is found", async () => {
+    const { asked, maps } = await run([`${BASE}/assets/app.js.map`], SCRIPT);
+    expect(asked).toContain(`${BASE}/assets/app.js.map`);
+    expect(maps).toEqual([]);
+  });
+
+  it("an answer that is no source map is no finding", async () => {
+    const { maps } = await run([`${BASE}/assets/app.js.map`], { ...SCRIPT, [`${BASE}/assets/app.js.map`]: { status: 200, headers: {}, body: "<html>Welcome</html>" } });
+    expect(maps).toEqual([]);
+  });
+
+  it("without a retest nothing more is asked for", async () => {
+    const { asked } = await run(undefined, { ...SCRIPT, [`${BASE}/assets/app.js.map`]: { status: 200, headers: {}, body: MAP } });
+    expect(asked).not.toContain(`${BASE}/assets/app.js.map`);
+  });
+
+  it("only a map of the target itself is asked for, and each once", async () => {
+    const { asked } = await run([`${BASE}/.env`, `${BASE}/assets/`, "http://other.test/a.js.map", "not an address.map", `${BASE}/assets/app.js.map`, `${BASE}/assets/app.js.map`, `${BASE}/b.js.map?v=2`], SCRIPT);
+    expect(asked.filter((one) => one.includes(".map"))).toEqual([`${BASE}/assets/app.js.map`, `${BASE}/b.js.map?v=2`]);
+    expect(asked.filter((one) => one.includes("other.test"))).toEqual([]);
+    // The file of settings and the folder are asked for by their own checks, as always, and not once more.
+    expect(asked.filter((one) => one === `${BASE}/.env`)).toHaveLength(1);
+  });
+
+  it("a map that a script names is not asked for twice", async () => {
+    const { asked, maps } = await run([`${BASE}/assets/app.js.map`], { [`${BASE}/assets/app.js`]: { status: 200, headers: {}, body: "x\n//# sourceMappingURL=app.js.map\n" }, [`${BASE}/assets/app.js.map`]: { status: 200, headers: {}, body: MAP } });
+    expect(asked.filter((one) => one === `${BASE}/assets/app.js.map`)).toHaveLength(1);
+    expect(maps[0]?.description).toContain("of the script");
+  });
+});

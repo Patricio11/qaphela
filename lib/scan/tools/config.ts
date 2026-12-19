@@ -29,7 +29,7 @@ export const configStep: ToolStep = async (env) => {
   };
 
   const mark = egressMark(env);
-  const result = await checkConfig({ baseUrl: env.baseUrl, scripts, seen, failed, ask, random: () => `qaphela-${randomBytes(6).toString("hex")}`, local: LOCAL_HOSTS.has(host) || host.endsWith(".localhost") });
+  const result = await checkConfig({ baseUrl: env.baseUrl, scripts, seen, failed, ...(env.state.again && inside(env.state.again) ? { again: [env.state.again] } : {}), ask, random: () => `qaphela-${randomBytes(6).toString("hex")}`, local: LOCAL_HOSTS.has(host) || host.endsWith(".localhost") });
   if (env.signal.aborted) throw new StepError("Cancelled.");
   for (const note of result.notes) env.log.system(note);
   const written = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && entry.kind === "http" && entry.method !== "GET");

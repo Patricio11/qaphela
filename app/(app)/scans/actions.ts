@@ -9,6 +9,7 @@ import { systemClock } from "@/lib/clock";
 import type { ApprovalInput } from "@/lib/containment/approval-words";
 import { dockerHealth } from "@/lib/docker/client";
 import { getSendQueue, QUEUES, type ScanJob } from "@/lib/scan/queue";
+import { createRetest } from "@/lib/scan/retest";
 import { createScan, requestCancel, ScanRequestError } from "@/lib/scan/run-scan";
 
 const Id = z.uuid();
@@ -40,6 +41,26 @@ export async function cancelScanAction(scanId: string): Promise<ActionResult> {
     await requestCancel(getDb(), systemClock, { scanId, userId: LOCAL_USER_ID });
     revalidatePath("/scans");
     return { ok: true, value: undefined };
+  } catch (error) {
+    if (error instanceof ScanRequestError) return { ok: false, error: error.message };
+    return failure(error);
+  }
+}
+
+/**
+ * Run the checks of one finding again, without a whole scan. Only a finding id is accepted. The
+ * retest goes to the same queue as a scan and is held to the same rules by the same worker.
+ */
+export async function retestFindingAction(findingId: string): Promise<ActionResult<{ scanId: string }>> {
+  try {
+    if (!Id.safeParse(findingId).success) return { ok: false, error: "No such finding." };
+    const health = await dockerHealth();
+    if (health.state === "down") return { ok: false, error: "Blocked: Docker engine not reachable. Start Docker Desktop, then try again." };
+    const scanId = await createRetest(getDb(), systemClock, { findingId, userId: LOCAL_USER_ID });
+    const queue = await getSendQueue();
+    await queue.send(QUEUES.scan, { scanId } satisfies ScanJob);
+    revalidatePath("/", "layout");
+    return { ok: true, value: { scanId } };
   } catch (error) {
     if (error instanceof ScanRequestError) return { ok: false, error: error.message };
     return failure(error);

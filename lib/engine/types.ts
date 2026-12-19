@@ -38,7 +38,8 @@ export type ScanStatus = (typeof SCAN_STATUSES)[number];
 export const STEP_STATUSES = ["queued", "running", "done", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 
-export const SCAN_KINDS = ["scan", "selftest"] as const;
+/** `retest`: one finding's checks run again, without a whole scan (`lib/engine/retest.ts`). */
+export const SCAN_KINDS = ["scan", "selftest", "retest"] as const;
 export type ScanKind = (typeof SCAN_KINDS)[number];
 
 export const PROFILES = ["recon", "standard", "deep"] as const;

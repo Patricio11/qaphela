@@ -34,8 +34,9 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   if (!z.uuid().safeParse(id).success) notFound();
   const db = getDb();
   const [meta, rows] = await Promise.all([scanWithTarget(db, id), scanProgress(db, id, 0)]);
-  if (!meta || !rows || meta.scan.kind !== "scan" || !meta.scan.projectId) notFound();
+  if (!meta || !rows || (meta.scan.kind !== "scan" && meta.scan.kind !== "retest") || !meta.scan.projectId) notFound();
   const { scan } = meta;
+  const retestOf = scan.kind === "retest" ? scan.config.retest?.findingId : undefined;
   const ended = !isLive(scan.status);
   const [found, siteMap, recorded] = ended
     ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id), scanExchanges(db, id, { limit: 0, offset: 0 })])
@@ -60,12 +61,25 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
 
   return (
     <>
-      <TopBar title={`Scan of ${meta.targetName ?? "a removed target"}`}>
-        <Link href="/scans" className="font-medium whitespace-nowrap">
-          All scans
-        </Link>
+      <TopBar title={`${retestOf ? "Retest of a finding" : "Scan"} of ${meta.targetName ?? "a removed target"}`}>
+        {retestOf ? (
+          <Link href={`/findings/${retestOf}`} className="font-medium whitespace-nowrap">
+            The finding
+          </Link>
+        ) : (
+          <Link href="/scans" className="font-medium whitespace-nowrap">
+            All scans
+          </Link>
+        )}
       </TopBar>
       <Page>
+        {retestOf ? (
+          <Panel className="px-5 py-3">
+            <p className="break-words text-ink">
+              This is a retest: the crawl as a visitor, and then only the checks that reported <Link href={`/findings/${retestOf}`}>one finding</Link>. It is in no comparison of scans. What it says of the finding is on the page of the finding, when it has ended.
+            </p>
+          </Panel>
+        ) : null}
         <ScanLive initial={toScanProgress(rows)} />
 
         {compared?.before ? (

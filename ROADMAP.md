@@ -797,7 +797,7 @@ findings connect. Built after Phase 4A.*
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |
 | Impact on the finding page | Open |
-| Retest | Open |
+| Retest | Partly, approved 2026-12-19. Built: a retest of a finding of four of our own checks, as a visitor. Open: what ZAP, nuclei, the access and session checks and the source steps reported |
 | API documentation pages | Open |
 | One normaliser per tool (the gaps) | Open |
 
@@ -871,6 +871,13 @@ findings connect. Built after Phase 4A.*
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela
       traces which findings reach it and never guesses business impact.
 - [ ] **Retest:** run one finding's check again, without a whole scan.
+      *(Partly built, approved 2026-12-19. The page of a finding has "Test this finding again". It
+      crawls the target as a visitor, starting also from the address of the finding, and then runs only the
+      steps that reported the finding. It says "seen again", "looked for and not seen" or "not looked for"
+      with the reason, by the rules of the comparison, and never "fixed". It is a run of its own kind and is
+      in no comparison, trend or list of scans. Only four steps can run alone so far: `config`, `exposure`,
+      `gitleaks-scripts` and `headers`. Still not built: a retest of what ZAP or nuclei reported, of what was
+      seen signed in, and of what the source steps reported. For those the page says why and names a scan.)*
 - [x] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and

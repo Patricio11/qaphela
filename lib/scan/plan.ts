@@ -1,5 +1,6 @@
 import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { IMAGES, type PinnedImage } from "@/lib/docker/images";
+import { CRAWL } from "@/lib/engine/diff";
 import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
@@ -100,7 +101,12 @@ export interface PlannedStep extends StepPlan {
  * confirmed something for them on a disposable target, and only then. So are the templates that make something
  * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
-export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates"> = {}): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
+  // A retest: the crawl as a visitor, then only the steps that reported its finding, in their usual order.
+  if (config.retest) {
+    const kept = new Set([...CRAWL, ...config.retest.steps]);
+    return planFor(profile, {}).filter((step) => kept.has(step.tool));
+  }
   const { identities = [] } = config;
   const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
   const signedIn = identities.flatMap((identity): PlannedStep[] => [
@@ -130,10 +136,11 @@ export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1]
   return [PROXY_STEP, ...planFor(profile, config).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
 }
 
-/** Every image a scan on this profile needs, each once. */
-export function imagesFor(profile: Profile): PinnedImage[] {
+/** Every image a scan on this profile needs, each once. A retest needs those of its own steps only. */
+export function imagesFor(profile: Profile, config: Pick<ScanConfig, "retest"> = {}): PinnedImage[] {
   const images = new Map<string, PinnedImage>([[IMAGES.egressProxy.key, IMAGES.egressProxy]]);
-  for (const tool of toolsFor(profile)) images.set(tool.image.key, tool.image);
+  const kept = config.retest ? new Set([...CRAWL, ...config.retest.steps]) : null;
+  for (const tool of toolsFor(profile)) if (!kept || kept.has(tool.tool)) images.set(tool.image.key, tool.image);
   return [...images.values()];
 }
 

@@ -21,6 +21,7 @@ import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery
 import { confirmedRecipes } from "@/lib/writes/store";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import { placesAsked } from "@/lib/engine/diff";
+import { buildSiteMap } from "@/lib/engine/sitemap";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
@@ -339,6 +340,12 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
   const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), holding: [], writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
+  // A retest also starts its crawl from the address of its finding. The scope is asked here, as for every address.
+  const again = scan.config?.retest?.seed;
+  if (again) {
+    state.again = again;
+    state.siteMap = buildSiteMap(scope, [{ method: "GET", url: again, source: "retest" }]).entries;
+  }
   // The sensitive values in the answers of the target, so that no finding quotes one. In memory only, for this scan.
   const told = new Map<string, Kind>();
   const heard = new WeakSet<object>();
@@ -372,7 +379,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   };
 
   try {
-    await recordImages(db, docker, scanId, imagesFor(profile));
+    await recordImages(db, docker, scanId, imagesFor(profile, scan.config ?? {}));
 
     const proxy = await runStep(ctx, proxyStep.id, proxyStep.logger, async () => {
       const network = await createScanNetwork(scanId, docker);

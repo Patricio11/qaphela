@@ -60,13 +60,16 @@ export async function listTargets(db: Db, projectId: string) {
   const rows = await db.select().from(targets).where(eq(targets.projectId, projectId)).orderBy(asc(targets.createdAt));
   if (rows.length === 0) return [];
   const ids = rows.map((t) => t.id);
-  const [identityRows, lastScans, severityRows] = await Promise.all([
+  const [identityRows, lastScans, live, severityRows] = await Promise.all([
     db.select({ targetId: scanIdentities.targetId, label: scanIdentities.label }).from(scanIdentities).where(inArray(scanIdentities.targetId, ids)).orderBy(asc(scanIdentities.createdAt)),
+    // The last scan. A retest of one finding is no scan of the target, and is not shown as one.
     db
       .selectDistinctOn([scans.targetId], { targetId: scans.targetId, id: scans.id, status: scans.status, queuedAt: scans.queuedAt })
       .from(scans)
-      .where(inArray(scans.targetId, ids))
+      .where(and(inArray(scans.targetId, ids), eq(scans.kind, "scan")))
       .orderBy(scans.targetId, desc(scans.queuedAt)),
+    // Anything that runs against the target now, a retest too: one run of a target at a time.
+    db.select({ targetId: scans.targetId }).from(scans).where(and(inArray(scans.targetId, ids), inArray(scans.status, ["queued", "running"]))),
     db
       .select({ targetId: findings.targetId, severity: findings.severity, n: count() })
       .from(findings)
@@ -76,7 +79,7 @@ export async function listTargets(db: Db, projectId: string) {
   return rows.map((target) => {
     const open = emptyCounts();
     for (const row of severityRows) if (row.targetId === target.id) open[row.severity] = row.n;
-    return { ...target, lastScan: lastScans.find((s) => s.targetId === target.id) ?? null, identities: identityRows.filter((i) => i.targetId === target.id).map((i) => i.label), open };
+    return { ...target, lastScan: lastScans.find((s) => s.targetId === target.id) ?? null, busy: live.some((one) => one.targetId === target.id), identities: identityRows.filter((i) => i.targetId === target.id).map((i) => i.label), open };
   });
 }
 
