@@ -507,8 +507,8 @@ class Comparison {
         for (const from of this.kept) {
           const once = `${from.route} ${reader.id ?? ""} ${id.value}`;
           if (done.has(once)) continue;
-          // An answer that repeats its own address hands out nothing. A record that was itself opened without a right is another story.
-          if (holdsId([decodeUrl(from.url), ...Object.values(from.headers)].join("\n"), id.value) || (from.ids.length > 0 && this.leaks.has(`${from.route} ${reader.id}`))) continue;
+          // An answer that repeats its own address hands out nothing.
+          if (holdsId([decodeUrl(from.url), ...Object.values(from.headers)].join("\n"), id.value)) continue;
           // Only what this reader was given already: by the table, or in the crawl. Nothing is asked that is new to the target.
           const known = this.answers.get(`${reader.id ?? ""} ${this.keyOf(from)}`) ?? (from.answered.has(reader.id) ? this.ask(reader, from) : null);
           const first = known ? await known : null;
@@ -520,7 +520,9 @@ class Comparison {
           if (!holdsId(second.body, id.value)) continue;
           const control = await this.ask(reader, missingRequest(from, from.ids));
           if (control.blocked || holdsId(control.body, id.value)) continue;
-          this.findings.push({ draft: identifierDraft({ request: from, reader, owner, id, opens: record.route, answer: first }), as: reader.id === null ? null : reader.label });
+          // The answer can itself be a record that this reader opened without a right. Then it took an identifier to get it: a path goes on through it.
+          const through = this.opened.find((one) => one.candidate === from && one.viewer === reader)?.id;
+          this.findings.push({ draft: identifierDraft({ request: from, reader, owner, id, opens: record.route, answer: first, through }), as: reader.id === null ? null : reader.label });
         }
       }
     }

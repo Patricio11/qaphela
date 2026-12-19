@@ -7,20 +7,22 @@ import http from "node:http";
  *
  * Planted, in the copy without options:
  *   object      /lockers/{uuid}     a locker by its identifier, for whoever is signed in
- *   object      /lockers/{uuid}/log who opened it and when, by the same identifier and as unchecked
+ *   object      /lockers/{uuid}/log who opened it and when, by the same identifier and as unchecked. It names
+ *                                   the locker beside it: a reader's own log hands out the neighbour's locker.
  *   identifier  /api/board?with=lockers   the notice board shows, with every notice, the locker of its writer.
  *                                   Without `with` it shows the notices only: one route, two answers.
  *   object      /api/keys/{uuid}    a key by its identifier, for whoever is signed in. No answer hands
- *                                   that identifier to anybody else: it must not be joined to anything.
- *                                   The key itself names the locker it is for.
+ *                                   that identifier to anybody but who opens a shelf. The key itself names
+ *                                   the locker it is for: shelf, key, locker is a chain of three.
  *   object      /shelves/{number}   a shelf by its number, as unchecked. The board shows the numbers too, but a
- *                                   number is easy to guess: nobody needs to be handed one.
+ *                                   number is easy to guess: nobody needs to be handed one. The shelf names
+ *                                   the key that is kept on it.
  *   field       /api/cards/{uuid}   a calling card that the board links to for everybody, on purpose.
  *                                   It also sends the private address.
  *
  * `checked`: the locker asks whose it is, and the board still shows the identifiers. Nothing opens, so
  * nothing is handed out that matters. `quiet`: the board shows each reader their own locker only.
- * `open`: a visitor may read the board too.
+ * `open`: a visitor may read the board too. `server.options.checked` can be set while it runs.
  *
  * /lockers/{uuid}/hours is for everybody and names the locker it was asked for: an answer that repeats
  * its own address hands out nothing.
@@ -37,6 +39,8 @@ export const PATHS_STRANGER = { name: "dave", note: "Petrel Yard 9043", locker: 
 
 /** @param {number} port @param {{ checked?: boolean, quiet?: boolean, open?: boolean }} [options] */
 export function createPathsApp(port, { checked = false, quiet = false, open = false } = {}) {
+  // Read anew for every request: a test repairs the app between two scans by setting `server.options.checked`.
+  const options = { checked };
   const planted = { strangerReads: 0, writes: 0, tokens: /** @type {Map<string, string>} */ (new Map()) };
   const people = { ...PATHS_USERS, dave: { ...PATHS_STRANGER, password: "" } };
 
@@ -99,7 +103,7 @@ export function createPathsApp(port, { checked = false, quiet = false, open = fa
     if (shelf) {
       const [owner, person] = Object.entries(people).find(([, each]) => each.shelf === Number(shelf)) ?? [];
       if (owner === PATHS_STRANGER.name) planted.strangerReads++;
-      return owner && person ? json({ shelf: Number(shelf), holds: `A parcel for ${person.note}` }) : gone();
+      return owner && person ? json({ shelf: Number(shelf), key: person.key, holds: `A parcel for ${person.note}` }) : gone();
     }
     const log = /^\/lockers\/([0-9a-f-]{36})\/log$/.exec(path)?.[1];
     const locker = log ?? /^\/lockers\/([0-9a-f-]{36})$/.exec(path)?.[1];
@@ -107,13 +111,15 @@ export function createPathsApp(port, { checked = false, quiet = false, open = fa
     if (locker || key) {
       const [owner, person] = Object.entries(people).find(([, each]) => (locker ? each.locker === locker : each.key === key)) ?? [];
       if (owner === PATHS_STRANGER.name) planted.strangerReads++;
-      if (!owner || !person || (locker && checked && owner !== name)) return gone();
-      if (log) return json({ locker: log, opened: [{ at: "06:40", by: `the porter, for ${person.note}` }] });
+      if (!owner || !person || (locker && options.checked && owner !== name)) return gone();
+      // The two test accounts have lockers side by side, and each one's log names the other's.
+      const neighbour = owner === "alice" ? PATHS_USERS.bob.locker : owner === "bob" ? PATHS_USERS.alice.locker : undefined;
+      if (log) return json({ locker: log, neighbour, opened: [{ at: "06:40", by: `the porter, for ${person.note}` }] });
       return locker ? json({ id: locker, holder: owner, contents: `Spare keys, and a letter for ${person.note}` }) : json({ id: key, cut: "brass", locker: person.locker, door: `The gate at ${person.note}` });
     }
     return gone();
   });
-  return Object.assign(server, { planted });
+  return Object.assign(server, { planted, options });
 }
 
 // Run alone. (No import.meta here: the end-to-end tests load this file through a transpiler that has none.)

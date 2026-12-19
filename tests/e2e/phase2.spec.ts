@@ -96,7 +96,12 @@ test("a Standard scan finds what can be found by reading, and only reads", async
 
   // What reading alone can find: the exposed file, the missing headers, the leaked version, the API that falls over.
   const findings = page.getByRole("listitem");
-  await expect(findings.filter({ hasText: "Git Configuration - Detect" })).toContainText("Medium");
+  // The exposed file is shown once, under our own check, which asks for `.git/config` when `.git/HEAD` is not there. nuclei is named on the row.
+  const folder = findings.filter({ hasText: "The .git folder of the source can be downloaded" });
+  await expect(folder).toContainText("High");
+  await expect(folder).toContainText("/.git/config");
+  await expect(folder.getByText("nuclei", { exact: true })).toBeVisible();
+  await expect(findings.filter({ hasText: "Git Configuration - Detect" })).toHaveCount(0);
   await expect(findings.filter({ hasText: "Content Security Policy (CSP) Header Not Set" })).toContainText("Medium");
   await expect(findings.filter({ hasText: "The API answers generated input with a server error" })).toContainText("/api/items/{id}");
   // What needs an attack to find is not claimed by a profile that does not attack.
@@ -134,13 +139,14 @@ test("a Deep scan finds every planted flaw, with evidence", async ({ page }) => 
   await expect(ssrf).toContainText("High");
   await ssrf.getByRole("button", { name: /Show the evidence/ }).click();
   await expect(ssrf).toContainText("Callback received by the out-of-band listener");
-  // The exposed file, as on Standard. On Deep ZAP asks for it too, so the list shows it once, under ZAP's
-  // finding, with nuclei named on the row (Phase 5).
-  const hidden = findings.filter({ hasText: "Hidden File Found" });
-  await expect(hidden).toContainText("Medium");
+  // The exposed file, as on Standard. On Deep ZAP asks for it too, and the list still shows it once, under our
+  // own check, with nuclei named on the row (Phase 5).
+  const hidden = findings.filter({ hasText: "The .git folder of the source can be downloaded" });
+  await expect(hidden).toContainText("High");
   await expect(hidden).toContainText("/.git/config");
   await expect(hidden.getByText("nuclei", { exact: true })).toBeVisible();
   await expect(findings.filter({ hasText: "Git Configuration - Detect" })).toHaveCount(0);
+  await expect(findings.filter({ hasText: "Hidden File Found" })).toHaveCount(0);
   await expect(findings.filter({ hasText: "The API answers generated input with a server error" })).toBeVisible();
   await expect(page.getByText(/1 parameter called back/)).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/p2-scan-deep.png`, fullPage: true });
@@ -195,8 +201,10 @@ test("the findings explorer filters by severity, tool, status and text, and keep
   await page.getByRole("combobox", { name: "Severity" }).click();
   await page.getByRole("option", { name: "High" }).click();
   await expect(page).toHaveURL(/severity=high/);
-  await expect(page.getByRole("heading", { name: new RegExp(`^2 of \\d+ findings in ${PROJECT}$`) })).toBeVisible();
+  // The script, the request the server makes, and the .git folder of each of the two targets, which our own check rates high.
+  await expect(page.getByRole("heading", { name: new RegExp(`^4 of \\d+ findings in ${PROJECT}$`) })).toBeVisible();
   await expect(page.getByRole("link", { name: "Cross Site Scripting (Reflected)" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "The .git folder of the source can be downloaded" })).toHaveCount(2);
   await expect(page.getByText("Git Configuration - Detect")).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/p2-findings-explorer.png`, fullPage: true });
 
@@ -207,7 +215,7 @@ test("the findings explorer filters by severity, tool, status and text, and keep
 
   // A bookmarked filter gives the same list, and a search looks in the title and the location.
   await page.goto("/findings?q=.git%2Fconfig");
-  await expect(page.getByText("Git Configuration - Detect").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "The .git folder of the source can be downloaded" })).toHaveCount(2);
   await expect(page.getByText("Cross Site Scripting (Reflected)")).toHaveCount(0);
   await page.goto("/findings?q=nothing-matches-this");
   await expect(page.getByText("No finding matches these filters.")).toBeVisible();

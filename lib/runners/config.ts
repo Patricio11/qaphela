@@ -64,6 +64,11 @@ export function looksLikeGitHead(body: string): boolean {
   return /^(?:ref: refs\/[\w./-]{1,200}|[0-9a-f]{40})\s*$/.test(body);
 }
 
+/** A section and a setting under it, as git writes them into `.git/config`. The word `[core]` alone can stand in any page. */
+export function looksLikeGitConfig(body: string): boolean {
+  return /^\s*\[(?:core|remote\s+"[^"]*"|branch\s+"[^"]*")\]\s*$/m.test(body) && /^\s*(?:repositoryformatversion|filemode|bare|logallrefupdates|url|fetch|remote|merge)\s*=\s*\S/m.test(body) && !/^\s*</.test(body);
+}
+
 /** The names of the settings in a file of the form `NAME=value`, or null when the text is not one. Values are never returned. */
 export function envNames(body: string): string[] | null {
   if (/^\s*</.test(body)) return null;
@@ -188,9 +193,14 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
 
   // 1. The `.git` folder.
   for (const root of roots) {
-    const url = `${root}.git/HEAD`;
-    const answer = await ask(url);
-    if (!ok(answer) || !looksLikeGitHead(answer.body)) continue;
+    // Some servers hide one file of the folder and not the next: the configuration is asked for when HEAD is not handed out.
+    let [url, file] = [`${root}.git/HEAD`, "HEAD"];
+    let answer = await ask(url);
+    if (!ok(answer) || !looksLikeGitHead(answer.body)) {
+      [url, file] = [`${root}.git/config`, "config"];
+      answer = await ask(url);
+      if (!ok(answer) || !looksLikeGitConfig(answer.body)) continue;
+    }
     drafts.push(
       draftOf({
         rule: "git-folder",
@@ -199,11 +209,12 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
         cwe: "CWE-538",
         severity: "high",
         confidence: "high",
-        reasons: ["The target handed out `.git/HEAD`, a file that only a git repository has. From such a folder the whole source and its history can be put together again, with every secret that was ever committed.", "Qaphela fetched this one file and nothing more of the folder."],
+        reasons: [`The target handed out \`.git/${file}\`, a file that only a git repository has. From such a folder the whole source and its history can be put together again, with every secret that was ever committed.`, file === "HEAD" ? "Qaphela fetched this one file and nothing more of the folder." : "Qaphela asked for `.git/HEAD`, which was not handed out, and for this file, and for nothing more of the folder."],
         url,
-        description: `The address ${url} answered with the content of a git repository's HEAD file. The folder \`.git\` was put on the server together with the application, and the web server hands its files out.`,
+        description: `The address ${url} answered with the content of a git repository's ${file === "HEAD" ? "HEAD file" : "configuration file"}. The folder \`.git\` was put on the server together with the application, and the web server hands its files out.`,
         remediation: "Do not put the `.git` folder on the server: deploy a build or an export of the source. Until then, make the web server refuse every address under `/.git`. Treat every secret in the history of the repository as known to others.",
-        evidence: [`GET ${url}`, `Status: ${answer.status}`, `Body: ${answer.body.trim().slice(0, 120)}`],
+        // The configuration can hold the address of the repository with a password in it. Nothing of it is kept.
+        evidence: [`GET ${url}`, `Status: ${answer.status}`, file === "HEAD" ? `Body: ${answer.body.trim().slice(0, 120)}` : "The answer has the form of the configuration of a git repository. Content: not kept"],
         references: ["https://cwe.mitre.org/data/definitions/538.html"],
       }),
     );

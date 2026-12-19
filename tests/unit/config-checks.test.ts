@@ -83,7 +83,7 @@ describe("where nothing is wrong", () => {
   it("finds nothing on the fixed copy, with the same requests", async () => {
     const got = await run("fixed");
     expect(got.drafts).toEqual([]);
-    expect(got.asked).toEqual([`${BASE}/.git/HEAD`, ...ENV_FILES.map((one) => `${BASE}/${one}`), `${BASE}/assets/`, `${BASE}/assets/img/`, `${BASE}/qaphela-made-up`, `${BASE}/assets/app.js`]);
+    expect(got.asked).toEqual([`${BASE}/.git/HEAD`, `${BASE}/.git/config`, ...ENV_FILES.map((one) => `${BASE}/${one}`), `${BASE}/assets/`, `${BASE}/assets/img/`, `${BASE}/qaphela-made-up`, `${BASE}/assets/app.js`]);
   });
 
   it("finds nothing on a site that answers every address with its front page", async () => {
@@ -112,11 +112,44 @@ describe("where nothing is wrong", () => {
   });
 });
 
+describe("a server that hides one file of the .git folder and not the next", () => {
+  const CONFIG = '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = https://deploy:s3cr3t-Token-91@git.wharf.test/shop.git\n';
+  const only = (body: string, status = 200) =>
+    checkConfig({ baseUrl: "http://wharf.test/", scripts: [], seen: [], failed: [], ask: async (url) => (url.endsWith("/.git/config") ? { status, headers: {}, body } : { status: 404, headers: {}, body: "Not found" }), random: () => "x", local: false });
+
+  it("is found by the configuration file, and nothing of that file is kept", async () => {
+    const { drafts } = await only(CONFIG);
+    expect(drafts.map((draft) => draft.ruleId)).toEqual(["config:git-folder"]);
+    const [draft] = drafts;
+    expect(draft).toMatchObject({ severity: "high", confidence: "high", location: { kind: "url", value: "http://wharf.test/.git/config", method: "GET" } });
+    expect(draft?.description).toContain("answered with the content of a git repository's configuration file");
+    expect(draft?.severityReasons[1]).toBe("Qaphela asked for `.git/HEAD`, which was not handed out, and for this file, and for nothing more of the folder.");
+    // The address of the repository can carry a password.
+    const stored = JSON.stringify(draft);
+    for (const kept of ["s3cr3t", "deploy:", "repositoryformatversion", "git.wharf.test"]) expect(stored).not.toContain(kept);
+    expect(stored).toContain("Content: not kept");
+  });
+
+  it("is not found by a page that only has such words in it, or by an answer that is no such file", async () => {
+    for (const body of ["<html><body><pre>[core]\n\tbare = false\n</pre></body></html>", "[core]", "Our [core] values: url = https://wharf.test", "Not found", ""]) expect((await only(body)).drafts, body).toEqual([]);
+  });
+
+  it("is not found when the server says the file is not there, whatever the answer holds", async () => {
+    for (const status of [404, 403, 500, 302]) expect((await only(CONFIG, status)).drafts, String(status)).toEqual([]);
+  });
+
+  it("is not asked for when HEAD was handed out", async () => {
+    const asked: string[] = [];
+    await checkConfig({ baseUrl: "http://wharf.test/", scripts: [], seen: [], failed: [], ask: async (url) => (asked.push(url), url.endsWith("/.git/HEAD") ? { status: 200, headers: {}, body: "ref: refs/heads/main\n" } : { status: 404, headers: {}, body: "" }), random: () => "x", local: false });
+    expect(asked.filter((one) => one.includes("/.git/"))).toEqual(["http://wharf.test/.git/HEAD"]);
+  });
+});
+
 describe("the target in a folder", () => {
   it("asks in the folder first, and at the root of the site too", async () => {
     const asked: string[] = [];
     await checkConfig({ baseUrl: "http://wharf.test/shop/index.php", scripts: [], seen: [], failed: [], ask: async (url) => (asked.push(url), { status: 404, headers: {}, body: "" }), random: () => "x", local: false });
-    expect(asked.slice(0, 2)).toEqual(["http://wharf.test/shop/.git/HEAD", "http://wharf.test/.git/HEAD"]);
+    expect(asked.slice(0, 4)).toEqual(["http://wharf.test/shop/.git/HEAD", "http://wharf.test/shop/.git/config", "http://wharf.test/.git/HEAD", "http://wharf.test/.git/config"]);
     expect(asked).toContain("http://wharf.test/shop/.env");
     expect(asked).toContain("http://wharf.test/.env.bak");
     expect(asked).toContain("http://wharf.test/shop/x");

@@ -160,8 +160,8 @@ login screen until Phase 11.
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
   - **A config check counts an answer only by its form,** never by a status of 200 alone: many applications answer
-    every address with their front page. Of a `.env` only the names are kept, and of a `.git` folder only `HEAD` is
-    ever fetched. A stored answer that has the form of a file of settings loses every value (`cleanBody`).
+    every address with their front page. Of a `.env` only the names are kept. Of a `.git` folder `HEAD` is fetched, and
+    `config` only when `HEAD` is not handed out, and nothing of `config` is kept. A stored answer that has the form of a file of settings loses every value (`cleanBody`).
   - **The exposure step never guesses an address and never changes an identifier.** It asks once for what the crawl
     reached as a visitor. That something is public is no finding: it takes a credential or several values, and then
     the decision for "Signed out" in the access table says whether it is meant to be. Without one the confidence is
@@ -196,7 +196,8 @@ login screen until Phase 11.
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
-  the verification stage (2026-12-19). Built 2026-12-19 and waiting for review: the first part of attack paths.
+  the verification stage and the first part of attack paths (2026-12-19). Built 2026-12-19 and waiting for
+  review: the second part of attack paths (a path through a record that opened, and a path whose finding is gone).
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
@@ -226,6 +227,11 @@ login screen until Phase 11.
   - **Proven, supported, unproven are kept apart.** Proven: one scan saw a reader handed the thing and the same
     reader use it (what a visitor is handed, everybody has). Supported: both findings are verified, the join is
     not. Being in a path never changes a finding's severity, and a path is rated by its proven links only.
+  - **A link whose finding a later scan did not see again is unproven,** whatever it was before (`gone` in
+    `lib/scan/paths.ts`: a later scan finished the step of the same tool after the scan that saw the finding
+    last). A scan that did not run that tool says nothing about the finding, and the link keeps its state.
+  - **A finding can both need and give.** A record that opened and hands out the identifier of the next one
+    declares both, and that is all that makes a path of three steps. The engine has no rule for chains.
   - **An identifier that was handed out is compared and never tried.** The access check looks for it in answers
     it already has, and only for identifiers that are hard to guess. It asks for nothing with it.
   - The links are rows in `finding_links` with the kind "leads_to", worked out again after each scan

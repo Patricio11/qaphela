@@ -1,4 +1,4 @@
-import { envNames } from "@/lib/runners/config";
+import { envNames, looksLikeGitConfig } from "@/lib/runners/config";
 import type { FindingLocation, ObservationDraft, Verification } from "./types";
 
 /**
@@ -190,8 +190,7 @@ const FORM_WORD: Record<Form, string> = {
 function hasForm(form: Form, body: string): boolean {
   switch (form) {
     case "git-config":
-      // A section and a setting under it, as git writes them. The word `[core]` alone can stand in any page.
-      return /^\s*\[(?:core|remote\s+"[^"]*"|branch\s+"[^"]*")\]\s*$/m.test(body) && /^\s*(?:repositoryformatversion|filemode|bare|logallrefupdates|url|fetch|remote|merge)\s*=\s*\S/m.test(body) && !/^\s*</.test(body);
+      return looksLikeGitConfig(body);
     case "git-head":
       return /^(?:ref: refs\/\S+|[0-9a-f]{40})\s*$/.test(body.trim());
     case "env":

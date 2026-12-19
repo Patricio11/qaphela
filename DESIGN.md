@@ -458,6 +458,8 @@ is not rated. On the left the steps as a numbered list: the finding's title as a
 address, the evidence block, who saw it, and under it "Leads to step 2: proven." with the sentence that says why.
 On the right a drawing of the same steps: a box for each, an arrow between, a whole line for proven, a broken one
 for supported and a dotted one for not proven. The word stands beside the line, so the line never says it alone.
+A link whose finding the last scan did not see again is shown as not proven, and its sentence says "so this
+path may be closed". The path then says "Not rated". Nothing is hidden: the steps and their evidence stay.
 No colour of its own. The page of a finding in a path has a panel "What it leads to" before "How to fix it".
 
 ### Reports (`/reports`)

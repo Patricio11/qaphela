@@ -19,4 +19,4 @@ export interface PathsPlanted {
   writes: number;
   tokens: Map<string, string>;
 }
-export function createPathsApp(port: number, options?: { checked?: boolean; quiet?: boolean; open?: boolean }): http.Server & { planted: PathsPlanted };
+export function createPathsApp(port: number, options?: { checked?: boolean; quiet?: boolean; open?: boolean }): http.Server & { planted: PathsPlanted; options: { checked: boolean } };

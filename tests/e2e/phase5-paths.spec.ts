@@ -6,9 +6,11 @@ import { createProject, leftovers, query, registerTarget, removeProject, scanSta
 /**
  * Phase 5, attack paths, through the real interface, with the worker and Docker running. Two copies of
  * one app (tests/fixtures/paths-app.mjs). In the first, the notice board hands out the identifier of
- * each writer's locker, and the locker opens for whoever names it: that has to be one proven path, and
- * the key, which opens as well and whose identifier nobody is handed, has to be joined to nothing. In
- * the second the locker asks whose it is, and there is no path at all.
+ * each writer's locker, and the locker opens for whoever names it: that has to be a proven path. A shelf
+ * that opens by a number names a key, and the key names the locker: a path of three steps. The shelf
+ * itself and the card, which nothing hands out, have to be joined to nothing. In the second copy the
+ * locker asks whose it is, and no path leads to it. Last, the first copy is repaired and scanned again:
+ * the paths to the locker are no longer called proven.
  */
 
 const PROJECT = "E2E Phase 5 paths";
@@ -52,18 +54,21 @@ async function scan(page: Page, name: Copy): Promise<string> {
 }
 
 const where = (url: string) => new URL(url).pathname.replace(/[0-9a-f-]{36}|(?<=\/)\d+$/g, "{id}");
+/** Two findings can be at one address: the record that opens, and the identifier that its answer hands out. */
+const at = (title: string) => (title.startsWith("An answer hands out") ? "id at " : "");
+const OPEN = ["id at /api/board > /lockers/{id} proven", "id at /api/board > /lockers/{id}/log proven", "id at /api/keys/{id} > /lockers/{id} proven", "id at /api/keys/{id} > /lockers/{id}/log proven", "id at /lockers/{id}/log > /lockers/{id} proven", "id at /lockers/{id}/log > /lockers/{id}/log proven", "id at /shelves/{id} > /api/keys/{id} proven", "id at /shelves/{id} > id at /api/keys/{id} proven"];
 const accessFindings = async (scanId: string) =>
   (await query<{ rule: string; url: string }>("select distinct o.rule_id as rule, f.location->>'value' as url from observations o join findings f on f.id = o.finding_id where o.scan_id = $1 and o.tool = 'access'", [scanId])).map((row) => `${row.rule} ${where(row.url)}`).sort();
 const linksOf = async (name: Copy) =>
   (
-    await query<{ a: string; b: string; state: string; about: string }>(
-      `select a.location->>'value' as a, b.location->>'value' as b, l.state, l.about from finding_links l
+    await query<{ a: string; b: string; ta: string; tb: string; state: string; about: string }>(
+      `select a.location->>'value' as a, b.location->>'value' as b, a.title as ta, b.title as tb, l.state, l.about from finding_links l
          join findings a on a.id = l.finding_id join findings b on b.id = l.related_finding_id join targets t on t.id = a.target_id join projects p on p.id = t.project_id
         where l.kind = 'leads_to' and p.name = $1 and t.name = $2`,
       [PROJECT, name],
     )
   )
-    .map((row) => ({ link: `${where(row.a)} > ${where(row.b)} ${row.state}`, about: row.about }))
+    .map((row) => ({ link: `${at(row.ta)}${where(row.a)} > ${at(row.tb)}${where(row.b)} ${row.state}`, about: row.about }))
     .sort((x, y) => x.link.localeCompare(y.link));
 
 test("a project, two copies of the app, and two test accounts each", async ({ page, context }) => {
@@ -82,13 +87,24 @@ test("a project, two copies of the app, and two test accounts each", async ({ pa
   await expect(page.getByText("No attack path yet.")).toBeVisible();
 });
 
-test("the open copy: the identifier on the board is joined to what it opens as proven, and the key to nothing", async ({ page }) => {
+test("the open copy: an identifier is joined to what it opens as proven, through a record that opened too, and nothing else is joined", async ({ page }) => {
   test.setTimeout(30 * 60_000);
   const id = await scan(page, "Quay open");
-  expect(await accessFindings(id)).toEqual(["access:field /api/cards/{id}", "access:identifier /api/board", "access:object /api/keys/{id}", "access:object /lockers/{id}", "access:object /lockers/{id}/log", "access:object /shelves/{id}"]);
+  expect(await accessFindings(id)).toEqual([
+    "access:field /api/cards/{id}",
+    "access:identifier /api/board",
+    "access:identifier /api/keys/{id}",
+    "access:identifier /lockers/{id}/log",
+    "access:identifier /shelves/{id}",
+    "access:object /api/keys/{id}",
+    "access:object /lockers/{id}",
+    "access:object /lockers/{id}/log",
+    "access:object /shelves/{id}",
+  ]);
 
+  // Nothing leads to the shelf, which opens by a number that anybody can guess, and nothing to the card.
   const links = await linksOf("Quay open");
-  expect(links.map((one) => one.link)).toEqual(["/api/board > /lockers/{id} proven", "/api/board > /lockers/{id}/log proven"]);
+  expect(links.map((one) => one.link)).toEqual(OPEN);
   expect(links[0]?.about).toMatch(/^(Alice|Bob) was handed the identifier of a record \(lockers\) and used the same one in the next step, in one scan\. Nothing else was needed\.$/);
 
   // No severity moved: the identifier is low and what it opens is high, as each check said by itself.
@@ -105,14 +121,18 @@ test("the open copy: the identifier on the board is joined to what it opens as p
   // The page: the steps with the evidence first, and the drawing beside them.
   await page.goto("/findings");
   await page.getByRole("link", { name: "Attack paths", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Path 1: 2 steps on Quay open" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Path 2: 2 steps on Quay open" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^Path 3/ })).toHaveCount(0);
-  await expect(page.getByText("Rated High, by the findings that its one proven link joins. No finding's own severity was changed.")).toHaveCount(2);
-  await expect(page.getByText("Leads to step 2: proven.")).toHaveCount(2);
-  await expect(page.getByRole("img", { name: "A drawing of the 2 steps, in the same order as the list." })).toHaveCount(2);
-  await expect(page.getByRole("link", { name: "An answer hands out the identifier that opens another account's record" })).toHaveCount(2);
-  await expect(page.getByText("/api/keys/")).toHaveCount(0);
+  // The longest first: shelf, key, locker, and shelf, key, log.
+  await expect(page.getByRole("heading", { name: "Path 1: 3 steps on Quay open" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Path 2: 3 steps on Quay open" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Path 7: 2 steps on Quay open" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Path 8/ })).toHaveCount(0);
+  await expect(page.getByText("Rated High, by the findings that its 2 proven links join. No finding's own severity was changed.")).toHaveCount(2);
+  await expect(page.getByText("Rated High, by the findings that its one proven link joins. No finding's own severity was changed.")).toHaveCount(5);
+  await expect(page.getByText("Leads to step 2: proven.")).toHaveCount(7);
+  await expect(page.getByText("Leads to step 3: proven.")).toHaveCount(2);
+  await expect(page.getByRole("img", { name: "A drawing of the 3 steps, in the same order as the list." })).toHaveCount(2);
+  await expect(page.getByRole("img", { name: "A drawing of the 2 steps, in the same order as the list." })).toHaveCount(5);
+  await expect(page.getByRole("link", { name: "An answer hands out the identifier that opens another account's record" })).toHaveCount(9);
   await page.screenshot({ path: "screenshots/phase-5/p5-paths.png", fullPage: true });
 
   // The finding says where it leads, from both ends.
@@ -127,16 +147,34 @@ test("the open copy: the identifier on the board is joined to what it opens as p
 test("the open copy again: the same links, none twice", async ({ page }) => {
   test.setTimeout(30 * 60_000);
   await scan(page, "Quay open");
-  expect((await linksOf("Quay open")).map((one) => one.link)).toEqual(["/api/board > /lockers/{id} proven", "/api/board > /lockers/{id}/log proven"]);
+  expect((await linksOf("Quay open")).map((one) => one.link)).toEqual(OPEN);
 });
 
-test("the checked copy: the locker does not open, so nothing is handed out that matters, and there is no path", async ({ page }) => {
+test("the checked copy: the locker does not open, so its identifier is nothing, and no path leads to it", async ({ page }) => {
   test.setTimeout(30 * 60_000);
   const id = await scan(page, "Quay checked");
-  expect(await accessFindings(id)).toEqual(["access:field /api/cards/{id}", "access:object /api/keys/{id}", "access:object /shelves/{id}"]);
-  expect(await linksOf("Quay checked")).toEqual([]);
+  expect(await accessFindings(id)).toEqual(["access:field /api/cards/{id}", "access:identifier /shelves/{id}", "access:object /api/keys/{id}", "access:object /shelves/{id}"]);
+  // The shelf still names the key and the key still opens: that path is there, and it ends at the key.
+  expect((await linksOf("Quay checked")).map((one) => one.link)).toEqual(["id at /shelves/{id} > /api/keys/{id} proven"]);
   expect(apps["Quay checked"].planted).toMatchObject({ strangerReads: 0, writes: 0 });
   await page.goto("/findings/paths");
-  await expect(page.getByRole("heading", { name: /^Path \d/ })).toHaveCount(2);
-  await expect(page.getByText("Quay checked")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Path \d/ })).toHaveCount(8);
+  await expect(page.getByRole("heading", { name: /2 steps on Quay checked$/ })).toHaveCount(1);
+});
+
+test("the open copy, repaired: a path to what the last scan did not see again is no longer called proven", async ({ page }) => {
+  test.setTimeout(30 * 60_000);
+  apps["Quay open"].options.checked = true;
+  const id = await scan(page, "Quay open");
+  expect(await accessFindings(id)).toEqual(["access:field /api/cards/{id}", "access:identifier /shelves/{id}", "access:object /api/keys/{id}", "access:object /shelves/{id}"]);
+  const links = await linksOf("Quay open");
+  // The findings stay until a person closes them, and so do their links. Only what both ends were seen for is proven.
+  expect(links.map((one) => one.link)).toEqual(OPEN.map((one) => (one === "id at /shelves/{id} > /api/keys/{id} proven" ? one : one.replace(/ proven$/, " unproven"))));
+  expect(links.find((one) => one.link.startsWith("id at /api/board > /lockers/{id} "))?.about).toMatch(/The last scan that looked did not see either finding again, so this path may be closed\. It stays until the finding is closed or seen again\.$/);
+  expect(links.find((one) => one.link.startsWith("id at /shelves/{id} > id at /api/keys/{id} "))?.about).toMatch(/did not see the finding that uses it again/);
+  await page.goto("/findings/paths");
+  await expect(page.getByRole("heading", { name: /steps on Quay open$/ })).toHaveCount(7);
+  await expect(page.getByText("Not rated: no link of it is proven. No finding's own severity was changed.")).toHaveCount(6);
+  await expect(page.getByText("Leads to step 2: not proven.").first()).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-5/p5-paths-gone.png", fullPage: true });
 });

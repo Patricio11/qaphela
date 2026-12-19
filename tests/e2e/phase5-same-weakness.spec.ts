@@ -13,12 +13,8 @@ import { createProject, leftovers, query, registerTarget, removeProject, scanSta
 const PROJECT = "E2E Phase 5 same weakness";
 const TARGET = "Planted, said twice";
 const PORT = 4437;
-const app: http.Server = createPlantedApp(PORT);
-// The planted app hands out `.git/config`, which is what nuclei asks for. Our own check asks for `.git/HEAD` only.
-const planted = http.createServer((request, response) => {
-  if (request.url === "/.git/HEAD") response.writeHead(200, { "content-type": "text/plain" }).end("ref: refs/heads/main\n");
-  else app.emit("request", request, response);
-});
+// The planted app hands out `.git/config` and not `.git/HEAD`. Our own check asks for the second when the first is not there.
+const planted: http.Server = createPlantedApp(PORT);
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {

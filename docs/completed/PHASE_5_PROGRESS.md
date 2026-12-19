@@ -81,6 +81,8 @@ and nothing more is sent to a target.
   the very case the roadmap names.
 - **Found on the way, and not changed:** our own check of the `.git` folder asks for `.git/HEAD` only. The planted
   app hands out `.git/config` and not `HEAD`, so only nuclei finds its folder. The test puts a `HEAD` in front.
+  *(Changed 2026-12-19 with the second part of attack paths: the check asks for `.git/config` when `HEAD` is not
+  handed out, and the test no longer puts anything in front.)*
 
 ### What it still cannot do
 
@@ -203,7 +205,7 @@ a file, did the script really run in a browser. No migration, no new image, and 
 - **The forms are narrow on purpose.** A git configuration without one of the usual settings, or a specification
   in a form the check does not know, is refuted though it is real.
 
-## Attack paths, first part (built 2026-12-19, waiting for review)
+## Attack paths, first part (built and approved 2026-12-19)
 
 A list of findings does not say that one of them is what makes another one usable. crAPI showed it in Phase 3: a
 vehicle opens for whoever names it, its identifier is hard to guess, and the forum hands that identifier to every
@@ -245,6 +247,7 @@ and a column `state` on `finding_links`. No new step, no new image.
     given at other addresses. It has to be there twice, and an address that does not exist must not show it.
     The evidence keeps the identifier and masks every other value of the answer.
   - Not looked at: an answer that repeats its own address, and a record that was itself opened without a right.
+    *(The second is looked at since the second part, below.)*
 - **The links** (`lib/scan/paths.ts`): after every scan, rows of the kind "leads_to" in `finding_links`, with the
   state and a sentence. Worked out again from every finding of the target, from what the scan that saw each one
   last declared.
@@ -313,13 +316,106 @@ and a column `state` on `finding_links`. No new step, no new image.
 - **Nothing that the scanners of others report is in a path.** ZAP, nuclei and the rest declare nothing.
 - **A missing link is not sent back to verification as a test.** A supported link stays supported until a scan
   happens to see the same reader at both ends.
-- **A chain through a record that was itself opened without a right is not followed.** A key that opens and names
-  a locker is left to its own finding.
+- *(Gone with the second part, below:)* a chain through a record that was itself opened without a right was not
+  followed.
 - **Only where test accounts are signed in.** The access check runs with identities and their private texts.
   Without them there is no path.
 - **An identifier that is easy to guess is never said to be handed out,** though an answer that lists the
   numbers of others still saves an attacker the guessing.
 - **Only answers that the table or the crawl gave the reader are searched.** A page that nothing links to is not.
-- **A path stays while its findings stay.** A finding that a later scan did not see again keeps its links, as
-  supported, until it is closed or seen again.
+- *(Changed with the second part, below:)* a finding that a later scan did not see again kept its links, as
+  supported.
 - **The paths of a project are on one page,** not yet on the scan's page or in a report.
+
+## Attack paths, second part: the limits (built 2026-12-19, waiting for review)
+
+The first part ended with a list of what a path could not do. Three lines of it were things the product said
+wrongly or not at all, and they are gone. The rest are still true and are listed again at the end. No migration, no
+new step, no new image.
+
+### What was decided
+
+- **A finding can need one thing and give another.** A record that opens for whoever names it, and whose answer
+  holds the identifier of the next record, is the middle of a path. The check declares both ends on the one
+  finding. The engine got no rule for chains: it joins as before, and three findings stand in a row.
+- **Only a reader who had to take the first step is said to need it.** Somebody who reads their own record and
+  finds a neighbour's identifier in it needed nothing. The need is declared only where the reader opened the
+  record without a right.
+- **A path that a scan no longer sees is not called proven.** When a later scan ran the same check to its end and
+  did not see a finding, every link of that finding is unproven, the sentence says which side is gone, and the
+  path has no rating. It is not deleted: the finding is still open, and a person closes it or a scan sees it
+  again.
+- **A scan that did not look says nothing.** Only a later scan that finished the step of the same tool counts. A
+  scan without that step leaves the links as they were.
+- **Of a git configuration nothing is kept.** The file can hold the address of the repository with a name and a
+  password in it. The evidence says that the answer has the form of such a file, and no more.
+
+### What was built
+
+- **The chain** (`lib/engine/access.ts`, `access-findings.ts`): the answers of records that were opened without a
+  right are searched too. Where one hands out an identifier, the finding of that identifier declares what it
+  gives and, for the reader who opened the record, the identifier that the record itself needed. Its description
+  says that a reader has to name that record first.
+- **Gone** (`lib/engine/paths.ts`, `lib/scan/paths.ts`): `reportedFindings` reads the findings of a target once,
+  for the links and for the page, and marks a finding that a later finished step of the same tool did not see.
+  `judge` looks at that before anything else.
+- **The page takes the evidence from the same reading** (`db/queries.ts`): the sentence of a link and the request
+  shown beside it come from one function (`witness`), so they cannot be about two readers.
+- **The `.git` folder** (`lib/runners/config.ts`): when `.git/HEAD` is not handed out, `.git/config` is asked for,
+  once. It counts only with a section and a setting as git writes them, never as a page, and only with a
+  status that says the file is there. The verification stage uses the same test of the form (`looksLikeGitConfig`), so the two cannot disagree.
+
+### How it was proven
+
+- 28 unit tests of the paths (`tests/unit/paths.test.ts`), on the planted app, which got three things more:
+  - **The shelf opens by a number and its answer holds the key's identifier. The key opens and names the
+    locker.** Three findings in one path, shelf to key to locker, every link proven, and the same to the
+    locker's log. The key, which was joined to nothing in the first part, is now the middle of a path.
+  - **A locker's log names the locker beside it.** Each test account reads its own log and is handed the
+    other's locker. That finding declares no need, though the other account also opened that log without a
+    right: the reader who was handed the identifier needed nothing. This case was missing, and a break
+    showed it.
+  - **A finding that is gone** makes its link unproven on either side, before anything else is looked at, and
+    the sentence says which side.
+  - The open copy now has 8 links and 7 paths, the two of three steps first.
+- 57 safeguards of the paths were broken on purpose, one at a time. At first 54 of 55 were caught, two breaks no
+  longer matched the code, and one was missed: the need was declared for any reader of an opened record. The
+  locker's log is its case. Then: 57 broken, 57 caught.
+- 9 safeguards of the `.git/config` check were broken. 8 were caught at first. Missed: an answer with the form of
+  the file under a status that says it is not there. A case was added. Then: 9 broken, 9 caught.
+- `npm run check` passes: 1162 unit tests in 54 files, and a clean build.
+- `tests/e2e/phase5-paths.spec.ts`, whole Standard scans, 5 of 5 pass:
+  - The open copy: 8 links, all proven, and the page shows the two paths of three steps first.
+  - The open copy again: the same links, none twice.
+  - The checked copy: the locker does not open, so one link is left, shelf to key.
+  - **The open copy, repaired while the app runs, and scanned again:** every link to the locker and its log is
+    unproven, the six paths through them say "Not rated", and shelf to key stays proven. The evidence of the
+    older scan is still shown (`screenshots/phase-5/p5-paths-gone.png`).
+- **The planted app of Phase 2 hands out `.git/config` and not `HEAD`.** Until now only nuclei, and ZAP on Deep,
+  found its folder. Now our own check finds it, rated high, and the two others stand behind it.
+  - `tests/e2e/phase5-same-weakness.spec.ts` no longer puts a `HEAD` in front of the app: 3 of 3 pass.
+  - `tests/e2e/phase2.spec.ts` expected nuclei's finding on Standard and ZAP's on Deep as the row of the list.
+    Four expectations were changed to our own finding, with the other tools named on its row: 10 of 10 pass.
+  - `tests/e2e/phase4a-config.spec.ts` 3 of 3, `tests/e2e/phase3.spec.ts` 7 of 7, `tests/e2e/phase5-verify.spec.ts`
+    1 of 1, unchanged.
+- **crAPI** (`tests/e2e/crapi.spec.ts`, 3 of 3 pass): the same one path as before, forum to vehicle, proven, and
+  no new one. Nothing that crAPI opens without a right hands out the identifier of a further record that the
+  check saw open.
+- **Not run again on this code:** the other 21 files of whole-scan tests, and Juice Shop.
+
+### What it still cannot do
+
+- **One kind of thing.** Only the identifier of a record. A session, a role, a secret in a file, a reachable inner
+  address: none declares anything yet.
+- **Nothing that the scanners of others report is in a path.** ZAP, nuclei and the rest declare nothing.
+- **A missing link is not sent back to verification as a test.** A supported link stays supported until a scan
+  happens to see the same reader at both ends.
+- **Gone is said of the step, not of the reader.** A later scan that ran the access check with fewer test accounts
+  could not have seen what the missing account saw. Its findings are still called gone, and the sentence says
+  "may be closed", not "is closed".
+- **A chain is as long as the records the check itself opened.** 6 steps at most are drawn.
+- **Only where test accounts are signed in,** only identifiers that are hard to guess, and only answers that the
+  table or the crawl gave the reader. As in the first part.
+- **The paths of a project are on one page,** not yet on the scan's page or in a report.
+- **Of the `.git` folder two files are asked for and no more.** A server that hides both and hands out another
+  file of the folder is not found by this check.

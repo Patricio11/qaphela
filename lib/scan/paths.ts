@@ -1,8 +1,47 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { findingLinks, findings, observations } from "@/db/schema";
+import { findingLinks, findings, observations, scans, scanSteps } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
-import { joinFindings, type Reported } from "@/lib/engine/paths";
+import { joinFindings, type Reported, type Said } from "@/lib/engine/paths";
+import type { Evidence } from "@/lib/engine/types";
+
+/** What an observation declared, with what a page shows of it. */
+export type Declared = Said & { evidence: Evidence; ruleId: string };
+
+/**
+ * The findings of a target as the engine reads them: what the scan that saw each one last declared, and
+ * whether a later scan looked for it and did not see it. One place, so that the sentence of a link and
+ * the evidence a page shows beside it are chosen from the same things.
+ */
+export async function reportedFindings(db: Db, targetId: string): Promise<Reported<Declared>[]> {
+  const rows = await db
+    .select({ id: findings.id, verification: findings.verification, scanId: findings.lastSeenScanId, lastSeenAt: scans.queuedAt })
+    .from(findings)
+    .innerJoin(scans, eq(scans.id, findings.lastSeenScanId))
+    .where(eq(findings.targetId, targetId));
+  if (rows.length === 0) return [];
+  const declared = await db
+    .select({ findingId: observations.findingId, scanId: observations.scanId, reader: observations.identity, facts: observations.facts, tool: observations.tool, evidence: observations.evidence, ruleId: observations.ruleId })
+    .from(observations)
+    .innerJoin(findings, eq(findings.id, observations.findingId))
+    .where(and(eq(findings.targetId, targetId), isNotNull(observations.facts)));
+  // When each check that declares something last ran to its end on this target. A finding that such a run did not see is gone.
+  const tools = [...new Set(declared.map((one) => one.tool))];
+  const ran =
+    tools.length === 0
+      ? []
+      : await db.select({ tool: scanSteps.tool, at: scans.queuedAt }).from(scanSteps).innerJoin(scans, eq(scans.id, scanSteps.scanId)).where(and(eq(scans.targetId, targetId), eq(scanSteps.status, "done"), inArray(scanSteps.tool, tools)));
+  return rows.map((row) => {
+    const own = declared.filter((one) => one.findingId === row.id && one.scanId === row.scanId);
+    return {
+      id: row.id,
+      verified: row.verification === "verified",
+      scanId: row.scanId,
+      gone: own.some((one) => ran.some((run) => run.tool === one.tool && run.at.getTime() > row.lastSeenAt.getTime())),
+      said: own.flatMap((one) => (one.facts ? [{ reader: one.reader, facts: one.facts, evidence: one.evidence, ruleId: one.ruleId }] : [])),
+    };
+  });
+}
 
 /**
  * After a scan: say again which findings of the target lead to which (`lib/engine/paths.ts`).
@@ -12,21 +51,9 @@ import { joinFindings, type Reported } from "@/lib/engine/paths";
  * the links is written, and no finding is changed.
  */
 export async function linkPaths(db: Db, clock: Clock, target: { projectId: string; targetId: string }): Promise<number> {
-  const rows = await db.select({ id: findings.id, verification: findings.verification, scanId: findings.lastSeenScanId }).from(findings).where(eq(findings.targetId, target.targetId));
-  if (rows.length === 0) return 0;
-  const ids = rows.map((row) => row.id);
-  const declared = await db
-    .select({ findingId: observations.findingId, scanId: observations.scanId, reader: observations.identity, facts: observations.facts })
-    .from(observations)
-    .where(and(inArray(observations.findingId, ids), isNotNull(observations.facts)));
-
-  const reported: Reported[] = rows.map((row) => ({
-    id: row.id,
-    verified: row.verification === "verified",
-    scanId: row.scanId,
-    said: declared.flatMap((one) => (one.findingId === row.id && one.scanId === row.scanId && one.facts ? [{ reader: one.reader, facts: one.facts }] : [])),
-  }));
-  const links = joinFindings(reported);
+  const ids = (await db.select({ id: findings.id }).from(findings).where(eq(findings.targetId, target.targetId))).map((row) => row.id);
+  if (ids.length === 0) return 0;
+  const links = joinFindings(await reportedFindings(db, target.targetId));
   const now = clock.now();
   await db.transaction(async (tx) => {
     await tx.delete(findingLinks).where(and(eq(findingLinks.kind, "leads_to"), inArray(findingLinks.findingId, ids)));

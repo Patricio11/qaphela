@@ -743,6 +743,9 @@ inventory for Laravel, the other items of 3F, then 3E.
       *(Built and approved 2026-12-18. One step on Standard and Deep, reads only, as a visitor. An
       answer counts only when it has the form of the thing itself. Of a file of settings only the names are
       kept. Proven on a careless and a fixed copy of one site. No migration, no new image.)*
+      *(Changed 2026-12-19, waiting for review: a server that refuses `.git/HEAD` is asked for `.git/config` too,
+      because some servers hide one file of the folder and not the next. Of the configuration nothing is kept: it
+      can hold the address of the repository with a password in it.)*
 - [x] **Unauthenticated data exposure** *(added 2026-12-17)*:
       pages, API answers and files that show personal, financial, credential or internal information to a visitor
       who is not signed in.
@@ -830,7 +833,7 @@ findings connect. Built after Phase 4A.*
   - A path is rated by its proven steps only, its parts' own severities are listed beside it, and no
     finding's severity is raised because it appears in a path. No CVSS score is made up for a path.
   - Shown as a list of steps with evidence first, and a drawing of the same steps beside it.
-  - *(First part built 2026-12-19, waiting for review. A check declares, with its finding, what the finding gives an
+  - *(First part built and approved 2026-12-19. A check declares, with its finding, what the finding gives an
     attacker and what it needs from one (`facts` on an observation). `lib/engine/paths.ts` joins a gain to a need
     only when both are the very same thing, with the same value, and rates a path by the findings its proven
     links join. One kind of thing so far: the identifier of a record. The access check now also says where a
@@ -840,6 +843,13 @@ findings connect. Built after Phase 4A.*
     evidence and a drawing. Not built yet: other kinds of thing (a session, a role, a secret, a reachable
     address), what the scanners of others report, and sending a missing link back to verification as a test.
     `docs/completed/PHASE_5_PROGRESS.md`.)*
+  - *(Second part built 2026-12-19, waiting for review. Two limits of the first part are gone. A path now goes on
+    through a record that was itself opened without a right: an answer that opens for whoever names it and hands
+    out the identifier of the next record both needs an identifier and gives one, so three findings stand in one
+    path. And a link is no longer called proven or supported once a later scan looked for one of its findings with
+    the same tool and did not see it: it is shown as unproven, with a sentence that says which side is gone, and
+    the path loses its rating. Still not built: the other kinds of thing, the scanners of others, and sending a
+    missing link back to verification.)*
 - [ ] **Impact on the finding page:** what it is, how it was found, the evidence, how it could be
       abused, what it leads to, how to reproduce it safely, how to fix it and how to check the fix. A
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela

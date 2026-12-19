@@ -45,6 +45,15 @@ describe("joining what one finding gives to what another needs", () => {
     expect(older?.about).toBe("Alice was handed the identifier of a record (lockers), and the same one opened the next record. Both findings are verified, but not by the same scan, so the one was not seen being used for the other.");
   });
 
+  it("is unproven when the last scan that looked did not see a finding again, however sure it was", () => {
+    const sentence = (which: string) => `Alice was handed the identifier of a record (lockers), and the same one opened the next record. The last scan that looked did not see ${which} again, so this path may be closed. It stays until the finding is closed or seen again.`;
+    expect(joinFindings([gives("a", "alice", ID, { gone: true }), needs("b", "alice")])[0]).toMatchObject({ state: "unproven", about: sentence("the finding that gives it") });
+    expect(joinFindings([gives("a", "alice"), needs("b", "alice", ID, { gone: true })])[0]).toMatchObject({ state: "unproven", about: sentence("the finding that uses it") });
+    expect(joinFindings([gives("a", "alice", ID, { gone: true }), needs("b", "alice", ID, { gone: true })])[0]).toMatchObject({ state: "unproven", about: sentence("either finding") });
+    // It is said before anything else: a finding that is gone and was never verified is first of all gone.
+    expect(joinFindings([gives("a", "alice", ID, { gone: true, verified: false }), needs("b", "alice")])[0]?.about).toBe(sentence("the finding that gives it"));
+  });
+
   it("is unproven when a finding is not verified, and says which", () => {
     const sentence = (which: string) => `Alice was handed the identifier of a record (lockers), and the same one is named where the next record opens. ${which} verified, so this is a possibility and no more.`;
     expect(joinFindings([gives("a", "alice", ID, { verified: false }), needs("b", "alice")])[0]).toMatchObject({ state: "unproven", about: sentence("The finding that gives it is not") });
@@ -243,25 +252,46 @@ function reported(result: AccessResult): { all: Reported[]; route: (id: string) 
     const one = byPrint.get(draft.fingerprint) ?? { id: draft.fingerprint, verified: draft.verification === "verified", scanId: "scan-1", said: [] };
     if (draft.facts) one.said.push({ reader: as, facts: draft.facts });
     byPrint.set(draft.fingerprint, one);
-    routes.set(draft.fingerprint, new URL(draft.location.value).pathname.replace(/[0-9a-f-]{36}|(?<=\/)\d+$/g, "{id}"));
+    routes.set(draft.fingerprint, `${draft.ruleId === "access:identifier" ? "id at " : ""}${new URL(draft.location.value).pathname.replace(/[0-9a-f-]{36}|(?<=\/)\d+$/g, "{id}")}`);
   }
   return { all: [...byPrint.values()], route: (id) => routes.get(id) ?? "" };
 }
 
 describe("an identifier that an answer hands out", () => {
-  it("is found where it opens a record, joined to that record as proven, and to nothing else", async () => {
+  it("is found where it opens a record, joined to that record as proven, and followed through a record that opened", async () => {
     const { app, result } = await setup();
-    // The key that opened names the locker too. It is a record that was itself opened without a right, and is left to its own finding.
     // The board page hands out the identifiers of the cards, which are there for everybody: no finding of that.
-    expect(found(result)).toEqual(["access:field /api/cards/{id}", "access:identifier /api/board", "access:object /api/keys/{id}", "access:object /lockers/{id}", "access:object /lockers/{id}/log", "access:object /shelves/{id}"]);
-    // The shelf opens as well, and the board shows its number. A number is easy to guess, so nobody needs to be handed one.
+    expect(found(result)).toEqual([
+      "access:field /api/cards/{id}",
+      "access:identifier /api/board",
+      "access:identifier /api/keys/{id}",
+      "access:identifier /lockers/{id}/log",
+      "access:identifier /shelves/{id}",
+      "access:object /api/keys/{id}",
+      "access:object /lockers/{id}",
+      "access:object /lockers/{id}/log",
+      "access:object /shelves/{id}",
+    ]);
+    // The shelf opens by a number, and the board shows the numbers. A number is easy to guess, so nobody needs to be handed one.
     // The hours of a locker name the locker they were asked for: that repeats the address and hands out nothing.
-    expect(handedAt(result)).toEqual(["/api/board"]);
+    // The shelf that opened names the key, and the key that opened names the locker: each hands out the next.
+    // A reader's own log names the neighbour's locker.
+    expect(handedAt(result).sort()).toEqual(["/api/board", "/api/keys/{id}", "/lockers/{id}/log", "/shelves/{id}"]);
     // The board is one route with two answers, and the table asked each reader for the one without lockers. The other was found all the same: the reader got it in the crawl.
-    expect(result.findings.filter(({ draft: one }) => one.ruleId === "access:identifier").every(({ draft: one }) => one.location.value.endsWith("/api/board?with=lockers"))).toBe(true);
+    expect(result.findings.filter(({ draft: one }) => one.ruleId === "access:identifier" && one.location.value.includes("/api/board")).every(({ draft: one }) => one.location.value.endsWith("/api/board?with=lockers"))).toBe(true);
 
-    const handed = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier");
+    const handed = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier" && draft.location.value.includes("/api/board"));
     expect(handed.map(({ as, draft }) => `${as} ${draft.facts?.gives?.[0]?.value}`).sort()).toEqual([`alice ${PATHS_USERS.bob.locker}`, `bob ${PATHS_USERS.alice.locker}`]);
+    // The board is for every customer: nothing was needed to read it.
+    expect(handed.every(({ draft }) => draft.facts?.needs === undefined && !draft.description.includes("opened without a right"))).toBe(true);
+    // The key was a record of bob that alice opened by naming it. What it hands out, it hands to who had the key's identifier.
+    const through = result.findings.find(({ draft, as }) => draft.ruleId === "access:identifier" && draft.location.value.includes("/api/keys/") && as === "alice")?.draft;
+    expect(through?.facts).toEqual({ gives: [{ kind: "identifier", value: PATHS_USERS.bob.locker, of: "lockers" }], needs: [{ kind: "identifier", value: PATHS_USERS.bob.key, of: "keys" }] });
+    expect(through?.description).toContain("This answer is itself a record that alice (customer) opened without a right (another finding), so a reader has to name that record first.");
+    // Alice's own log hands her the locker of bob. Bob opened that log too, without a right, but alice needed nothing to read what is hers.
+    const own = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier" && draft.location.value.endsWith("/log"));
+    expect(own.map(({ as, draft }) => `${as} at ${new URL(draft.location.value).pathname.split("/")[2] === PATHS_USERS.alice.locker ? "alice" : "bob"}'s log, needs ${JSON.stringify(draft.facts?.needs)}`).sort()).toEqual(["alice at alice's log, needs undefined", "bob at bob's log, needs undefined"]);
+    expect(own.every(({ draft }) => !draft.description.includes("opened without a right"))).toBe(true);
     const [{ draft } = { draft: undefined }] = handed.filter(({ as }) => as === "alice");
     expect(draft).toMatchObject({
       title: "An answer hands out the identifier that opens another account's record",
@@ -270,7 +300,6 @@ describe("an identifier that an answer hands out", () => {
       verification: "verified",
       cwe: "CWE-200",
       category: "access_control",
-      facts: { gives: [{ kind: "identifier", value: PATHS_USERS.bob.locker, of: "lockers" }] },
       severityReasons: ["The identifier of a record of bob was returned to alice.", "An identifier is not a secret, and by itself it opens nothing.", "Here it is all that a reader needs: /lockers/{id} gives the record to whoever names it."],
     });
     expect(draft?.description).toBe(
@@ -284,7 +313,7 @@ describe("an identifier that an answer hands out", () => {
     for (const kept of [PATHS_STRANGER.locker, PATHS_USERS.alice.locker, "kettle", "dave"]) expect(evidence?.response).not.toContain(kept);
     expect(evidence?.request).toContain("(the session of alice)");
 
-    // Every record that opened says what it needed. The key's identifier is handed out nowhere.
+    // Every record that opened says what it needed.
     const opened = result.findings.filter(({ draft: one }) => one.ruleId === "access:object");
     expect(opened.every(({ draft: one }) => one.facts?.needs?.length === 1 && one.facts.gives === undefined)).toBe(true);
     expect(opened.map(({ draft: one }) => one.facts?.needs?.[0]?.of).sort()).toEqual(["keys", "keys", "lockers", "lockers", "lockers", "lockers", "shelves", "shelves"]);
@@ -293,12 +322,30 @@ describe("an identifier that an answer hands out", () => {
 
     const { all, route } = reported(result);
     const links = joinFindings(all);
-    // One identifier, two things it opens: two links and two paths. Nothing leads to the key.
-    expect(links.map((one) => `${route(one.fromId)} > ${route(one.toId)} ${one.state}`).sort()).toEqual(["/api/board > /lockers/{id} proven", "/api/board > /lockers/{id}/log proven"]);
+    // One identifier opens two things: two links. Nothing leads to the shelf, which opens by a number, and nothing to the card.
+    expect(links.map((one) => `${route(one.fromId)} > ${route(one.toId)} ${one.state}`).sort()).toEqual([
+      "id at /api/board > /lockers/{id} proven",
+      "id at /api/board > /lockers/{id}/log proven",
+      "id at /api/keys/{id} > /lockers/{id} proven",
+      "id at /api/keys/{id} > /lockers/{id}/log proven",
+      "id at /lockers/{id}/log > /lockers/{id} proven",
+      "id at /lockers/{id}/log > /lockers/{id}/log proven",
+      "id at /shelves/{id} > /api/keys/{id} proven",
+      "id at /shelves/{id} > id at /api/keys/{id} proven",
+    ]);
     const paths = pathsOf(links);
-    expect(paths.map((one) => one.steps.map(route).join(" > ")).sort()).toEqual(["/api/board > /lockers/{id}", "/api/board > /lockers/{id}/log"]);
+    // The longest first: from a shelf with a number that anybody can guess, by way of the key, to the locker.
+    const drawn = paths.map((one) => one.steps.map(route).join(" > "));
+    expect(drawn.slice(0, 2).sort()).toEqual(["id at /shelves/{id} > id at /api/keys/{id} > /lockers/{id}", "id at /shelves/{id} > id at /api/keys/{id} > /lockers/{id}/log"]);
+    expect(drawn.slice(2).sort()).toEqual([
+      "id at /api/board > /lockers/{id}",
+      "id at /api/board > /lockers/{id}/log",
+      "id at /lockers/{id}/log > /lockers/{id}",
+      "id at /lockers/{id}/log > /lockers/{id}/log",
+      "id at /shelves/{id} > /api/keys/{id}",
+    ]);
     const [path] = paths;
-    expect(ratePath(path ?? { steps: [], links: [] }, (id) => (route(id) === "/api/board" ? "low" : "high"))).toBe("high");
+    expect(ratePath(path ?? { steps: [], links: [] }, (id) => (route(id).startsWith("id at") ? "low" : "high"))).toBe("high");
 
     // An identifier that was handed out is compared, and never tried: nobody asked for the stranger's locker or key.
     expect(app.planted.strangerReads).toBe(0);
@@ -318,14 +365,17 @@ describe("an identifier that an answer hands out", () => {
 
   it("is no finding when the record does not open: an identifier alone is nothing", async () => {
     const { result } = await setup({ checked: true });
-    expect(found(result)).toEqual(["access:field /api/cards/{id}", "access:object /api/keys/{id}", "access:object /shelves/{id}"]);
-    expect(joinFindings(reported(result).all)).toEqual([]);
+    // The board and the key still show the locker's identifier. The locker asks whose it is, so that is nothing.
+    expect(found(result)).toEqual(["access:field /api/cards/{id}", "access:identifier /shelves/{id}", "access:object /api/keys/{id}", "access:object /shelves/{id}"]);
+    const { all, route } = reported(result);
+    expect(joinFindings(all).map((one) => `${route(one.fromId)} > ${route(one.toId)} ${one.state}`)).toEqual(["id at /shelves/{id} > /api/keys/{id} proven"]);
   });
 
-  it("is no finding when no answer hands it out, and then the record that opens is joined to nothing", async () => {
+  it("is no finding where no answer hands it out, and then nothing leads from there", async () => {
     const { result } = await setup({ quiet: true });
-    expect(found(result)).toEqual(["access:field /api/cards/{id}", "access:object /api/keys/{id}", "access:object /lockers/{id}", "access:object /lockers/{id}/log", "access:object /shelves/{id}"]);
-    expect(joinFindings(reported(result).all)).toEqual([]);
+    expect(handedAt(result).sort()).toEqual(["/api/keys/{id}", "/lockers/{id}/log", "/shelves/{id}"]);
+    const { all, route } = reported(result);
+    expect(joinFindings(all).some((one) => route(one.fromId).includes("/api/board"))).toBe(false);
   });
 
   it("is no finding when the identifier is there once and gone at the second look", async () => {
@@ -350,11 +400,11 @@ describe("an identifier that an answer hands out", () => {
 
   it("is said of a visitor too, when a visitor is handed it", async () => {
     const { result } = await setup({ open: true });
-    const handed = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier");
+    const handed = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier" && draft.location.value.includes("/api/board"));
     expect(handed.map(({ as }) => as ?? "visitor").sort()).toEqual(["alice", "bob", "visitor", "visitor"]);
     const visitor = handed.find(({ as }) => as === null)?.draft;
     expect(visitor?.severityReasons[0]).toMatch(/^The identifier of a record of (alice|bob) was returned without signing in\.$/);
     expect(visitor?.description).toContain("returned to a visitor who is not signed in the identifier");
-    expect(states(joinFindings(reported(result).all))).toHaveLength(2);
+    expect(states(joinFindings(reported(result).all))).toHaveLength(8);
   });
 });

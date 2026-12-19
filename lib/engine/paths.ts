@@ -26,6 +26,8 @@ export interface Reported<S extends Said = Said> {
   scanId: string;
   /** What its observations of that scan declared. */
   said: S[];
+  /** A later scan ran the check that reported it, and did not see it again. It may be repaired. */
+  gone?: boolean;
 }
 
 export interface Link {
@@ -50,6 +52,10 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function judge(from: Reported, gave: Said, to: Reported, needed: Said, fact: Fact): Pick<Link, "state" | "about"> {
   const handed = `${capital(name(gave.reader))} was handed ${thing(fact)}`;
+  if (from.gone || to.gone) {
+    const which = from.gone && to.gone ? "either finding" : from.gone ? "the finding that gives it" : "the finding that uses it";
+    return { state: "unproven", about: `${handed}, and the same one opened the next record. The last scan that looked did not see ${which} again, so this path may be closed. It stays until the finding is closed or seen again.` };
+  }
   if (!from.verified || !to.verified) {
     const which = !from.verified && !to.verified ? "Neither finding is" : !from.verified ? "The finding that gives it is not" : "The finding that uses it is not";
     return { state: "unproven", about: `${handed}, and the same one is named where the next record opens. ${which} verified, so this is a possibility and no more.` };

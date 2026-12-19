@@ -1,7 +1,8 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
-import { CATEGORIES, type Category, type Evidence, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
+import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import { witness } from "@/lib/engine/paths";
+import { type Declared, reportedFindings } from "@/lib/scan/paths";
 import type { Db } from "./client";
 import { accessRoutes, accessRules, exchanges, findingLinks, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
@@ -414,30 +415,19 @@ export async function attackPaths(db: Db, projectId: string) {
   const links = rows.map((row) => ({ ...row, state: row.state ?? ("unproven" as const), about: row.about ?? "" }));
   const ids = [...new Set(links.flatMap((link) => [link.fromId, link.toId]))];
   if (ids.length === 0) return { links: [], steps: [] };
-  const [found, said] = await Promise.all([
-    db
-      .select({ id: findings.id, title: findings.title, severity: findings.severity, verification: findings.verification, status: findings.status, location: findings.location, targetName: targets.name, lastSeenAt: scans.queuedAt, scanId: findings.lastSeenScanId })
-      .from(findings)
-      .innerJoin(targets, eq(targets.id, findings.targetId))
-      .innerJoin(scans, eq(scans.id, findings.lastSeenScanId))
-      .where(inArray(findings.id, ids)),
-    // What the check saw when it declared what the finding gives or needs, in the scan that saw it last.
-    db
-      .select({ findingId: observations.findingId, evidence: observations.evidence, reader: observations.identity, ruleId: observations.ruleId, facts: observations.facts })
-      .from(observations)
-      .innerJoin(findings, and(eq(findings.id, observations.findingId), eq(findings.lastSeenScanId, observations.scanId)))
-      .where(and(inArray(observations.findingId, ids), not(isNull(observations.facts))))
-      .orderBy(observations.findingId, desc(observations.createdAt)),
-  ]);
-  const reported = (id: string) => {
-    const one = found.find((each) => each.id === id);
-    return { id, verified: one?.verification === "verified", scanId: one?.scanId ?? "", said: said.flatMap((each) => (each.findingId === id && each.facts ? [{ ...each, facts: each.facts }] : [])) };
-  };
-  // The two observations that the sentence of a link is about, so that the page shows those and no others.
-  const shown = (one: { evidence: Evidence; reader: string | null; ruleId: string } | undefined) => (one ? { evidence: one.evidence, reader: one.reader, ruleId: one.ruleId } : null);
+  const found = await db
+    .select({ id: findings.id, title: findings.title, severity: findings.severity, verification: findings.verification, status: findings.status, location: findings.location, targetName: targets.name, targetId: findings.targetId, lastSeenAt: scans.queuedAt })
+    .from(findings)
+    .innerJoin(targets, eq(targets.id, findings.targetId))
+    .innerJoin(scans, eq(scans.id, findings.lastSeenScanId))
+    .where(inArray(findings.id, ids));
+  // The same reading as when the links were made, so that the page shows the two observations that the sentence of a link is about.
+  const reported = (await Promise.all([...new Set(found.map((one) => one.targetId))].map((targetId) => reportedFindings(db, targetId)))).flat();
+  const shown = (one: Declared | undefined) => (one ? { evidence: one.evidence, reader: one.reader, ruleId: one.ruleId } : null);
   return {
     links: links.map((link) => {
-      const pair = witness(reported(link.fromId), reported(link.toId));
+      const [from, to] = [reported.find((one) => one.id === link.fromId), reported.find((one) => one.id === link.toId)];
+      const pair = from && to ? witness(from, to) : null;
       return { ...link, gave: shown(pair?.gave), needed: shown(pair?.needed) };
     }),
     steps: found,

@@ -127,13 +127,15 @@ export interface Handed {
   /** The route that gives the record to whoever names it. */
   opens: string;
   answer: Answer;
+  /** Set when the answer is itself a record that this reader opened without a right: the identifier that named it. */
+  through?: Identifier;
 }
 
 /**
  * An answer gave a reader the identifier of a record that is not theirs, and that record opens for
  * whoever names it. By itself an identifier is no secret. It is a finding only beside the missing check.
  */
-export function identifierDraft({ request, reader: asked, owner, id, opens, answer }: Handed): ObservationDraft {
+export function identifierDraft({ request, reader: asked, owner, id, opens, answer, through }: Handed): ObservationDraft {
   const masked = maskedBody(answer.body, [id.value]);
   const of = collectionOf(opens);
   return {
@@ -153,11 +155,12 @@ export function identifierDraft({ request, reader: asked, owner, id, opens, answ
     ],
     confidence: "high",
     verification: "verified",
-    facts: { gives: [{ kind: "identifier", value: id.value, of }] },
+    facts: { gives: [{ kind: "identifier", value: id.value, of }], ...(through ? { needs: [{ kind: "identifier" as const, value: through.value, of: collectionOf(request.route) }] } : {}) },
     description: [
       `${request.route} returned to ${reader(asked)} the identifier of a record of ${owner.label}.`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
       ` With that identifier, ${opens} returns the record, because the server does not check whose it is. The identifier is hard to guess, so an answer like this one is where a reader gets it.`,
+      through ? ` This answer is itself a record that ${reader(asked)} opened without a right (another finding), so a reader has to name that record first.` : "",
       " It happened twice, and a request for something that does not exist did not show it.",
     ].join(""),
     remediation: `Repair the missing check at ${opens} first: then the identifier opens nothing. After that, return an identifier only to who may use it, or leave it out of this answer.`,
