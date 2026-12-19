@@ -813,7 +813,7 @@ findings connect. Built after Phase 4A.*
       profile: `sqlmap` at its lowest risk settings, detection only, no data read. Exposed files:
       a second fetch and a content check. The result sets `verification` to verified or refuted,
       and the verifier's own evidence is stored as an observation.
-      *(First part built 2026-12-18, waiting for review: the stage itself, a second fetch for files, and a
+      *(First part built 2026-12-18 and approved 2026-12-19: the stage itself, a second fetch for files, and a
       browser for a script in the address. One step, last on Standard and Deep (`lib/engine/verify.ts`). A
       file that a scanner said is handed out is fetched again and judged by its form: a git configuration,
       a file of settings, an OpenAPI specification, Prometheus metrics. A page that ZAP said reflects a script
@@ -830,6 +830,16 @@ findings connect. Built after Phase 4A.*
   - A path is rated by its proven steps only, its parts' own severities are listed beside it, and no
     finding's severity is raised because it appears in a path. No CVSS score is made up for a path.
   - Shown as a list of steps with evidence first, and a drawing of the same steps beside it.
+  - *(First part built 2026-12-19, waiting for review. A check declares, with its finding, what the finding gives an
+    attacker and what it needs from one (`facts` on an observation). `lib/engine/paths.ts` joins a gain to a need
+    only when both are the very same thing, with the same value, and rates a path by the findings its proven
+    links join. One kind of thing so far: the identifier of a record. The access check now also says where a
+    reader is handed the identifier of a record that opens for whoever names it (`access:identifier`, low), and
+    that finding is joined to the record it opens: proven when one scan saw the same reader handed it and use
+    it. The links are written after every scan, and `/findings/paths` shows each path as steps with their
+    evidence and a drawing. Not built yet: other kinds of thing (a session, a role, a secret, a reachable
+    address), what the scanners of others report, and sending a missing link back to verification as a test.
+    `docs/completed/PHASE_5_PROGRESS.md`.)*
 - [ ] **Impact on the finding page:** what it is, how it was found, the evidence, how it could be
       abused, what it leads to, how to reproduce it safely, how to fix it and how to check the fix. A
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela

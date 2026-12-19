@@ -100,7 +100,7 @@ and nothing more is sent to a target.
   them yet beside our own check, so those two lines are proven by unit tests only. ZAP's rule for a hidden file
   (40035) was seen in a whole scan.
 
-## The verification stage, first part (built 2026-12-18, waiting for review)
+## The verification stage, first part (built 2026-12-18, approved 2026-12-19)
 
 A scanner matches a text. "A script that I sent came back in the page." "This address answered with a git
 configuration." Before anyone calls that confirmed, a second method tests the claim itself: is the answer really such
@@ -202,3 +202,124 @@ a file, did the script really run in a browser. No migration, no new image, and 
   finding again and so does not test it: the verdict of the Deep scan stays, with the date of its evidence.
 - **The forms are narrow on purpose.** A git configuration without one of the usual settings, or a specification
   in a form the check does not know, is refuted though it is real.
+
+## Attack paths, first part (built 2026-12-19, waiting for review)
+
+A list of findings does not say that one of them is what makes another one usable. crAPI showed it in Phase 3: a
+vehicle opens for whoever names it, its identifier is hard to guess, and the forum hands that identifier to every
+customer. Two facts, and the scan did not join them. Now a check says what its finding gives and what it needs,
+and a path is the one joined to the other. One migration (`0017_attack_paths`): a column `facts` on `observations`
+and a column `state` on `finding_links`. No new step, no new image.
+
+### What was decided
+
+- **The checks declare, the engine only compares.** A check writes with its finding what the finding gives an
+  attacker and what it needs from one (`facts`). `lib/engine/paths.ts` joins a gain to a need when both are the
+  same kind of thing with the same value, and for no other reason: not the same target, not the same category,
+  not addresses that look alike. No AI decides a link.
+- **Three states, kept apart.**
+  - Proven: both findings are verified, one scan saw both, and the reader who was handed the thing is the one
+    who used it. What a visitor is handed, everybody has.
+  - Supported: both findings are verified, and the join was not seen. Another reader used it, or another scan
+    saw it.
+  - Unproven: one of the two findings is not verified.
+- **No severity moves.** A finding keeps its own severity whether it is in a path or not. A path is rated by the
+  highest severity among the findings that its proven links join. A path without a proven link has no rating.
+  No CVSS score is made up for a path.
+- **An identifier by itself is no finding.** That an answer shows the identifier of somebody's record is reported
+  only when that record opens for whoever names it. Then it is rated low, on its own merit: it is no secret, and
+  here it is all that a reader needs.
+- **Only identifiers that are hard to guess.** A counting number needs no answer to hand it out.
+- **Compared, never tried.** The check looks for the identifier in answers it already has. It asks for nothing
+  with an identifier that it was handed, so the record of a real customer is never asked for.
+- **A value shorter than 8 characters joins nothing.** It is too likely to be the same by chance.
+
+### What was built
+
+- **`facts` on an observation:** `gives` and `needs`, each a list of `{ kind, value, of }`. One kind so far,
+  `identifier`. Who held or used it is the reader of the observation.
+- **The access check declares both ends** (`lib/engine/access.ts`, `access-findings.ts`):
+  - A record that opened for somebody it does not belong to (`access:object`) needs the identifier that named it.
+  - New, `access:identifier`, "An answer hands out the identifier that opens another account's record". After the
+    table is made, each such identifier is looked for in what the same reader, and a visitor, were already
+    given at other addresses. It has to be there twice, and an address that does not exist must not show it.
+    The evidence keeps the identifier and masks every other value of the answer.
+  - Not looked at: an answer that repeats its own address, and a record that was itself opened without a right.
+- **The links** (`lib/scan/paths.ts`): after every scan, rows of the kind "leads_to" in `finding_links`, with the
+  state and a sentence. Worked out again from every finding of the target, from what the scan that saw each one
+  last declared.
+- **The paths** (`pathsOf`): each chain of links as long as it goes, no finding twice, the surest first. 50 paths
+  and 6 steps at most.
+- **The screens.** `/findings/paths`: each path with its steps, the evidence of each first, the sentence of each
+  link, and a drawing beside it. A panel "What it leads to" on the page of a finding in a path.
+  - The evidence under a step is the observation that the sentence of the link is about (`witness`): when the
+    sentence says "Bob was handed", the request shown is Bob's. Of several readers that are as sure, a visitor
+    comes first and then the first by name, so the page shows the same two every time.
+  - The first run of the whole scan showed the sentence of one reader over the evidence of another. Both were
+    true. It was changed all the same, and that is why the pair is chosen in one place now.
+
+### How it was proven
+
+- 27 unit tests (`tests/unit/paths.test.ts`), on a planted app (`tests/fixtures/paths-app.mjs`):
+  - **The board hands out each writer's locker, and the locker opens for whoever names it.** The board is one
+    route with two answers, and the table asks for the one without lockers: the other is found all the same,
+    because the reader got it in the crawl. One finding of the
+    identifier, joined as proven to the locker and to its log, which the same identifier opens: two paths.
+  - **The key opens too, and nobody is handed its identifier.** It is joined to nothing. This is the pair of
+    unrelated findings of the roadmap.
+  - **The shelf opens by a number that the board also shows.** A number is easy to guess: no finding of it.
+  - **A card is shared on purpose,** and the hours of a locker repeat the address they were asked at: no finding.
+  - **Three other copies:** the locker asks whose it is (nothing is handed out that matters), the board shows
+    nobody's locker but the reader's (the locker is joined to nothing), a visitor may read the board (said of a
+    visitor too).
+  - An identifier that is gone at the second look, an address that does not exist and shows it too, and a
+    control that could not be asked: no finding.
+  - The app counted no request for the locker, the key or the shelf of the customer who is not a test account.
+  - Where an identifier is found, the check sends two requests more for each reader: the second look and the
+    control. A reader who never got an address is not asked for it.
+- 51 safeguards were broken on purpose, one at a time. A test failed for 42 at first.
+  - Two were checks that did nothing and are gone: a limit of 20 findings beside the request limit of the step,
+    and "the same route" beside "an answer that repeats its own address".
+  - For six a case was missing and was added: the surest link when it is looked at first, the longer path
+    first, the shelf with its number, the hours that repeat the address, an empty value, and which of two
+    readers is shown when both are as sure.
+  - One showed a gap. An answer that a reader got in the crawl, and that the table did not ask for again, was
+    not searched. It is now, and the board with two answers is its case.
+  - Then: 51 broken, 51 caught.
+- `tests/e2e/phase5-paths.spec.ts`, whole Standard scans of two copies of the planted app, signed in as two
+  customers: 4 of 4 pass.
+  - The open copy: the same findings as the unit test, two links, both proven, and the key joined to nothing.
+    The identifier is rated low and what it opens high, as each check said by itself. The app counted no request
+    for anything of the customer who is not a test account, and nothing of that customer was kept.
+  - The open copy again: the same two links, none twice.
+  - The checked copy: no finding of an identifier and no link.
+  - The first run failed on the planted app, not on the scan: its sign-in check answered a visitor with 200, and
+    the sign-in step refused it, as it should.
+- **crAPI** (`tests/e2e/crapi.spec.ts`, 3 of 3 pass). The scan's own words: "/community/api/v2/community/posts/recent
+  > /identity/api/v2/vehicle/{id}/location proven. [The customer] was handed the identifier of a record (vehicle)
+  and used the same one in the next step, in one scan. Nothing else was needed." This is challenge 4 joined to
+  challenge 1, which Phase 3 had missed, and the line "crAPI's leaked vehicle id" of the roadmap.
+- Phase 3B's whole scans (`tests/e2e/phase3b.spec.ts`) pass 7 of 7 on the second run. In the first run the crawl
+  as the third account hung for 30 minutes, before the access check started, and the test gave up.
+- `npm run check` passes: 1157 unit tests in 54 files, and a clean build.
+- **Not run again on this code:** the other 24 files of whole-scan tests, and Juice Shop.
+- The 25 unit tests of the access check pass unchanged: no finding of an identifier on the app of Phase 3B, whose
+  records are named by numbers and words.
+
+### What it still cannot do
+
+- **One kind of thing.** Only an identifier that the access check itself saw handed out and used. A session, a
+  role, a secret in a file, a reachable inner address: none declares anything yet.
+- **Nothing that the scanners of others report is in a path.** ZAP, nuclei and the rest declare nothing.
+- **A missing link is not sent back to verification as a test.** A supported link stays supported until a scan
+  happens to see the same reader at both ends.
+- **A chain through a record that was itself opened without a right is not followed.** A key that opens and names
+  a locker is left to its own finding.
+- **Only where test accounts are signed in.** The access check runs with identities and their private texts.
+  Without them there is no path.
+- **An identifier that is easy to guess is never said to be handed out,** though an answer that lists the
+  numbers of others still saves an attacker the guessing.
+- **Only answers that the table or the crawl gave the reader are searched.** A page that nothing links to is not.
+- **A path stays while its findings stay.** A finding that a later scan did not see again keeps its links, as
+  supported, until it is closed or seen again.
+- **The paths of a project are on one page,** not yet on the scan's page or in a report.

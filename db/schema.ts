@@ -28,7 +28,9 @@ import type {
   FindingLocation,
   FindingStatus,
   IdentityKind,
+  Facts,
   LinkKind,
+  LinkState,
   Profile,
   ScanKind,
   ScanStatus,
@@ -618,6 +620,8 @@ export const observations = pgTable(
     evidence: jsonb("evidence").$type<Evidence>().notNull(),
     /** The label of the identity it was seen as. Null: nobody was signed in. */
     identity: text("identity"),
+    /** What the check declared for attack paths: what the finding gives and what it needs. Null: nothing. */
+    facts: jsonb("facts").$type<Facts>(),
     createdAt: at("created_at").notNull(),
   },
   (t) => [index("observations_finding_idx").on(t.findingId), index("observations_scan_idx").on(t.scanId)],
@@ -632,6 +636,8 @@ export const findingLinks = pgTable(
     kind: text("kind").$type<LinkKind>().notNull(),
     /** For "duplicates": which weakness the two are, in words (`lib/engine/same-weakness.ts`). */
     about: text("about"),
+    /** For "leads_to": how sure the link is (`lib/engine/paths.ts`). Null for every other kind. */
+    state: text("state").$type<LinkState>(),
     createdAt: at("created_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.findingId, t.relatedFindingId, t.kind] }), index("finding_links_related_idx").on(t.relatedFindingId)],

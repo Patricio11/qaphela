@@ -185,6 +185,15 @@ test("a scan signed in as both, with the recovery that has no limit", async ({ p
   expect.soft(places, "challenge 1, the vehicle of another").toContain("/location");
   expect.soft(places, "challenge 2, the report of another").toContain("mechanic_report");
   expect.soft(places, "the order of another").toContain("/shop/orders/");
+  // Challenge 4 joined to challenge 1 (Phase 5): the forum hands every customer the identifier of the writer's vehicle,
+  // and that identifier is what opens the vehicle. One proven path, made of what the scan itself saw.
+  const links = await query<{ a: string; b: string; state: string; about: string }>(
+    "select a.location->>'value' as a, b.location->>'value' as b, l.state, l.about from finding_links l join findings a on a.id = l.finding_id join findings b on b.id = l.related_finding_id where l.kind = 'leads_to' and a.target_id = $1",
+    [target?.id],
+  );
+  const route = (url: string) => new URL(url).pathname.replace(/[0-9a-f-]{36}/g, "{id}");
+  for (const link of links) console.log(`path  ${route(link.a)} > ${route(link.b)}  ${link.state}. ${link.about}`);
+  expect.soft(links.map((link) => `${route(link.a)} > ${route(link.b)} ${link.state}`), "the vehicle id in the forum, joined to the vehicle").toContain("/community/api/v2/community/posts/recent > /identity/api/v2/vehicle/{id}/location proven");
   // Challenge 3: four figures, and as many attempts as anybody likes.
   const facts = await recoveryOf(id);
   expect.soft(facts?.worked, facts?.notes.join(" ")).toBe(true);

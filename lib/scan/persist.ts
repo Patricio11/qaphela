@@ -115,6 +115,7 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         toolSeverity: draft.toolSeverity,
         evidence: draft.evidence,
         identity: seenAs,
+        facts: draft.facts ?? null,
         createdAt: now,
       });
       result.observations++;

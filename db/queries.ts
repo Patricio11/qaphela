@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
-import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
+import { CATEGORIES, type Category, type Evidence, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
+import { witness } from "@/lib/engine/paths";
 import type { Db } from "./client";
 import { accessRoutes, accessRules, exchanges, findingLinks, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
@@ -323,7 +324,7 @@ export async function findingDetail(db: Db, findingId: string) {
     .where(eq(findings.id, findingId))
     .limit(1);
   if (!row) return null;
-  const [evidence, history, scanRows, [seen], behind, inFront] = await Promise.all([
+  const [evidence, history, scanRows, [seen], behind, inFront, leadsTo, ledFrom] = await Promise.all([
     db
       .selectDistinctOn([observations.tool, observations.ruleId], {
         tool: observations.tool,
@@ -353,6 +354,18 @@ export async function findingDetail(db: Db, findingId: string) {
       .innerJoin(findings, eq(findings.id, findingLinks.relatedFindingId))
       .where(and(eq(findingLinks.kind, "duplicates"), eq(findingLinks.findingId, findingId)))
       .orderBy(asc(findings.createdAt)),
+    db
+      .select({ id: findings.id, title: findings.title, severity: findings.severity, location: findings.location, about: findingLinks.about, state: findingLinks.state })
+      .from(findingLinks)
+      .innerJoin(findings, eq(findings.id, findingLinks.relatedFindingId))
+      .where(and(eq(findingLinks.kind, "leads_to"), eq(findingLinks.findingId, findingId)))
+      .orderBy(asc(findings.createdAt)),
+    db
+      .select({ id: findings.id, title: findings.title, severity: findings.severity, location: findings.location, about: findingLinks.about, state: findingLinks.state })
+      .from(findingLinks)
+      .innerJoin(findings, eq(findings.id, findingLinks.findingId))
+      .where(and(eq(findingLinks.kind, "leads_to"), eq(findingLinks.relatedFindingId, findingId)))
+      .orderBy(asc(findings.createdAt)),
   ]);
   // What the other tools said of the same weakness: their own words, their own severity and their own evidence.
   const others = behind.length === 0 ? [] : await db.select({ id: findings.id, title: findings.title, severity: findings.severity }).from(findings).where(inArray(findings.id, behind.map((b) => b.id))).orderBy(asc(findings.createdAt));
@@ -369,6 +382,9 @@ export async function findingDetail(db: Db, findingId: string) {
     ...row,
     /** The findings this one stands behind. When there is one, this finding is not in the list by itself. */
     inFront,
+    /** Attack paths: the findings that need what this one gives, and the ones that give what this one needs. */
+    leadsTo,
+    ledFrom,
     /** The findings that stand behind this one. */
     sameWeakness: others.map((other) => ({
       ...other,
@@ -385,6 +401,50 @@ export async function findingDetail(db: Db, findingId: string) {
 }
 
 export type FindingDetail = NonNullable<Awaited<ReturnType<typeof findingDetail>>>;
+
+/**
+ * The attack paths of a project: every link between two findings, and what a page needs to show the
+ * findings they join. The paths themselves are put together by `pathsOf` (`lib/engine/paths.ts`).
+ */
+export async function attackPaths(db: Db, projectId: string) {
+  const rows = await db
+    .select({ fromId: findingLinks.findingId, toId: findingLinks.relatedFindingId, state: findingLinks.state, about: findingLinks.about })
+    .from(findingLinks)
+    .where(and(eq(findingLinks.projectId, projectId), eq(findingLinks.kind, "leads_to")));
+  const links = rows.map((row) => ({ ...row, state: row.state ?? ("unproven" as const), about: row.about ?? "" }));
+  const ids = [...new Set(links.flatMap((link) => [link.fromId, link.toId]))];
+  if (ids.length === 0) return { links: [], steps: [] };
+  const [found, said] = await Promise.all([
+    db
+      .select({ id: findings.id, title: findings.title, severity: findings.severity, verification: findings.verification, status: findings.status, location: findings.location, targetName: targets.name, lastSeenAt: scans.queuedAt, scanId: findings.lastSeenScanId })
+      .from(findings)
+      .innerJoin(targets, eq(targets.id, findings.targetId))
+      .innerJoin(scans, eq(scans.id, findings.lastSeenScanId))
+      .where(inArray(findings.id, ids)),
+    // What the check saw when it declared what the finding gives or needs, in the scan that saw it last.
+    db
+      .select({ findingId: observations.findingId, evidence: observations.evidence, reader: observations.identity, ruleId: observations.ruleId, facts: observations.facts })
+      .from(observations)
+      .innerJoin(findings, and(eq(findings.id, observations.findingId), eq(findings.lastSeenScanId, observations.scanId)))
+      .where(and(inArray(observations.findingId, ids), not(isNull(observations.facts))))
+      .orderBy(observations.findingId, desc(observations.createdAt)),
+  ]);
+  const reported = (id: string) => {
+    const one = found.find((each) => each.id === id);
+    return { id, verified: one?.verification === "verified", scanId: one?.scanId ?? "", said: said.flatMap((each) => (each.findingId === id && each.facts ? [{ ...each, facts: each.facts }] : [])) };
+  };
+  // The two observations that the sentence of a link is about, so that the page shows those and no others.
+  const shown = (one: { evidence: Evidence; reader: string | null; ruleId: string } | undefined) => (one ? { evidence: one.evidence, reader: one.reader, ruleId: one.ruleId } : null);
+  return {
+    links: links.map((link) => {
+      const pair = witness(reported(link.fromId), reported(link.toId));
+      return { ...link, gave: shown(pair?.gave), needed: shown(pair?.needed) };
+    }),
+    steps: found,
+  };
+}
+
+export type AttackPaths = Awaited<ReturnType<typeof attackPaths>>;
 
 /** A scan's site map, in the order it was stored. */
 export async function scanSiteMap(db: Db, scanId: string): Promise<SiteMapEntry[]> {

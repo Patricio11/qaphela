@@ -116,6 +116,17 @@ const NO_SUCH: Record<IdKind, (value: string) => string> = {
   name: () => "qaphela-no-such-record",
 };
 
+/** What kind of record a route is about: `/api/v1/invoices/{id}` and `/api/v2/invoices/{id}` are both about invoices. */
+export function collectionOf(route: string): string {
+  const parts = (route.split("?")[0] ?? "").replace(/\.json$/, "").split("/").filter(Boolean);
+  return parts[parts.lastIndexOf("{id}") - 1] ?? parts.at(-1) ?? "";
+}
+
+/** Whether a text holds an identifier as a whole, not as a part of a longer one. */
+export function holdsId(body: string, value: string): boolean {
+  return value !== "" && new RegExp(`(?<![0-9a-z-])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![0-9a-z-])`, "i").test(body);
+}
+
 /** The same request for a record that does not exist. With no identifier in it: an address beside it that does not exist. */
 export function missingRequest(request: ReadRequest, ids: Identifier[]): ReadRequest {
   const parsed = new URL(request.url);

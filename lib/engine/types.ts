@@ -48,8 +48,35 @@ export type Profile = (typeof PROFILES)[number];
 export const IDENTITY_KINDS = ["form", "json", "browser", "header", "cookie"] as const;
 export type IdentityKind = (typeof IDENTITY_KINDS)[number];
 
-export const LINK_KINDS = ["correlates", "confirms", "duplicates"] as const;
+/** `leads_to`: what the first finding gives is what the second needs (`lib/engine/paths.ts`). */
+export const LINK_KINDS = ["correlates", "confirms", "duplicates", "leads_to"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
+
+/**
+ * How sure a link of an attack path is. `proven`: a check showed what the first finding gives being used
+ * in the second. `supported`: both findings are verified, the join is not. `unproven`: the rest.
+ */
+export const LINK_STATES = ["proven", "supported", "unproven"] as const;
+export type LinkState = (typeof LINK_STATES)[number];
+
+/** What an attacker can hold. Only what a check can compare exactly is in the list. */
+export const FACT_KINDS = ["identifier"] as const;
+export type FactKind = (typeof FACT_KINDS)[number];
+
+/** One thing a finding gives an attacker, or needs from one. */
+export interface Fact {
+  kind: FactKind;
+  /** The thing itself, as it was seen. Two facts are about the same thing only when this is the same. */
+  value: string;
+  /** What it names, in a word of the address: "vehicle". For the sentence only. */
+  of?: string;
+}
+
+/** What an observation declares for attack paths. Who held or used it is the observation's own reader. */
+export interface Facts {
+  gives?: Fact[];
+  needs?: Fact[];
+}
 
 export const SITE_MAP_KINDS = ["page", "api", "form", "script", "asset", "other"] as const;
 export type SiteMapKind = (typeof SITE_MAP_KINDS)[number];
@@ -145,4 +172,6 @@ export interface ObservationDraft {
   knownExploited?: KnownExploited | null;
   /** For a finding of a package: whether the source imports it. Absent: it could not be told, or was not looked at. */
   imported?: ImportedUse;
+  /** What it gives an attacker and what it needs from one, as the check saw it. Absent: it declares nothing. */
+  facts?: Facts;
 }

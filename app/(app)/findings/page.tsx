@@ -29,7 +29,11 @@ export default async function FindingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <TopBar title="Findings" />
+      <TopBar title="Findings">
+        <Link href="/findings/paths" className="font-medium whitespace-nowrap">
+          Attack paths
+        </Link>
+      </TopBar>
       <Page>
         {facets.total === 0 ? (
           <Panel className="p-5">

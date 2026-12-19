@@ -195,8 +195,9 @@ login screen until Phase 11.
   - Trivy 0.69.4 to 0.69.6 were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23). The image is pinned
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
-  Built and approved 2026-12-18: one weakness that several tools reported is shown once. Built 2026-12-18 and
-  waiting for review: the first part of the verification stage. What to know before changing it:
+  Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
+  the verification stage (2026-12-19). Built 2026-12-19 and waiting for review: the first part of attack paths.
+  What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
     until a person adds it to a line.
@@ -218,6 +219,17 @@ login screen until Phase 11.
     two numbers made for that one page. A script without such a call is not sent at all. A page is loaded in a
     browser on Deep only, as a visitor, in a container that has no way out but the proxy. The page is never
     written to a log.
+  - **Two findings are joined in an attack path only when a check saw one give exactly what the other needs**
+    (`lib/engine/paths.ts`): the same kind of thing with the same value, both declared by the checks themselves
+    in `facts` on their observations. Nothing is joined because it is on the same target, of the same category
+    or at an address that looks alike. No AI decides a link.
+  - **Proven, supported, unproven are kept apart.** Proven: one scan saw a reader handed the thing and the same
+    reader use it (what a visitor is handed, everybody has). Supported: both findings are verified, the join is
+    not. Being in a path never changes a finding's severity, and a path is rated by its proven links only.
+  - **An identifier that was handed out is compared and never tried.** The access check looks for it in answers
+    it already has, and only for identifiers that are hard to guess. It asks for nothing with it.
+  - The links are rows in `finding_links` with the kind "leads_to", worked out again after each scan
+    (`lib/scan/paths.ts`). Every query on `finding_links` has to name the kind it means.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

@@ -1,5 +1,5 @@
 import type { Answer, Subject } from "./access";
-import { type Identifier, type IdKind, maskedBody, type ReadRequest } from "./access-parts";
+import { collectionOf, type Identifier, type IdKind, maskedBody, type ReadRequest } from "./access-parts";
 import { fingerprint } from "./fingerprint";
 import type { ObservationDraft } from "./types";
 
@@ -99,6 +99,8 @@ export function leakDraft({ kind, request, owner, viewer, answer, markers, refus
     ],
     confidence: "high",
     verification: "verified",
+    // To open a record by its name, the name is what a reader needs.
+    ...(kind === "object" && id ? { facts: { needs: [{ kind: "identifier" as const, value: id.value, of: collectionOf(request.route) }] } } : {}),
     description: [
       `${owner.label}'s private text came back to ${reader(viewer)} at ${request.route}. ${KIND_TEXT[kind].what}`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
@@ -112,6 +114,59 @@ export function leakDraft({ kind, request, owner, viewer, answer, markers, refus
       request: requestText(request, viewer),
       response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", masked.text, "", `(Every value but ${owner.label}'s private text is masked and was not stored.)`].join("\n"),
       highlight: markers[0],
+    },
+  };
+}
+
+export interface Handed {
+  /** The address whose answer holds the identifier. */
+  request: TestedRequest;
+  reader: Subject;
+  owner: Subject;
+  id: Identifier;
+  /** The route that gives the record to whoever names it. */
+  opens: string;
+  answer: Answer;
+}
+
+/**
+ * An answer gave a reader the identifier of a record that is not theirs, and that record opens for
+ * whoever names it. By itself an identifier is no secret. It is a finding only beside the missing check.
+ */
+export function identifierDraft({ request, reader: asked, owner, id, opens, answer }: Handed): ObservationDraft {
+  const masked = maskedBody(answer.body, [id.value]);
+  const of = collectionOf(opens);
+  return {
+    tool: TOOL,
+    ruleId: "access:identifier",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: "access-identifier", url: request.route, method: "GET" }),
+    title: "An answer hands out the identifier that opens another account's record",
+    category: "access_control",
+    cwe: "CWE-200",
+    location: { kind: "url", value: request.url, method: "GET" },
+    severity: "low",
+    severityReasons: [
+      asked.id === null ? `The identifier of a record of ${owner.label} was returned without signing in.` : `The identifier of a record of ${owner.label} was returned to ${asked.label}.`,
+      "An identifier is not a secret, and by itself it opens nothing.",
+      `Here it is all that a reader needs: ${opens} gives the record to whoever names it.`,
+    ],
+    confidence: "high",
+    verification: "verified",
+    facts: { gives: [{ kind: "identifier", value: id.value, of }] },
+    description: [
+      `${request.route} returned to ${reader(asked)} the identifier of a record of ${owner.label}.`,
+      masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
+      ` With that identifier, ${opens} returns the record, because the server does not check whose it is. The identifier is hard to guess, so an answer like this one is where a reader gets it.`,
+      " It happened twice, and a request for something that does not exist did not show it.",
+    ].join(""),
+    remediation: `Repair the missing check at ${opens} first: then the identifier opens nothing. After that, return an identifier only to who may use it, or leave it out of this answer.`,
+    references: [KIND_TEXT.field.reference],
+    evidence: {
+      kind: "http",
+      request: requestText(request, asked),
+      response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", masked.text, "", "(Every value but the identifier is masked and was not stored.)"].join("\n"),
+      highlight: id.value,
     },
   };
 }

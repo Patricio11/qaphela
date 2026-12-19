@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { STATE_WORD } from "@/components/findings/attack-path";
 import { EvidenceBlock } from "@/components/findings/evidence-block";
 import { SeverityMark } from "@/components/findings/severity";
 import { StatusControl } from "@/components/findings/status-control";
@@ -147,6 +148,28 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                       {other.evidence.map((item) => (
                         <EvidenceBlock key={`${item.tool}:${item.ruleId}`} evidence={item.evidence} source={item.ruleId} />
                       ))}
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            ) : null}
+
+            {detail.leadsTo.length + detail.ledFrom.length > 0 ? (
+              <Panel>
+                <PanelHeader title="What it leads to" note="Joined only where a check saw one finding give exactly what the other needs. Being in a path does not change this severity." action={<Link href="/findings/paths" className="font-medium whitespace-nowrap">All attack paths</Link>} />
+                <div className="flex flex-col gap-4 px-5 py-4">
+                  {[...detail.leadsTo.map((other) => ({ ...other, lead: "This finding gives what the next one needs:" })), ...detail.ledFrom.map((other) => ({ ...other, lead: "This finding needs what an earlier one gives:" }))].map((other) => (
+                    <div key={`${other.lead} ${other.id}`} className="flex min-w-0 flex-col gap-1">
+                      <p className="break-words text-ink">
+                        {other.lead}{" "}
+                        <Link href={`/findings/${other.id}`} className="font-medium">
+                          {other.title}
+                        </Link>
+                      </p>
+                      <p className="font-mono text-[13px] break-all text-ink-2">{locationText(other.location)}</p>
+                      <p className="break-words text-[13px] text-ink-2">
+                        <span className="font-medium">{STATE_WORD[other.state ?? "unproven"]}.</span> {other.about} The other finding is rated <span className="capitalize">{other.severity}</span>.
+                      </p>
                     </div>
                   ))}
                 </div>

@@ -452,6 +452,14 @@ method did not find it again" or "Not verified by a second method". What the sec
 block under "Evidence", named `verifier:second-fetch` or `verifier:browser`, with its sentence first. A finding that
 was not found again keeps its place, its severity and its colour.
 
+*Built in Phase 5:* attack paths (`/findings/paths`, a link in the bar of the findings page, no entry of its own
+in the rail). One panel for a path. Its header says how many steps on which target and how it is rated, or that it
+is not rated. On the left the steps as a numbered list: the finding's title as a link, its severity mark, its
+address, the evidence block, who saw it, and under it "Leads to step 2: proven." with the sentence that says why.
+On the right a drawing of the same steps: a box for each, an arrow between, a whole line for proven, a broken one
+for supported and a dotted one for not proven. The word stands beside the line, so the line never says it alone.
+No colour of its own. The page of a finding in a path has a panel "What it leads to" before "How to fix it".
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

@@ -120,6 +120,13 @@
       "when": 1797616714572,
       "tag": "0016_same_weakness",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797648224872,
+      "tag": "0017_attack_paths",
+      "breakpoints": true
     }
   ]
 }

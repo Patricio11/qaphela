@@ -1,5 +1,5 @@
-import { functionDraft, leakDraft, type LeakKind, sharedDraft } from "./access-findings";
-import { asksForPassword, decodeUrl, ID_HEADER, type Identifier, identifiers, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, routeOf, similarity, variantsOf } from "./access-parts";
+import { functionDraft, identifierDraft, leakDraft, type LeakKind, sharedDraft } from "./access-findings";
+import { asksForPassword, collectionOf, decodeUrl, holdsId, ID_HEADER, type Identifier, identifiers, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, routeOf, similarity, variantsOf } from "./access-parts";
 import { isAdminRoute, isElevated, type Likely, mayBeMeant, standing, whyMeant } from "./roles";
 import { looksLikeAction, matchesTemplate, type SourceRoute } from "./routes";
 import type { ObservationDraft } from "./types";
@@ -184,6 +184,8 @@ class Comparison {
   private readonly empty: string[] = [];
   /** The finding and status a cell led to, by "route subject". */
   private readonly leaks = new Map<string, { finding: string; status: number }>();
+  /** Records that a reader opened by naming them, though they are not theirs. */
+  private readonly opened: { candidate: Candidate; owner: Subject; viewer: Subject; id: Identifier }[] = [];
 
   constructor(input: AccessInput) {
     this.input = input;
@@ -196,6 +198,7 @@ class Comparison {
     await this.collect();
     await this.compareRecords();
     const rows = await this.table();
+    await this.handedOut();
     const { notes, ended } = this;
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
@@ -473,6 +476,8 @@ class Comparison {
         const cell = `${candidate.route} ${viewer.id}`;
         if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: first.status });
         this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
+        const id = candidate.ids.at(-1);
+        if (kind === "object" && id) this.opened.push({ candidate, owner, viewer, id });
       };
       if (rule === null && mayBeMeant(viewer, owner)) {
         // It waits in the table. With a role that a person gave, that is all there is to say.
@@ -482,6 +487,43 @@ class Comparison {
       report();
     }
     return refused;
+  }
+
+  // ---------------------------------------------------------------- where an identifier comes from
+
+  /**
+   * A record opened for a reader who named it. Where the name is hard to guess, the reader has to get
+   * it from somewhere: look for it in the answers this reader, or a visitor, was already given at
+   * other addresses. An address that this reader never got is not asked for.
+   */
+  private async handedOut(): Promise<void> {
+    const nobody = this.input.subjects.find((s) => s.id === null);
+    const done = new Set<string>();
+    // Each look that finds one costs one request, and the limit of the step holds here too.
+    // The shortest route first: the record itself is named before what hangs under it.
+    for (const { candidate: record, owner, viewer, id } of [...this.opened].sort((a, b) => a.candidate.route.length - b.candidate.route.length)) {
+      if (id.kind !== "uuid" && id.kind !== "hex") continue;
+      for (const reader of new Set([viewer, ...(nobody ? [nobody] : [])])) {
+        for (const from of this.kept) {
+          const once = `${from.route} ${reader.id ?? ""} ${id.value}`;
+          if (done.has(once)) continue;
+          // An answer that repeats its own address hands out nothing. A record that was itself opened without a right is another story.
+          if (holdsId([decodeUrl(from.url), ...Object.values(from.headers)].join("\n"), id.value) || (from.ids.length > 0 && this.leaks.has(`${from.route} ${reader.id}`))) continue;
+          // Only what this reader was given already: by the table, or in the crawl. Nothing is asked that is new to the target.
+          const known = this.answers.get(`${reader.id ?? ""} ${this.keyOf(from)}`) ?? (from.answered.has(reader.id) ? this.ask(reader, from) : null);
+          const first = known ? await known : null;
+          if (!first || !holdsId(first.body, id.value)) continue;
+          // Looked at once, whatever comes of it: another record with the same identifier asks nothing again.
+          done.add(once);
+          // Once can be another reader's answer from a cache. It has to happen again.
+          const second = await this.askAgain(reader, from);
+          if (!holdsId(second.body, id.value)) continue;
+          const control = await this.ask(reader, missingRequest(from, from.ids));
+          if (control.blocked || holdsId(control.body, id.value)) continue;
+          this.findings.push({ draft: identifierDraft({ request: from, reader, owner, id, opens: record.route, answer: first }), as: reader.id === null ? null : reader.label });
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------- the table
@@ -628,12 +670,6 @@ class Comparison {
     const again = await this.askAgain(viewer, candidate);
     return ok(again) && similarity(again.body, real.body) >= 0.8 ? { ...judged, proof: { request: candidate, answer, reference } } : judged;
   }
-}
-
-/** What kind of record a route is about: `/api/v1/invoices/{id}` and `/api/v2/invoices/{id}` are both about invoices. */
-function collectionOf(route: string): string {
-  const parts = (route.split("?")[0] ?? "").replace(/\.json$/, "").split("/").filter(Boolean);
-  return parts[parts.lastIndexOf("{id}") - 1] ?? parts.at(-1) ?? "";
 }
 
 type Judged = Pick<AccessCell, "outcome" | "status" | "detail" | "foreign" | "nowhere">;
