@@ -17,9 +17,9 @@ import { formatCount } from "@/lib/format";
 export const metadata = { title: "Finding" };
 
 const VERIFICATION_WORD = {
-  unverified: "Not verified by a second method yet (Phase 5)",
+  unverified: "Not verified by a second method",
   verified: "Verified by a second method",
-  refuted: "A second method could not reproduce it",
+  refuted: "A second method did not find it again",
 } as const;
 
 function Prose({ text }: { text: string }) {

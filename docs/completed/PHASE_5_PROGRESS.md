@@ -3,7 +3,7 @@
 Phase 5 is built after Phase 4A and before 4B (ROADMAP.md). Its goal: turn what many tools say into one clean,
 proven, ranked list, and show how the findings connect. This page records each item as it is built.
 
-## One weakness that several tools reported (built 2026-12-18, waiting for review)
+## One weakness that several tools reported (built and approved 2026-12-18)
 
 ZAP, nuclei, httpx, testssl and our own checks each report some things in their own words and at their own place.
 ZAP names the cookie, nuclei says "a cookie" at the front page. testssl speaks of the host, ZAP of an address. No
@@ -99,3 +99,106 @@ and nothing more is sent to a target.
   the active form) were checked against ZAP's own pages of alerts on 2026-12-18. No scan here has reported one of
   them yet beside our own check, so those two lines are proven by unit tests only. ZAP's rule for a hidden file
   (40035) was seen in a whole scan.
+
+## The verification stage, first part (built 2026-12-18, waiting for review)
+
+A scanner matches a text. "A script that I sent came back in the page." "This address answered with a git
+configuration." Before anyone calls that confirmed, a second method tests the claim itself: is the answer really such
+a file, did the script really run in a browser. No migration, no new image, and no new tool.
+
+### What was decided
+
+- **Three answers, kept apart.** Verified: the second method saw it too. Refuted: it asked and saw that it is not
+  so. Could not tell: no answer, a fault of the server, no page in the browser, or a script that is in the page
+  and waits for a person to click. "Could not tell" is never called
+  refuted, and it takes an older verdict back to "not verified".
+- **A refuted finding stays.** It keeps its place in the list, its severity, its confidence and every word the
+  scanner wrote. Only the verdict changes, and the stage adds what it asked and saw as an observation of its own. A
+  person decides what it is. Weighing the verdict into the severity is the item "risk scoring".
+- **Which rule is tested how is a table that a person wrote** (`LINES` in `lib/engine/verify.ts`), as for the same
+  weakness. A rule that is not in it is not tested, and its finding says "not verified".
+- **As a visitor, with reads only.** A finding that was seen signed in only, or found with another method than GET,
+  is left alone, and the log says so.
+- **A page is loaded in a browser on Deep only.** An address with a script in it is a crafted request.
+- **The browser is the Chromium of the crawler's image,** which is pinned by digest already. So there is no new
+  image and nothing new to trust.
+
+### What was built
+
+- **One step, the last on Standard and Deep,** "Test again, by a second method, what the scanners reported"
+  (`lib/scan/tools/verify.ts`). It comes after every scanner and before the templates that change the target. It
+  takes what this scan reported, never what an older scan did.
+- **A file, fetched again** and judged by its form, never by a status of 200 or by the scanner's word in it:
+
+  | Rules | The form that is asked for |
+  |-------|----------------------------|
+  | `nuclei:git-config`, `zap:40035` at `.git/config` | a section as git writes it, with a setting under it |
+  | `zap:40035` at `.git/HEAD` | one line, a reference or a commit |
+  | `zap:40034`, `zap:40035` at `.env` | lines of `NAME=value`, as the config check asks |
+  | `nuclei:openapi`, `nuclei:swagger-api` | JSON or YAML with a version and with paths |
+  | `nuclei:prometheus-metrics` | a line of `# TYPE` or `# HELP` and a metric with a value |
+
+  Nothing of the file is kept: the evidence says the address, the status, the content type and "Content: not kept".
+  Another status than 2xx refutes, but 429 and 5xx cannot tell. 60 files at most.
+- **A script, in a browser** (`zap:40012`, reflected cross-site scripting):
+  - The scanner's own address is used, and its `alert(...)` is changed into
+    `document.documentElement.dataset.qaphela=A*B`. A and B are two numbers made for that one page. The page holds
+    the two numbers, and only a script that ran can have multiplied them. There is no quote in it, so it fits where
+    the `alert(1)` fitted. A script without such a call is not sent at all.
+  - The page is loaded in Chromium, without a window, in a container that is nobody, has no capabilities and no way
+    out but the scan's proxy (`lib/runners/chromium.ts`). The browser prints the page as it was after its scripts
+    ran. The mark counts only on the page's own `<html>` tag and only with the right product.
+  - When the mark is not set and the script sits in a handler other than `onload` and `onerror`, or in a link or
+    the address of a form, the answer is "could not tell": the step loads the page and touches nothing, so that
+    script did not get its chance.
+  - The page is the target's and is read by nothing but that check. It is not written to a log.
+  - 20 pages at most.
+- **The screens.** A tag "Verified" or "Not found again" on the row. The words under "Details". The stage's
+  evidence as one more block under "Evidence". The sentence "Verification arrives in Phase 5" is gone.
+
+### How it was proven
+
+- 34 unit tests (`tests/unit/verify.test.ts`), with the planted false positives of both kinds: a page of notes with
+  `[core]` in it, a page that shows the script as text.
+- 59 safeguards were broken on purpose, one at a time. A test failed for 54. For four a case was missing and was
+  added (a rule with a number that is no number, a rule of nuclei with a number, a git section inside a page, a YAML
+  file with a version and no paths). One was a check that another check already makes. Then: 59 broken, 59 caught.
+  The answer for a script that waits for a person came after that: 11 more broken, 11 caught.
+- `tests/e2e/phase5-verify.spec.ts`, a whole Deep scan of a small site (`tests/fixtures/verify-app.mjs`) that has of
+  each kind one thing that is so and one that only looks so:
+  - **`/search` puts a script into the page.** ZAP reported it, the browser ran the mark: verified.
+  - **`/notes` does the same and sends a Content-Security-Policy that lets no script run.** ZAP reported it with
+    the same words and the same severity. The browser showed the page and the mark was not set: refuted. This is
+    the planted false positive of the roadmap.
+  - **`/.git/config` is the configuration of a git repository.** nuclei and ZAP each reported it, and both findings
+    are verified.
+  - **A page of words about metrics** took no scanner in, so a whole scan had nothing to refute there. That a file
+    is refuted is proven by unit tests only.
+  - The scan's own words: "Tested 4 findings of the scanners again by a second method: 3 verified, 1 not found
+    again, 0 could not be told."
+  - The site got the mark twice and nothing else of the kind, and the proxy let nothing through to another host.
+  - The first run failed on what the test took for granted about nuclei, not on the stage.
+- **Every other whole-scan test, with the new step in each Standard and Deep scan:** 137 of 138 pass, in 3.0
+  hours. The one that failed is "Standard: every template loads" in `phase3f-nuclei.spec.ts`. It runs nuclei alone,
+  without a plan and without this step, and one request of some thousands did not arrive. Run again by itself it
+  passes. It is a test that can fail by chance, and was not changed.
+- `npm run check` passes: 1130 unit tests in 53 files, and a clean build.
+- **Not run again on this code:** Juice Shop and crAPI.
+
+### What it still cannot do
+
+- **Only the rules of the table.** Every other finding says "not verified".
+- **Stored cross-site scripting, `dalfox` and SQL injection with `sqlmap` are not built.** They are the rest of
+  this item of the roadmap.
+- **A script that is not in a parameter of a GET address is not tried:** one in a form that is posted, in a header
+  or in the path.
+- **A script without `alert(...)` is not tried,** because nothing else can be changed safely into the mark.
+- **One browser.** A page that stops the script in Chromium may run it in another one, and the sentence says so. A
+  script that needs a click or a pointer does not run here either. The finding then says "not verified", with the
+  attribute the script is in. Nothing clicks for the person.
+- **A file can change between the scanner and the second fetch.** Then a finding that was true is refuted. The
+  sentence says "it may have changed since".
+- **A verdict is as old as the last scan that tested it.** A Standard scan after a Deep one does not see ZAP's
+  finding again and so does not test it: the verdict of the Deep scan stays, with the date of its evidence.
+- **The forms are narrow on purpose.** A git configuration without one of the usual settings, or a specification
+  in a form the check does not know, is refuted though it is real.

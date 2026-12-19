@@ -19,6 +19,7 @@ import { recoveryStep } from "./tools/recovery";
 import { schemathesisStep } from "./tools/schemathesis";
 import { sessionStep } from "./tools/session";
 import { testsslStep } from "./tools/testssl";
+import { verifyStep } from "./tools/verify";
 import { writesStep } from "./tools/writes";
 import { zapStep } from "./tools/zap";
 
@@ -119,7 +120,9 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
   const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
   const exposure: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "exposure", title: "Look at what a visitor is handed for personal, financial, credential and internal information", imageRef: IMAGES.egressProxy.ref, critical: false, run: exposureStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...writes, ...sessions, ...recovery, ...anonymous(true), ...templates];
+  // After every scanner: it tests again what they reported. Before the templates that change the target.
+  const verify: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "verify", title: "Test again, by a second method, what the scanners reported", imageRef: IMAGES.katana.ref, critical: false, run: verifyStep }] : [];
+  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...writes, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
 }
 
 /** The steps of a scan as the scan page lists them, the proxy first. */

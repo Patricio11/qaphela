@@ -787,7 +787,7 @@ findings connect. Built after Phase 4A.*
 - [x] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
       `.git/config`, the missing headers and the cookie flags, as separate findings today. Link
       them as one finding with both evidences.
-      *(Built 2026-12-18, waiting for review. A table that a person wrote says which rules of which tools are
+      *(Built and approved 2026-12-18. A table that a person wrote says which rules of which tools are
       one weakness (`lib/engine/same-weakness.ts`): the three cookie flags, Strict-Transport-Security, the
       version in the Server header, the `.git` folder, a file of settings, a folder that lists its files. After
       every scan the findings of the target are compared by it. Where two are the same weakness on the same
@@ -813,6 +813,14 @@ findings connect. Built after Phase 4A.*
       profile: `sqlmap` at its lowest risk settings, detection only, no data read. Exposed files:
       a second fetch and a content check. The result sets `verification` to verified or refuted,
       and the verifier's own evidence is stored as an observation.
+      *(First part built 2026-12-18, waiting for review: the stage itself, a second fetch for files, and a
+      browser for a script in the address. One step, last on Standard and Deep (`lib/engine/verify.ts`). A
+      file that a scanner said is handed out is fetched again and judged by its form: a git configuration,
+      a file of settings, an OpenAPI specification, Prometheus metrics. A page that ZAP said reflects a script
+      is loaded, on Deep only, in the Chromium of the pinned crawler image, with ZAP's `alert(1)` changed
+      into a mark that only a script that ran can leave. Verified, refuted, or "could not tell", which is
+      never called refuted. A refuted finding stays in the list with its severity. Not built yet: stored
+      XSS, `dalfox`, and SQL injection with `sqlmap`. `docs/completed/PHASE_5_PROGRESS.md`.)*
 - [ ] **Attack paths (`lib/engine/paths`, our own, pure):** each kind of finding declares what an
       attacker needs for it and what it gives them (a leaked id, a session, a role, a reachable
       address). Rules join one finding's gain to another's need. No AI decides a link.

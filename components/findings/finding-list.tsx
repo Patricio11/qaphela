@@ -20,6 +20,12 @@ const RAIL: Record<Severity, string> = {
   info: "bg-sev-info",
 };
 
+const VERIFICATION_NOTE = {
+  unverified: "Not verified by a second method.",
+  verified: "Verified by a second method. Its evidence is below.",
+  refuted: "A second method did not find it again. Its evidence is below. The finding stays until a person decides.",
+} as const;
+
 function Tag({ children }: { children: React.ReactNode }) {
   return <span className="rounded-mark border border-rule px-1.5 text-[12px] whitespace-nowrap text-ink-2">{children}</span>;
 }
@@ -68,6 +74,8 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
             {finding.imported?.state === "not-imported" ? (
               <Tag>Not imported by the source</Tag>
             ) : null}
+            {finding.verification === "verified" ? <Tag>Verified</Tag> : null}
+            {finding.verification === "refuted" ? <Tag>Not found again</Tag> : null}
             <Tag>{CATEGORY_WORD[finding.category]}</Tag>
             <Tag>Confidence: {finding.confidence}</Tag>
             {finding.cwe ? <Tag>{finding.cwe}</Tag> : null}
@@ -100,7 +108,7 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
-            {finding.verification === "unverified" ? <p className="text-[13px] text-ink-2">Not verified by a second method yet. Verification arrives in Phase 5.</p> : null}
+            <p className="text-[13px] text-ink-2">{VERIFICATION_NOTE[finding.verification]}</p>
           </Section>
           <Section title="Evidence">
             {finding.evidence.map((item) => (

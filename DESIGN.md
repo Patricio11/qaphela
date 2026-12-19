@@ -446,6 +446,12 @@ other tools reported it": for each other finding its title as a link, its tool, 
 two are the same, and its evidence. The page of a finding that stands behind another says so under its title, with a
 link to the one in front. No colour and no mark of its own.
 
+*Built in Phase 5:* a finding that a second method tested has a plain tag in the list, "Verified" or "Not found
+again", and no tag when nothing tested it. "Details" on its page says "Verified by a second method", "A second
+method did not find it again" or "Not verified by a second method". What the second method asked and saw is one more
+block under "Evidence", named `verifier:second-fetch` or `verifier:browser`, with its sentence first. A finding that
+was not found again keeps its place, its severity and its colour.
+
 ### Reports (`/reports`)
 Generate a scan report (HTML to print, stored PDF) or a target-over-time report. Export JSON,
 SARIF and CSV. Every export is audited.

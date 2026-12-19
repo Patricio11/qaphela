@@ -195,8 +195,8 @@ login screen until Phase 11.
   - Trivy 0.69.4 to 0.69.6 were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23). The image is pinned
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
-  Built 2026-12-18 and waiting for review: one weakness that several tools reported is shown once. What to know
-  before changing it:
+  Built and approved 2026-12-18: one weakness that several tools reported is shown once. Built 2026-12-18 and
+  waiting for review: the first part of the verification stage. What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
     until a person adds it to a line.
@@ -207,6 +207,17 @@ login screen until Phase 11.
   - A finding that stands behind another is **left out of the list and of every count** (`standsBehind` in
     `db/queries.ts`), and never out of the database. A new list or count of findings has to use it too.
   - A finding never stands behind one that the last scan did not see any more.
+  - **The verification stage has three answers, and "could not tell" is never "refuted"** (`lib/engine/verify.ts`).
+    No answer, a fault of the server, a page that the browser did not show or a script that waits for a click
+    leave a finding "not verified".
+  - **A refuted finding stays in the list with its severity and its words.** The stage adds an observation of its
+    own and changes the verdict, nothing else. A person decides what a refuted finding is.
+  - **Which rule is tested how is a table that a person wrote** (`LINES` there). A file is judged by its form,
+    never by a status of 200 or by the scanner's word in it. Nothing of the file is kept.
+  - **The browser's script is never the scanner's.** The `alert(...)` in it is changed into a mark, the product of
+    two numbers made for that one page. A script without such a call is not sent at all. A page is loaded in a
+    browser on Deep only, as a visitor, in a container that has no way out but the proxy. The page is never
+    written to a log.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the
