@@ -76,7 +76,17 @@ export interface WriteRecipe {
   ownerOnly?: boolean;
   lookups?: Lookup[];
   formToken?: FormToken;
+  /**
+   * A page of the application that shows the marker's field to a person, as HTML. With it, one more record is
+   * made whose text holds a harmless mark for a browser (`renderText`), and its owner loads the page in a
+   * browser to see whether the text is shown as text. `path`: the page, when it is not the address where the
+   * record is read. It can hold `{id}`, or be a list that shows the record.
+   */
+  view?: { path?: string };
 }
+
+/** The page of a recipe that shows its record to a person, or null when it names none. */
+export const viewPath = (recipe: Pick<WriteRecipe, "view" | "read">): string | null => (recipe.view ? (recipe.view.path ?? recipe.read.path) : null);
 
 /** The most requests that change something for one recipe in one scan. One recipe can never use up what belongs to another. */
 export const MOST_WRITES_EACH = 30;
@@ -96,6 +106,27 @@ const MARKED = /^(qaphela-[0-9a-f]{24})(?: [a-z0-9-]{1,40})?$/;
 export const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 
 export const markerIn = (value: unknown): string | null => (typeof value === "string" ? (MARKED.exec(value)?.[1] ?? null) : null);
+
+/** The attribute of an element that a browser built from the text of a record. It names the record and does nothing. */
+export const RENDER_ATTRIBUTE = "data-qaphela-canary";
+/** The attribute that the mark sets on the page when its script runs. The marker is all lower case, as the name of an attribute is. */
+export const renderedAttribute = (marker: string) => `data-${marker}`;
+/** Two numbers that belong to one marker. The text holds them apart, and only a script that ran can have multiplied them. */
+export function renderNumbers(marker: string): [number, number] {
+  const hex = marker.slice(-24);
+  const part = (from: number) => 10_007 + (Number.parseInt(hex.slice(from, from + 6), 16) % 89_989);
+  return [part(0), part(6)];
+}
+/**
+ * The text of a record that is made to see how a page shows it: the marker as plain words, and one
+ * element that carries a mark. Shown as text, it is text. Built into the page, its picture is empty, which a
+ * browser finds out without asking anybody, and then the script sets one attribute on the page and does
+ * nothing else. No dialog, no request, nothing that waits for a person.
+ */
+export function renderText(marker: string): string {
+  const [a, b] = renderNumbers(marker);
+  return `${marker} <img src="data:," alt="" ${RENDER_ATTRIBUTE}="${marker}" onerror="document.documentElement.setAttribute('${renderedAttribute(marker)}',${a}*${b})">`;
+}
 
 /**
  * True for this computer and for the address ranges of private networks. A name other than localhost is
@@ -354,7 +385,22 @@ function uploadProblem(recipe: WriteRecipe): string | null {
 /** Is the marker only in the name of the file? A server may put words around it, so there it is looked for inside the text. */
 const markerInFile = ({ create, markerField }: WriteRecipe) => create.file !== undefined && create.file.field === markerField;
 /** Does the record, as its owner reads it, hold this marker in the place the recipe names? */
-export const holdsMarker = (recipe: WriteRecipe, text: unknown, marker: string): boolean => (markerInFile(recipe) ? typeof text === "string" && MARKER.test(marker) && text.includes(marker) : markerIn(text) === marker);
+export const holdsMarker = (recipe: WriteRecipe, text: unknown, marker: string): boolean =>
+  // With a page to show it, a record can hold the mark for a browser after its marker, and a server may have cleaned that. The marker itself is what says whose it is.
+  markerInFile(recipe) || recipe.view !== undefined ? typeof text === "string" && MARKER.test(marker) && text.includes(marker) : markerIn(text) === marker;
+
+/** What is wrong with the page that shows the record, or null. */
+function viewProblem(recipe: WriteRecipe): string | null {
+  const { view, remove } = recipe;
+  if (view === undefined) return null;
+  if (view === null || typeof view !== "object" || (view.path !== undefined && typeof view.path !== "string")) return "Say which page shows the record, or leave it out.";
+  const path = viewPath(recipe) ?? "";
+  const shape = pathProblem(path, path.includes("{id}"), "The page that shows the record") ?? paramProblem(path, false);
+  if (shape) return shape;
+  if (markerInFile(recipe)) return "When the marker is in the file's name, how a page shows the text cannot be tested. Choose a text field for the marker, or leave the page out.";
+  // That record holds a script. It is harmless, and it still must not stay.
+  return remove ? null : "To test how a page shows the text, the recipe needs a way to delete the record again.";
+}
 
 /** What is wrong with a recipe, as a sentence, or null. The same answer in the browser, on the server, in the worker and in the proxy. */
 export function recipeProblem(recipe: WriteRecipe): string | null {
@@ -364,7 +410,7 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   // First, whatever else is wrong: nobody should be asked to complete a recipe that is never used.
   const graphql = create.type === "graphql";
   const changes = [create, ...(update ? [update] : []), ...(remove ? [{ path: remove.path, ...remove.body }] : [])];
-  for (const send of [...changes, { path: read.path, ...read.post }, ...lookups]) {
+  for (const send of [...changes, { path: read.path, ...read.post }, ...lookups, ...(typeof recipe.view?.path === "string" ? [{ path: recipe.view.path }] : [])]) {
     const why = neverSend(send);
     if (why) return `${NEVER} ${(send.query && graphqlRoot(send.query)) || send.path}: ${why}.`;
   }
@@ -396,6 +442,8 @@ export function recipeProblem(recipe: WriteRecipe): string | null {
   if (upload) return upload;
   const document = graphqlProblem(recipe);
   if (document) return document;
+  const page = viewProblem(recipe);
+  if (page) return page;
   // The marker is looked for where the record is read. Elsewhere the same id could be another kind of record.
   const home = homeOf(create.path);
   const recordAt = read.post ? `${home}/{id}` : read.path;
@@ -466,7 +514,7 @@ const written = ({ type, query, file }: { type: SendType; query?: string; file?:
   if (type === "graphql") return JSON.stringify({ query, variables: nested(entries) });
   if (type === "json") return JSON.stringify(fields);
   if (type === "form") return new URLSearchParams(entries.map(([name, value]) => [name, plain(value)])).toString();
-  const marker = markerIn(marked) ?? "qaphela";
+  const marker = markerIn(marked) ?? /^qaphela-[0-9a-f]{24}/.exec(marked)?.[0] ?? "qaphela";
   const upload = file ? part(file.field, fileOf(file.kind, marker), `; filename="${marker}.${file.kind}"\r\ncontent-type: ${FILE_TYPES[file.kind]}`) : "";
   return `${entries.map(([name, value]) => part(name, asBytes(plain(value)))).join("")}${upload}--${BOUNDARY}--\r\n`;
 };

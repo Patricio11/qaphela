@@ -5,7 +5,7 @@ import { exchanges, targets, writeRecipes } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { NEVER, requestName, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { NEVER, requestName, viewPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { type RecipeInput, recipeOf } from "./input";
 import { disposableProblem, recipeProblemOn } from "./permission";
 import { fromTraffic, type Proposal } from "./proposals";
@@ -95,7 +95,7 @@ export async function confirmRecipe(db: Db, clock: Clock, who: Who & { recipeId:
     subjectId: row.id,
     projectId: target.projectId,
     userId: who.userId,
-    detail: { targetId: target.id, create: requestName("POST", create.path, create.query), fields: Object.keys(create.fields), ...(create.file ? { file: `${create.file.field} (${create.file.kind})` } : {}), update: update ? requestName(update.method, update.path, update.query) : null, delete: remove ? requestName(remove.method, remove.path, remove.body?.query) : null, read: requestName(back.post ? "POST" : "GET", back.path, back.post?.query), reads: lookups.map((one) => requestName("POST", one.path, one.query)), formToken: formToken ? `${formToken.page} to ${formToken.to.name}` : null, ownerOnly },
+    detail: { targetId: target.id, create: requestName("POST", create.path, create.query), fields: Object.keys(create.fields), ...(create.file ? { file: `${create.file.field} (${create.file.kind})` } : {}), update: update ? requestName(update.method, update.path, update.query) : null, delete: remove ? requestName(remove.method, remove.path, remove.body?.query) : null, read: requestName(back.post ? "POST" : "GET", back.path, back.post?.query), reads: lookups.map((one) => requestName("POST", one.path, one.query)), formToken: formToken ? `${formToken.page} to ${formToken.to.name}` : null, ownerOnly, page: viewPath(read.recipe) },
   });
   return { ok: true, value: undefined };
 }

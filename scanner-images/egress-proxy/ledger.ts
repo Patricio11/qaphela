@@ -11,7 +11,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import { type ChangeCheck, changeId } from "./hold.ts";
-import { type FormToken, holdsMarker, idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_READS_EACH, MOST_WRITES, MOST_WRITES_EACH, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordGone, recordPath, valueAt, type WriteRecipe } from "./recipes.ts";
+import { type FormToken, holdsMarker, idBody, isLocalHost, MARKER, markerIn, MOST_READS, MOST_READS_EACH, MOST_WRITES, MOST_WRITES_EACH, noSuchId, RECORD_ID, recipeBody, recipeProblem, recipeType, recordGone, recordPath, renderText, valueAt, type WriteRecipe } from "./recipes.ts";
 
 export interface WriteConfig {
   recipes: WriteRecipe[];
@@ -39,6 +39,8 @@ export interface WriteAsk {
   lookup?: number;
   /** For a read: ask for a record that does not exist, as a control. */
   missing?: boolean;
+  /** For a create: the text is the marker with the mark for a browser after it (`renderText`). Only a recipe that names a page has such a record. */
+  render?: boolean;
 }
 
 /** What a change is about, for the proxy's log: the record's id, when there is one yet. */
@@ -148,13 +150,17 @@ export class WriteLedger {
     if (extra !== undefined) no(`a write does not set the header ${extra.slice(0, 60)}`);
 
     const canary = this.canaries.get(ask.marker) ?? null;
+    if (ask.op !== "create" && ask.render !== undefined) no("only a create can write the mark for a browser");
     if (ask.op === "create") {
       if (this.cleanupOnly) no("only cleaning up is allowed now");
       if (this.blocked.has(recipe.id)) no("this recipe does not make a new record each time");
       if (ask.as === null) no("a record is created by a signed-in identity");
       if (this.used.has(ask.marker)) no("this marker was used before");
       this.exact(ask, recipe.create.method, recipe.create.path);
-      this.body(ask, recipeBody(recipe.create, recipe.markerField, ask.marker), recipeType(recipe.create));
+      if (ask.render !== undefined && ask.render !== true) no("the text of a record is its marker, or the mark for a browser");
+      if (ask.render && recipe.view === undefined) no("this recipe names no page that shows the record");
+      // The mark is made here from the marker. Nothing else can stand in the text.
+      this.body(ask, recipeBody(recipe.create, recipe.markerField, ask.render ? renderText(ask.marker) : ask.marker), recipeType(recipe.create));
       // Its own delete is kept back too.
       this.room(recipe, recipe.remove ? 2 : 1);
       return null;

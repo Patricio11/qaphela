@@ -954,3 +954,65 @@ All of it is my choice. The owner read it in the report and approved it on 2026-
 - **Only the line on the Dashboard reads the kept counts.** The comparison and the list of scans do not.
 - **That the counts are kept, and that only scans without them are asked for, is proven by the whole scans
   only.** No unit test reaches the database.
+
+## The verification stage, second part: how a page shows the text of a record (built 2026-12-19, waiting for review)
+
+Stored cross-site scripting, by another road than a scanner's finding. Egress proxy 0.22.0, no migration, no new
+image: the browser is the Chromium of the crawler's image, as in the first part.
+
+### What was decided
+
+- **No browser for ZAP's rule 40014,** "Cross Site Scripting (Persistent)". It was weighed and left out. The active
+  scan sends GET requests only, and a real application stores what a form sends with POST, so the rule can only find
+  a GET address that stores its query. And what it stores is ZAP's own script with `alert`: a dialog that blocks, at
+  which a browser without a window waits until its time runs out.
+- **A canary write test instead.** A confirmed write recipe can name a page that shows its record (`view`). The
+  write step makes one more record of its own, and its owner loads the page in a browser. It runs where every write
+  test runs and nowhere else: a disposable target, verified contained, approved for this one scan.
+- **The mark is made from the marker alone** (`renderText()` in `recipes.ts`): the marker as plain words, and one
+  `img` whose picture is empty, with a handler that multiplies two numbers of the marker and writes the product to
+  one attribute of the page. No `alert`, no dialog, no request, nothing that waits for a person. The ledger makes the
+  same text itself and lets nothing else through.
+- **Four answers, kept apart.** The product is on the page: a finding, High, verified. The text is shown as text, or
+  as HTML with the script taken out: held, no finding. The element is in the page with its script and the script did
+  not run, or the page does not show the text, or the browser showed no page: "not known", never a finding and never
+  "held".
+- **The owner looks, and nobody else.** That is enough to see whether a script in a text runs.
+- **A recipe with a page needs a delete.** A record that holds a script does not stay, however harmless.
+- **The scan's page of a Deep scan says** that the test inputs of the active scan may still be in a target whose GET
+  addresses store what they are sent.
+
+### What was built
+
+- `scanner-images/egress-proxy/recipes.ts`: `view` of a `WriteRecipe`, its rules in `recipeProblem`, `renderText`.
+  `ledger.ts`: a create can say `render`, only for a recipe with a page, and its body is compared letter by letter.
+- `lib/engine/render-check.ts`, pure: `judgeRender` reads what the browser made of the page.
+- `lib/engine/write-tests.ts`: the test of the page, after the others of a recipe. `write-findings.ts`: the finding
+  `writes:render`, with what was sent, what the server answered and what the browser showed.
+- `lib/scan/tools/writes.ts`: the browser, in a container whose only way out is the owner's port of the proxy. That
+  port only reads, on every profile.
+- The recipe dialog has "Page that shows the text", the approval dialog says that a browser is used, and the table
+  of write tests has the line "Show in a browser".
+
+### How it was proven
+
+- 24 unit tests in `tests/unit/write-render.test.ts`: the rules of a recipe, the mark, what is read from a browser,
+  the ledger, and the test itself with a stand-in for the browser.
+- `tests/e2e/phase5-render.spec.ts`, whole scans with the real browser against two copies of
+  `tests/fixtures/write-app.mjs` in containers. The vulnerable copy: exactly two findings, one page built by the
+  server and one by a script of the page. A page that takes the handler out is held, and a page whose policy stops
+  the script is "not known". The fixed copy: not one finding. On both, every record is removed, by Qaphela's list and
+  by the app's own count, and every change was saved before it was sent.
+- `npm run check` passes: 1314 unit tests in 59 files, and a clean build.
+
+### What it still cannot do
+
+- **Only pages that a recipe names, and only the marker's field.** Nothing looks for such pages by itself.
+- **Only the owner looks.** Whether another account is shown the record, and runs the script, is not tested.
+- **One browser, and nothing clicks.** A script that a Content-Security-Policy stops in Chromium is "not known".
+- **Text that is built into the page unescaped behind a policy is no finding.** It is a weakness all the same, and
+  the line in the table says to look at it by hand.
+- **A check that was loosened:** a record of a recipe with a page counts as the scan's own when its field holds the
+  marker anywhere, not only when it is the marker. A server may clean the mark, and the record still has to be
+  removed. The marker is 96 random bits.
+- **The note on a Deep scan's page is proven by the build only.** No whole Deep scan was run for it.

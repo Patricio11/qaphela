@@ -6,7 +6,7 @@ import type { RecoveryCheck, RecoveryFacts, RecoveryResult } from "@/scanner-ima
 /** In the order a reader needs them: what got through, what a person has to judge, what is not known, what held. */
 const OUTCOMES: WriteOutcome[] = ["broken", "ask", "unclear", "untested", "held"];
 const WORD: Record<WriteOutcome, string> = { broken: "Got through", ask: "For you to judge", unclear: "Not known", untested: "Not tested", held: "Held" };
-const ACTION: Record<WriteRow["action"], string> = { read: "Read", update: "Change", delete: "Delete" };
+const ACTION: Record<WriteRow["action"], string> = { read: "Read", update: "Change", delete: "Delete", render: "Show in a browser" };
 
 /** Who tried what with whose test record, and what the owner found afterwards. */
 export function WriteResults({ rows }: { rows: WriteRow[] }) {
@@ -16,7 +16,7 @@ export function WriteResults({ rows }: { rows: WriteRow[] }) {
     <Panel aria-label="Write tests">
       <PanelHeader
         title="Write tests"
-        note={`Who else could read, change or delete a record that this scan made. ${count("broken")} got through, ${count("held")} held, ${count("ask")} for you to judge, ${count("unclear") + count("untested")} not known. The proof is always what the owner read back.`}
+        note={`Who else could read, change or delete a record that this scan made${rows.some((row) => row.action === "render") ? ", and whether a page shows its text as text" : ""}. ${count("broken")} got through, ${count("held")} held, ${count("ask")} for you to judge, ${count("unclear") + count("untested")} not known. The proof is always what the owner read back${rows.some((row) => row.action === "render") ? ", or for a page what a browser made of it" : ""}.`}
       />
       <Table>
         <thead>

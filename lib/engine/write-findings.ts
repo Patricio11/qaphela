@@ -1,4 +1,4 @@
-import { type Fields, idParam, type Lookup, recipeType, recordPath, requestName, type SendType, withValues, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { type Fields, idParam, type Lookup, recipeType, recordPath, renderedAttribute, renderText, requestName, type SendType, withValues, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Subject } from "./access";
 import { maskedBody } from "./access-parts";
 import { fingerprint } from "./fingerprint";
@@ -137,6 +137,73 @@ export function readDraft({ origin, recipe, post, owner, viewer, marker, id, ans
       kind: "http",
       request: requestText(method, new URL(origin + recordPath(path, id)), viewer, post, param ? { [param]: id } : {}),
       response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", masked.text, "", "(Every value but the test record's own text is masked and was not stored.)"].join("\n"),
+      highlight: marker,
+    },
+  };
+}
+
+export interface Rendered {
+  origin: string;
+  recipe: WriteRecipe;
+  /** The page, as the recipe names it. */
+  path: string;
+  owner: Subject;
+  marker: string;
+  id: string;
+  /** What the page answered to its owner, asked without a browser. */
+  answer: { status: number; body: string; contentType: string };
+  browser: string;
+  /** What the script of the mark wrote to the page. */
+  product: string;
+}
+
+/** The text of a record is built into a page as HTML, and a script in it ran: shown with a record that Qaphela made, in a browser. */
+export function renderDraft({ origin, recipe, path, owner, marker, id, answer, browser, product }: Rendered): ObservationDraft {
+  const text = renderText(marker);
+  const url = new URL(origin + recordPath(path, id));
+  const field = recipe.markerField;
+  const asSent = answer.body.includes(text);
+  return {
+    tool: TOOL,
+    ruleId: "writes:render",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "xss", ruleFamily: "stored-xss", url: path, method: "GET", param: field }),
+    title: "A script in the text of a record runs in the page that shows it",
+    category: "xss",
+    cwe: "CWE-79",
+    location: { kind: "url", value: url.toString(), method: "GET", param: field },
+    severity: "high",
+    severityReasons: [
+      `A script that ${owner.label} wrote into the field ${field} of a record ran in a browser that opened the page.`,
+      "Whoever is shown such a record runs what its writer put there, with their own session: it can read what they see and act as them.",
+    ],
+    confidence: "high",
+    verification: "verified",
+    description: [
+      `${owner.label} made a test record. Its field ${field} held a random text and one element with a harmless mark: a script that multiplies two numbers and writes the product to the page.`,
+      ` ${owner.label} then opened ${requestName("GET", path)} in ${browser}. The page built the text into itself as HTML, the script ran, and the product was on the page.`,
+      asSent ? " The answer of the server holds the text as it was sent, not escaped." : " The answer of the server does not hold the text as it was sent. A script of the page put it there.",
+      " The mark showed no dialog, sent nothing and changed nothing, and the record was removed again.",
+      recipe.ownerOnly ? " The recipe says that only its owner may read such a record. Then it runs for the owner, and for anybody the application shows the record to, such as an administrator." : "",
+    ].join(""),
+    remediation:
+      "Write text into a page as text: escape it where the page is built, or use the part of the framework that does. Where HTML in this field is meant, clean it with a maintained sanitiser before it is stored or shown. A Content-Security-Policy without inline scripts is a second line, not the fix.",
+    references: ["https://owasp.org/www-community/attacks/xss/#stored-xss-attacks", "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"],
+    evidence: {
+      kind: "http",
+      request: [requestText(recipe.create.method, new URL(origin + recipe.create.path), owner, recipe.create, { [field]: text }), "", `Then, as ${owner.label}:`, `GET ${url.pathname}${url.search} HTTP/1.1`, `host: ${url.host}`].join("\n"),
+      response: [
+        `HTTP ${answer.status}`,
+        `content-type: ${answer.contentType}`,
+        "",
+        asSent ? text : "(The answer does not hold the text as it was sent.)",
+        "",
+        "(Of the answer, only the test record's own text is shown. The rest was not stored.)",
+        "",
+        `Then the same address in ${browser}, in a container, through the proxy, as ${owner.label}:`,
+        `<html ${renderedAttribute(marker)}="${product}">`,
+        `The script in the text multiplied two numbers and wrote the product to the page: ${product}. Only a script that ran can do that.`,
+      ].join("\n"),
       highlight: marker,
     },
   };

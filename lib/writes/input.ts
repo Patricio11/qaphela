@@ -48,6 +48,9 @@ export interface RecipeInput {
   removePath: string;
   removeFields: string;
   removeIdField: string;
+  /** "no", "read": the address where the record is read is a page, or "page": another address, in `viewPath`. */
+  view: string;
+  viewPath: string;
   lookups: LookupInput[];
 }
 
@@ -59,6 +62,7 @@ export const RECIPE_CONFIRMATION =
 
 export const NONE = "none";
 export const NO_TOKEN = "no";
+export const NO_VIEW = "no";
 
 export function inputOf(recipe: WriteRecipe): RecipeInput {
   const fields = (send: Pick<RecipeSend, "fields"> | null | undefined) => (send ? JSON.stringify(send.fields, null, 2) : "");
@@ -96,6 +100,8 @@ export function inputOf(recipe: WriteRecipe): RecipeInput {
     removePath: recipe.remove?.path ?? recipe.read.path,
     removeFields: fields(recipe.remove?.body),
     removeIdField: recipe.remove?.body?.idField ?? "",
+    view: recipe.view ? (recipe.view.path === undefined ? "read" : "page") : NO_VIEW,
+    viewPath: recipe.view?.path ?? "",
     lookups: (recipe.lookups ?? []).map((one) => ({ path: one.path, fields: fields(one), idField: one.idField ?? "", query: one.query ?? "" })),
   };
 }
@@ -153,6 +159,7 @@ export function recipeOf(id: string, input: RecipeInput): { ok: true; recipe: Wr
       ...(ownerOnly ? { ownerOnly } : {}),
       ...(lookups.length > 0 ? { lookups } : {}),
       ...(formToken ? { formToken } : {}),
+      ...(input.view === "page" ? { view: { path: input.viewPath.trim() } } : input.view === "read" ? { view: {} } : {}),
     },
   };
 }

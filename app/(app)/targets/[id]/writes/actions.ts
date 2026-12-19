@@ -48,6 +48,8 @@ const Input = z.object({
   removePath: Text,
   removeFields: Text,
   removeIdField: Text,
+  view: Text,
+  viewPath: Text,
   lookups: z.array(z.object({ path: Text, fields: Text, idField: Text, query: Text })).max(MOST_LOOKUPS),
 });
 const Recovery = z.object({

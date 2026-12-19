@@ -1,9 +1,13 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { accessRules, scanIdentities, scans } from "@/db/schema";
+import { IMAGES } from "@/lib/docker/images";
+import { runContainer } from "@/lib/docker/run";
 import type { Subject } from "@/lib/engine/access";
 import { testWrites, type WriteRow } from "@/lib/engine/write-tests";
 import { canariesOf, canaryStore, cleanUpCanaries, createCanary } from "@/lib/writes/canaries";
 import { unsettledOn } from "@/lib/writes/changes";
+import { browserName, CHROMIUM, dumpDomCommand } from "@/lib/runners/chromium";
+import { inScope } from "@/lib/scope";
 import { askAs } from "../ask";
 import { cleanDraft } from "../clean-draft";
 import { StepError, StepSkip } from "../steps";
@@ -13,6 +17,10 @@ import { egressMark, egressSince, plural, storedSentence, type ToolStep } from "
 /**
  * Make records of our own and let everybody else try to read, change and delete them (lib/engine/write-tests.ts).
  * Every record is written down before it is made, and removed when the step ends, however it ends.
+ *
+ * A recipe that names a page is also looked at in a browser (Phase 5): the Chromium of the pinned crawler
+ * image, in a container whose only way out is the proxy port of the record's owner. That port only reads,
+ * on every profile, so the page's own scripts can change nothing either.
  */
 export const writesStep: ToolStep = async (env) => {
   const { db, clock } = env.ctx;
@@ -53,6 +61,22 @@ export const writesStep: ToolStep = async (env) => {
     checkedFor = recipe;
   };
 
+  /** Asked once, when the first page is loaded. */
+  let browser: string | null = null;
+  const browse = async (as: string, url: string) => {
+    going();
+    const proxyUrl = env.state.sessions.get(as);
+    browser ??= browserName((await runContainer({ scanId: env.scanId, image: IMAGES.katana.ref, entrypoint: [CHROMIUM], cmd: ["--version"], timeoutMs: 30_000, signal: env.signal }, env.docker)).stdout);
+    if (!proxyUrl || !/^https?:\/\//.test(url) || !inScope(env.scope, url).allowed) return { dom: null, browser };
+    // The page is the target's and is read by nothing but the check for the mark. It is not written to the log.
+    const run = await runContainer(
+      { scanId: env.scanId, network: env.network, image: IMAGES.katana.ref, entrypoint: [CHROMIUM], cmd: dumpDomCommand({ url, proxyUrl }), env: { HOME: "/tmp" }, memoryMb: 2048, cpus: 2, pidsLimit: 1024, tmpfsMb: 512, timeoutMs: 60_000, maxStdoutBytes: 4 * 1024 * 1024, signal: env.signal },
+      env.docker,
+    );
+    going();
+    return { dom: run.timedOut || run.exitCode !== 0 ? null : run.stdout, browser };
+  };
+
   const mark = egressMark(env);
   let result: Awaited<ReturnType<typeof testWrites>>;
   let cleaned = { removed: 0, left: 0 };
@@ -63,11 +87,12 @@ export const writesStep: ToolStep = async (env) => {
       recipes: inTurn,
       subjects,
       mayRead: (route, subject) => rules.some((rule) => rule.route === route && rule.identityId === subject && rule.expected === "allow"),
-      create: async (recipe, identity) => {
+      create: async (recipe, identity, render) => {
         going();
         await contained(recipe.id);
-        return createCanary(store, env.proxy, { recipe, origin, identity });
+        return createCanary(store, env.proxy, { recipe, origin, identity, ...(render ? { render } : {}) });
       },
+      browse,
       remove: async (marker) => {
         going();
         const done = await env.proxy.removeCanary(marker);
@@ -101,7 +126,7 @@ export const writesStep: ToolStep = async (env) => {
   // It cannot happen: the ledger decides it. If it ever does, the scan must say so.
   const canaries = await canariesOf(db, env.scanId);
   const own = new Set(canaries.map((one) => one.recordId));
-  const strange = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && (entry.kind === "write" ? entry.op !== "create" && entry.record !== "none" && !own.has(entry.record ?? "") : entry.kind !== "login" && entry.method !== "GET"));
+  const strange = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && (entry.kind === "write" ? entry.op !== "create" && entry.record !== "none" && !own.has(entry.record ?? "") : entry.kind !== "login" && !READS.includes(entry.method)));
   if (strange.length > 0) throw new StepError(`This step sent ${plural(strange.length, "request")} about a record that the scan did not make. That is a fault in Qaphela. Please do not use this scan.`);
 
   const stored = await env.store(result.findings.map(({ draft, as }) => ({ ...cleanDraft(draft), seenAs: as })));
@@ -109,9 +134,11 @@ export const writesStep: ToolStep = async (env) => {
   const removed = canaries.filter((one) => one.state === "removed").length;
   const there = canaries.filter((one) => one.state !== "removed" && one.state !== "not_made").length;
   const open = count("unclear") + count("untested");
+  const pages = result.rows.filter((row) => row.action === "render" && row.outcome !== "untested").length;
   return {
     summary:
       `Tested ${plural(recipes.length, "recipe")} in ${plural(result.rows.length, "attempt")}: ${count("broken")} got through, ${count("held")} did not.` +
+      (pages > 0 ? ` ${plural(pages, "page was", "pages were")} loaded in a browser to see how it shows a record's text.` : "") +
       (count("ask") > 0 ? ` ${plural(count("ask"), "attempt")} by an administrator worked, which a person has to judge.` : "") +
       (open > 0 ? ` ${plural(open, "attempt")} proved nothing.` : "") +
       ` ${plural(removed, "test record")} removed, ${there} left. ${storedSentence(stored)}`,
@@ -119,4 +146,6 @@ export const writesStep: ToolStep = async (env) => {
   };
 };
 
+/** What only reads, by the proxy's own rule. A browser that loads a page can ask with any of them, and the port it goes through lets no other out. */
+const READS = ["GET", "HEAD", "OPTIONS", "CONNECT"];
 const OUTCOME: Record<WriteRow["outcome"], string> = { broken: "got through", held: "did not get through", ask: "got through, for a person to judge", unclear: "says nothing", untested: "not tested" };

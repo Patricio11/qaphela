@@ -793,7 +793,7 @@ findings connect. Built after Phase 4A.*
 | Cross-tool de-duplication | Done, approved 2026-12-18 |
 | Risk scoring | Done, approved 2026-12-19 |
 | The diff and the Dashboard | Done, with its limits, approved 2026-12-19. A scan keeps its counts, so the trend is history (approved 2026-12-19) |
-| The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address. Open: stored XSS, `dalfox`, `sqlmap` |
+| The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address, and how a page shows the text of a record that the scan made (built 2026-12-19, waiting for review). Left out: a browser for ZAP's stored-script rule 40014. Open: `dalfox`, `sqlmap` |
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |
 | Impact on the finding page | Open |
@@ -840,6 +840,31 @@ findings connect. Built after Phase 4A.*
       into a mark that only a script that ran can leave. Verified, refuted, or "could not tell", which is
       never called refuted. A refuted finding stays in the list with its severity. Not built yet: stored
       XSS, `dalfox`, and SQL injection with `sqlmap`. `docs/completed/PHASE_5_PROGRESS.md`.)*
+      *(Second part built 2026-12-19, waiting for review: stored XSS, by another road than the one above.*
+      - *Weighed and left out: a browser for ZAP's rule 40014, "Cross Site Scripting (Persistent)". Two
+        reasons. The active scan sends GET requests only (Rule 7), and a real application stores what a form
+        sends with POST. So the rule can only ever find a GET address that stores its query, and a browser
+        behind it would confirm a kind of flaw that is rare, and say nothing of the common one. And what the
+        rule stores is ZAP's own script, which calls `alert`: a dialog that blocks, and a browser without a
+        window waits at it until the time runs out. On a page that shows what other requests stored, nobody
+        can change that call into a mark, as is done for a script in the address.*
+      - *Built instead: a canary write test. A confirmed write recipe can name a page that shows the text
+        of its record (`view` of a `WriteRecipe`). The write step then makes one more record of its own,
+        on a target that is disposable, verified contained and approved for this scan, as every write
+        test is. The text of that record is its marker, `qaphela-` and 24 hex digits, and one element with a
+        mark: a script that multiplies two numbers made from the marker and writes the product to one
+        attribute of the page. No `alert`, no dialog, no request, nothing that waits for a person. Its
+        owner loads the page in the Chromium of the pinned crawler image, in a container whose only way
+        out is the owner's port of the egress proxy, which only reads on every profile. The product on the
+        page: the page built the text into itself as HTML and the script ran, a finding, High, verified, with
+        what was sent, what the server answered and what the browser showed. The text shown as text, or as
+        HTML with the script taken out: no finding. The script in the page and not run, or the text not on
+        the page: "not known", never a finding and never "held". The record is planned before it is made,
+        sent through the ledger of changes, and removed by its owner at once and again by the cleanup of
+        the step (`lib/engine/render-check.ts`, `lib/engine/write-tests.ts`, `lib/scan/tools/writes.ts`).
+        Egress proxy 0.22.0.*
+      - *The page of a Deep scan now says that the test inputs of the active scan may still be in a
+        target whose GET addresses store what they are sent. Qaphela cannot see that from outside.)*
 - [ ] **Attack paths (`lib/engine/paths`, our own, pure):** each kind of finding declares what an
       attacker needs for it and what it gives them (a leaked id, a session, a role, a reachable
       address). Rules join one finding's gain to another's need. No AI decides a link.

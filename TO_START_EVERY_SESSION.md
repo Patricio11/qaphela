@@ -143,6 +143,11 @@ login screen until Phase 11.
   finding does not hold it:** `routeTemplate()` is unchanged, because a change there would lose every stored finding.
   So two findings of one kind on two such pages are still one finding. Known-answer app: `tests/fixtures/yii-app.mjs`.
   Egress proxy 0.21.0.
+- **Phase 5, how a page shows the text of a record** (built 2026-12-19, waiting for review). A write recipe can name a
+  page (`view`). The write step makes one more record with a harmless mark for a browser in its text
+  (`renderText()` in `recipes.ts`), and its owner loads the page in the pinned Chromium (`lib/engine/render-check.ts`).
+  A browser for ZAP's rule 40014 was weighed and left out: ROADMAP.md, Phase 5. Egress proxy 0.22.0: run
+  `npm run images:build` and start the worker again.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.

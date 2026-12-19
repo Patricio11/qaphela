@@ -9,7 +9,7 @@ import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import { signIn } from "@/lib/identities/sign-in";
 import { type EgressProxy, startEgressProxy } from "@/lib/scan/egress";
 import { WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
-import { MOST_WRITES, recipeBody, recipeType, recordPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { MOST_WRITES, recipeBody, recipeType, recordPath, renderText, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import { changeLedger, noteCheck, recordStands } from "./changes";
 import { routeTo } from "@/lib/containment/verify";
 import { disposableProblem } from "./permission";
@@ -49,11 +49,15 @@ const sentence = (error: unknown) => {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`.slice(0, 500);
 };
 
-/** Create one record as an identity. Written down first: when that fails, nothing is sent. */
+/**
+ * Create one record as an identity. Written down first: when that fails, nothing is sent. `render`: its
+ * text is the marker with the mark for a browser after it, for a recipe that names a page. It is planned,
+ * sent through the ledger and removed as every other record is.
+ */
 export async function createCanary(
   store: CanaryStore,
   proxy: Pick<EgressProxy, "write">,
-  input: { recipe: WriteRecipe; origin: string; identity: { id: string; label: string } },
+  input: { recipe: WriteRecipe; origin: string; identity: { id: string; label: string }; render?: boolean },
 ): Promise<{ marker: string; state: CanaryState; id: string | null; note: string | null }> {
   const { recipe, origin, identity } = input;
   const marker = `qaphela-${randomBytes(12).toString("hex")}`;
@@ -72,7 +76,8 @@ export async function createCanary(
       method: recipe.create.method,
       url: origin + recipe.create.path,
       headers: { "content-type": recipeType(recipe.create) },
-      body: recipeBody(recipe.create, recipe.markerField, marker),
+      body: recipeBody(recipe.create, recipe.markerField, input.render ? renderText(marker) : marker),
+      ...(input.render ? { render: true } : {}),
     });
   } catch (error) {
     return end(error instanceof WriteRefused ? "not_made" : "unknown", sentence(error));

@@ -2,7 +2,7 @@ import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { inScope, type Scope } from "@/lib/scope";
 import type { WriteConfig } from "@/scanner-images/egress-proxy/ledger";
 import { type RecoveryConfig, recoveryProblem } from "@/scanner-images/egress-proxy/recovery-rules";
-import { isContainerName, isLocalHost, recipeProblem, recordPath, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
+import { isContainerName, isLocalHost, recipeProblem, recordPath, viewPath, type WriteRecipe, writesFor } from "@/scanner-images/egress-proxy/recipes";
 
 /**
  * May a scan of this target create, change and delete its own test records (Rule 7)? One answer, asked
@@ -35,8 +35,8 @@ export function recipeProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, 
   const shape = recipeProblem(recipe);
   if (shape) return shape;
   const origin = new URL(target.baseUrl).origin;
-  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path, ...(recipe.lookups ?? []).map((one) => one.path), recipe.formToken?.page]) {
-    if (path !== undefined && !inScope(target.scope, origin + recordPath(path, "1")).allowed) return `${path} is outside this target's path scope.`;
+  for (const path of [recipe.create.path, recipe.read.path, recipe.update?.path, recipe.remove?.path, ...(recipe.lookups ?? []).map((one) => one.path), recipe.formToken?.page, viewPath(recipe)]) {
+    if (path !== undefined && path !== null && !inScope(target.scope, origin + recordPath(path, "1")).allowed) return `${path} is outside this target's path scope.`;
   }
   return null;
 }

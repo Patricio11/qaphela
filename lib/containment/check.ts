@@ -10,6 +10,7 @@ import { type ChangeTemplate, selectChanges } from "@/lib/runners/nuclei-reviewe
 import { confirmedRecovery } from "@/lib/writes/recovery";
 import { fullStop } from "@/lib/writes/change-words";
 import { confirmedRecipes } from "@/lib/writes/store";
+import { viewPath } from "@/scanner-images/egress-proxy/recipes";
 import { type RecoveryConfig, waitedMinutes, WRONG_CODES } from "@/scanner-images/egress-proxy/recovery-rules";
 import { type ChangePlan, containmentProblem, planDigest } from "./approval";
 import type { Containment } from "./rules";
@@ -99,7 +100,7 @@ export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ 
       tests: [
         ...plan.recipes.map((one) => ({
           name: one.name,
-          what: `Creates test records with ${one.create.method} ${one.create.path}${one.create.file ? `, each with a small ${one.create.file.kind} file` : ""}, and tries to read, change and delete them as others.`,
+          what: `Creates test records with ${one.create.method} ${one.create.path}${one.create.file ? `, each with a small ${one.create.file.kind} file` : ""}, and tries to read, change and delete them as others.${viewPath(one) ? ` One more record holds a harmless mark for a browser in its text, and its owner loads ${viewPath(one)} in a browser to see whether the page shows the text as text.` : ""}`,
           leaves: one.remove ? "Removes them at the end, and looks whether they are gone." : "Cannot remove them. They stay, and are listed for you.",
         })),
         ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: recoveryLeaves(plan.recovery) }] : []),

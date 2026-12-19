@@ -1,10 +1,11 @@
 import { type WriteAsk, WriteRefused, type WriteResult } from "@/scanner-images/egress-proxy/ledger";
-import { idBody, type Lookup, noSuchId, recipeBody, recipeType, recordGone, recordPath, requestName, valueAt, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import { idBody, type Lookup, noSuchId, recipeBody, recipeType, recordGone, recordPath, requestName, valueAt, viewPath, type WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { Answer, Subject } from "./access";
 import { markersIn } from "./access-parts";
+import { judgeRender } from "./render-check";
 import { mayBeMeant, standing, whyMeant } from "./roles";
 import type { ObservationDraft } from "./types";
-import { changeDraft, readDraft } from "./write-findings";
+import { changeDraft, readDraft, renderDraft } from "./write-findings";
 
 /**
  * The canary write tests (ROADMAP.md, Phase 3D). One identity makes a record with a random marker in
@@ -18,9 +19,13 @@ import { changeDraft, readDraft } from "./write-findings";
  *
  * No database and no network of its own. Every change goes through the proxy's ledger, which decides
  * for itself what may be sent.
+ *
+ * A recipe that names a page gets one more test (Phase 5): a record whose text holds a harmless mark for
+ * a browser, and its owner loads the page in a browser. The proof there is what the browser made of it.
  */
 
-export type WriteAction = "read" | "update" | "delete";
+/** `render`: how a page shows the text of a record to its owner. */
+export type WriteAction = "read" | "update" | "delete" | "render";
 /**
  * broken: shown twice that somebody else can. held: tried, and the owner's record was as before. ask:
  * an administrator can, and only a person knows whether that is meant. unclear: tried, and it says
@@ -54,7 +59,10 @@ export interface WriteInput {
   subjects: Subject[];
   /** Did a person decide, in the access table, that this reader may open this route? */
   mayRead: (route: string, subject: string | null) => boolean;
-  create: (recipe: WriteRecipe, owner: { id: string; label: string }) => Promise<MadeRecord>;
+  /** `render`: the text is the marker with the mark for a browser after it. */
+  create: (recipe: WriteRecipe, owner: { id: string; label: string }, render?: boolean) => Promise<MadeRecord>;
+  /** Load one page in a browser as an identity, and give the page as the browser had it. `dom` null: it showed none. Absent: there is no browser here, and no page is tested. */
+  browse?: (as: string, url: string) => Promise<{ dom: string | null; browser: string }>;
   /** The owner deletes it. `gone`: the owner looked, and it is not there. */
   remove: (marker: string) => Promise<{ gone: boolean; problem?: string }>;
   /** Through the ledger. Rejects with WriteRefused when it was not sent. */
@@ -181,6 +189,48 @@ class WriteTests {
         else throw error;
       }
     }
+    if (recipe.view) await this.testView(recipe, canary?.owner ?? null, why);
+  }
+
+  /**
+   * How the page of a recipe shows the text of a record. A record of its own, made by the ledger like every
+   * other and removed here again, whatever the browser showed. Nobody else is asked: the owner looks at its
+   * own record, and that is enough to see whether a script in a text runs.
+   */
+  private async testView(recipe: WriteRecipe, owner: Identity | null, why: string): Promise<void> {
+    const path = viewPath(recipe) ?? recipe.read.path;
+    const tell = (outcome: WriteOutcome, detail: string) => void this.rows.push({ recipe: recipe.name, action: "render", request: requestName("GET", path), owner: owner?.label ?? "", as: owner?.label ?? null, outcome, detail });
+    if (!owner) return tell("untested", why);
+    const { browse } = this.input;
+    if (!browse) return tell("untested", "There is no browser here to load the page in.");
+    const made = await this.make(recipe, owner, true);
+    if ("why" in made) {
+      if (LIMIT.test(made.why)) this.notes.add(`The limit of requests that change something, or that read by POST, was reached at "${recipe.name}". What came after it is marked Not tested.`);
+      return tell("untested", LIMIT.test(made.why) ? "The limit of requests in one scan was reached." : `${owner.label} could not make a record with the mark in it. ${made.why}`);
+    }
+    try {
+      if (!(await this.input.alive(owner.id))) throw new Unclear(`${owner.label} is no longer signed in.`);
+      const url = this.input.origin + recordPath(path, made.id);
+      const answer = await this.input.ask(owner.id, url);
+      if (answer.blocked) throw new Unclear(`Not asked: ${answer.blocked}.`);
+      if (answer.status < 200 || answer.status >= 300) throw new Unclear(`The page answered ${answer.status} to ${owner.label}, so it did not show the record.`);
+      const { dom, browser } = await browse(owner.id, url);
+      const { shown, product } = judgeRender(made.marker, dom);
+      if (shown === "none") throw new Unclear(`${browser} showed no page for the address.`);
+      if (shown === "absent") throw new Unclear("The page did not show the text of the record, so it says nothing. Is it the page that shows this field?");
+      if (shown === "blocked") throw new Unclear(`The text is in the page as HTML, not as text, and its script did not run in ${browser}. Something else stopped it, such as a Content-Security-Policy. Another browser can differ. Look at it by hand.`);
+      if (shown === "cleaned") return tell("held", "The page shows the text as HTML, with the script taken out of it.");
+      if (shown === "text") return tell("held", "The page shows the text as text. No element came of it, and nothing ran.");
+      this.findings.push({ draft: renderDraft({ origin: this.input.origin, recipe, path, owner, marker: made.marker, id: made.id, answer, browser, product }), as: owner.label });
+      tell("broken", `The page built the text into itself as HTML, and the script in it ran in ${browser}. It set a mark and did nothing else.`);
+    } catch (error) {
+      if (!(error instanceof Unclear)) throw error;
+      tell("unclear", error.message);
+    } finally {
+      // Whatever was seen: this record holds a script, and it does not stay. What fails here is tried again when the step ends.
+      const gone = await this.input.remove(made.marker).catch(() => ({ gone: false }));
+      if (!gone.gone) this.notes.add(`"${recipe.name}": the record with the mark for a browser was not removed at once. It is tried again when the step ends, and listed if it stays.`);
+    }
   }
 
   /** The ways to read a record. The first is the one the owner reads it back by. */
@@ -212,8 +262,8 @@ class WriteTests {
 
   // ---------------------------------------------------------------- requests
 
-  private async make(recipe: WriteRecipe, owner: Identity): Promise<Canary | { why: string }> {
-    const made = await this.input.create(recipe, { id: owner.id, label: owner.label });
+  private async make(recipe: WriteRecipe, owner: Identity, render = false): Promise<Canary | { why: string }> {
+    const made = await (render ? this.input.create(recipe, { id: owner.id, label: owner.label }, true) : this.input.create(recipe, { id: owner.id, label: owner.label }));
     return made.id === null ? { why: made.note ?? "The target did not say what it made." } : { recipe, owner, marker: made.marker, id: made.id };
   }
 

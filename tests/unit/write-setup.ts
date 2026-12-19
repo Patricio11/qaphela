@@ -73,8 +73,8 @@ export async function setup(recipes: WriteRecipe[], options: { fixed?: boolean; 
     recipes,
     subjects,
     mayRead: () => false,
-    create: async (recipe, identity) => {
-      const made = await createCanary({ plan: async () => {}, settle: async () => {} }, writer, { recipe, origin, identity });
+    create: async (recipe, identity, render) => {
+      const made = await createCanary({ plan: async () => {}, settle: async () => {} }, writer, { recipe, origin, identity, ...(render ? { render } : {}) });
       if (made.id) ids.add(made.id);
       return made;
     },

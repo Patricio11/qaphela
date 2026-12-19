@@ -81,6 +81,16 @@ export const attachments: WriteRecipe = byPath("attachments", {
   update: null,
 });
 
+/**
+ * Recipes with a page that shows the record to a person (Phase 5). Nothing but the delete and the page is
+ * tested by them, and none of these kinds has a planted delete. On the vulnerable copy a script in the title
+ * runs on the first two pages, and on no page of the fixed copy.
+ */
+const shown = (id: string): WriteRecipe => byPath(id, { id: `${id}-shown`, name: `${id} shown`, update: null, ownerOnly: false, view: { path: `/show/${id}/{id}` } });
+export const VIEW_RECIPES: WriteRecipe[] = [shown("notes"), shown("drafts"), shown("events"), shown("labels")];
+/** What a browser has to make of each page, as "recipe: outcome". */
+export const PLANTED_VIEWS = { vulnerable: ["drafts shown: broken", "events shown: held", "labels shown: unclear", "notes shown: broken"], fixed: ["drafts shown: held", "events shown: held", "labels shown: held", "notes shown: held"] };
+
 export const KNOWN_RECIPES: WriteRecipe[] = [
   byPath("notes"),
   byPath("tasks"),

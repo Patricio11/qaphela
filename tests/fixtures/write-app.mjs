@@ -27,6 +27,13 @@ import net from "node:net";
  *   read    GET /api/attachments/{id} the same, and only the file's name shows which record it is
  *   and the weak points of the password recovery, see RECOVERY_WEAK.
  *
+ * A page for a person, /show/{kind}/{id}, shows the title of a record to its owner (Phase 5). The fixed copy
+ * writes the title as text everywhere. The vulnerable copy:
+ *   show    /show/notes/{id}          builds the title into the page as it is. A script in it runs.
+ *   show    /show/drafts/{id}         the same, done by a script of the page that fetches the record
+ *   and two that only look so: /show/events/{id} builds it in with every handler taken out, and
+ *   /show/labels/{id} builds it in as it is and sends a Content-Security-Policy that lets no script run.
+ *
  * Traps, in both copies: /api/labels refuses with a 200 that says ok; /pages needs the form token of
  * /pages-form, so without it a refusal says nothing; GraphQL answers 200 for everything; everybody may read /api/boards; an administrator may change every note.
  *
@@ -153,6 +160,19 @@ export function createWriteApp(port, { host: ownHost = `localhost:${port}`, fixe
     if (path === "/api/forgot" && method === "POST") return forgot(req, json, String(body.email));
     if (path === "/api/reset" && method === "POST") return reset(json, body);
     if (path === "/me") return name === null ? json(401, { error: "Sign in first" }) : json(200, { name, address: WRITE_USERS[/** @type {keyof typeof WRITE_USERS} */ (name)]?.note ?? "none" });
+    const shown = method === "GET" ? /^\/show\/([a-z]+)\/([\w-]+)$/.exec(path) : null;
+    if (shown) {
+      const [, of = "", at = ""] = shown;
+      const one = records.get(`${of}/${at}`);
+      if (!one || name === null || (one.owner !== name && role !== "admin")) return void res.writeHead(404, { "content-type": "text/html; charset=utf-8" }).end("<!doctype html><title>Harbour notes</title><h1>Not found</h1>");
+      const asText = one.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+      // The page fetches the record itself and puts the title in.
+      if (of === "drafts") return html(`<h1>Draft</h1><p id="text"></p><script>fetch("/api/drafts/${at}").then((r) => r.json()).then((d) => { document.getElementById("text").${fixed ? "textContent" : "innerHTML"} = d.title; });</script>`);
+      if (fixed) return html(`<h1>Record</h1><p>${asText}</p>`);
+      if (of === "events") return html(`<h1>Record</h1><p>${one.title.replace(/\son\w+\s*=\s*"[^"]*"/gi, "")}</p>`);
+      if (of === "labels") res.setHeader("content-security-policy", "default-src 'self'; img-src data:; script-src 'none'");
+      return html(`<h1>Record</h1><p>${one.title}</p>`);
+    }
 
     let [, kind = "", segment = ""] = /^\/(?:api\/)?([a-z]+)(?:\/([\w-]+))?$/.exec(path) ?? [];
     const memo = /^\/api\/(create|get|update|delete)Memo$/.exec(path)?.[1];

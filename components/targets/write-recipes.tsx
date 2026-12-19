@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { type LookupInput, namedInBody, NO_TOKEN, NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
+import { type LookupInput, namedInBody, NO_TOKEN, NO_VIEW, NONE, RECIPE_CONFIRMATION, type RecipeInput } from "@/lib/writes/input";
 import { MAX_SPEC_BYTES } from "@/lib/writes/limits";
 import { MOST_LOOKUPS } from "@/scanner-images/egress-proxy/recipes";
 
@@ -101,6 +101,11 @@ const READERS = [
   { value: "yes", label: "Only its owner" },
 ];
 const ID_HINT = "The field of the body that names the record.";
+const VIEWS = [
+  { value: NO_VIEW, label: "Not tested" },
+  { value: "read", label: "The address where it is read" },
+  { value: "page", label: "Another page" },
+];
 const UPDATES = [NONE, "PATCH", "PUT", "POST"].map((value) => ({ value, label: value === NONE ? "No update" : value }));
 const REMOVES = [NONE, "DELETE", "POST"].map((value) => ({ value, label: value === NONE ? "No delete" : value }));
 
@@ -212,6 +217,14 @@ export function RecipeDialog({ targetId, id, initial, trigger }: { targetId: str
               <Input label="Form token: name when sent" mono {...field("tokenAs")} hint="Such as _csrf or X-CSRF-Token." />
             </>
           ) : null}
+          <Select
+            label="Page that shows the text"
+            options={VIEWS}
+            value={input.view}
+            onValueChange={set("view")}
+            hint={input.view === NO_VIEW ? "Choose one to test whether a page shows the text of the marker's field as text, and not as HTML." : "Qaphela makes one more record, with a harmless mark for a browser in that field, and loads the page in a browser as its owner. The mark shows no dialog and sends nothing. The record is deleted again, so the recipe needs a delete."}
+          />
+          {input.view === "page" ? <Input label="Page: address" mono {...field("viewPath")} hint="A page that shows the record, such as /notes/{id}, or a list that holds it, such as /notes." /> : null}
           <Select
             label="Who may read such a record"
             options={READERS}

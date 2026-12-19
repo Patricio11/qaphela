@@ -49,6 +49,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
     found.flatMap((finding) => (finding.location.kind === "url" ? [finding.location.value] : [])),
   );
   const tools = [...new Set(rows.steps.filter((step) => step.tool !== "egress-proxy" && step.tool !== "sign-in" && step.status === "done").map((step) => step.tool))];
+  // ZAP's active rules ran: the step without an identity, on Deep. Stopped half way counts, because what it sent was sent.
+  const activeProbes = scan.profile === "deep" && rows.steps.some((step) => step.tool === "zap" && !step.title.includes("passive only") && (step.status === "done" || step.status === "failed"));
   const snapshot = scan.targetSnapshot;
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
   const [changes, requests, sbom] = await Promise.all([changesOfScan(db, id), requestsOfScan(db, id), scanSbomInfo(db, id)]);
@@ -110,6 +112,15 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             ) : (
               <FindingList findings={found} />
             )}
+          </Panel>
+        ) : null}
+
+        {activeProbes ? (
+          <Panel aria-label="Test inputs of the active scan" className="px-5 py-3">
+            <p className="break-words text-ink">
+              This Deep scan ran ZAP&apos;s active rules. They send test inputs in the query string of GET requests, and only of GET requests. Where an address of the target stores what it is sent in a GET, such as a search that keeps its last
+              words, some of those inputs may still be in the target. Qaphela cannot see that from outside and does not list them below: that list holds only what Qaphela knew could change something before it was sent.
+            </p>
           </Panel>
         ) : null}
 
