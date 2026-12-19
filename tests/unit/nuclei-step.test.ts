@@ -3,6 +3,7 @@ import type { RunResult } from "@/lib/docker/run";
 import { existsSync, readFileSync } from "node:fs";
 import { NUCLEI_RAW } from "@/lib/runners/nuclei-left-out";
 import { NUCLEI_QUARANTINED } from "@/lib/runners/nuclei-quarantine";
+import { NUCLEI_FAMILIES } from "@/lib/runners/nuclei-families";
 import { type Review, REVIEWS, type ReviewedTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { ToolEnv } from "@/lib/scan/tool-env";
 import { nucleiStep } from "@/lib/scan/tools/nuclei";
@@ -19,10 +20,10 @@ describe("the nuclei step", () => {
   const own = REVIEWS.splice(0);
   afterAll(() => void REVIEWS.splice(0, REVIEWS.length, ...own));
   const said: string[] = [];
-  const env = (baseUrl: string, profile = "standard") => {
+  const env = (baseUrl: string, profile = "standard", technologies?: string[]) => {
     const { hostname, port, protocol } = new URL(baseUrl);
     return {
-      baseUrl, profile, log: { system: (line: string) => said.push(line) }, proxy: { proxyUrl: "http://egress:8080", entries: [], methods: async (only: string[] | null) => void held.push(only) },
+      baseUrl, profile, state: { siteMap: [{ url: baseUrl }], ...(technologies ? { seen: { technologies, headers: {} } } : {}) }, log: { system: (line: string) => said.push(line) }, proxy: { proxyUrl: "http://egress:8080", entries: [], methods: async (only: string[] | null) => void held.push(only) },
       scope: { origins: [{ host: hostname, port: Number(port || (protocol === "https:" ? 443 : 80)) }], pathPrefixes: ["/"] },
       store: async (drafts: { location: { value: string } }[]) => (stored.push(drafts.map((one) => one.location.value)), { observations: drafts.length, findingsNew: drafts.length, findingsSeenBefore: 0 }),
     } as unknown as ToolEnv;
@@ -54,6 +55,32 @@ describe("the nuclei step", () => {
     expect(seen[0]?.join()).not.toMatch(/deep-only|writes/);
     expect(seen[0]?.[1]).toContain(`${"a".repeat(64)}  /opt/nuclei-templates/http/reads.yaml\n`);
     expect(existsSync(folder)).toBe(false);
+  });
+  it("leaves out, on Standard, the templates of a product the scan saw no sign of, and says so", async () => {
+    const lists: string[] = [];
+    runTool.mockImplementation(async (_env, { readOnlyMounts }) => (lists.push(readFileSync(`${readOnlyMounts[0]!.hostPath}/list.txt`, "utf8")), answer()));
+    const wordpress = NUCLEI_FAMILIES.wordpress![0]!;
+    REVIEWS.push(review({ id: "wp", templates: [file("wp", { path: wordpress }), file("wp-deep", { path: NUCLEI_FAMILIES.wordpress![1]!, standard: false })] }));
+
+    const express = await nucleiStep(env("http://localhost:3000/", "standard", ["Express"]));
+    expect(lists[0]).toContain("/http/reads.yaml\n");
+    expect(lists[0]).not.toContain(wordpress);
+    expect(express.summary).toMatch(/^2 reviewed templates, .* 1 template about WordPress did not run, because the scan saw no sign of it\.$/);
+    expect(said.join("\n")).toContain("Chosen by technology: 1 template did not run, because neither httpx nor the crawl saw a sign of what they are about: WordPress (1). The target was not checked for what they look for.");
+
+    // The same target, once httpx has named the product.
+    said.length = 0;
+    const blog = await nucleiStep(env("http://localhost:3000/", "standard", ["WordPress:6.2"]));
+    expect(lists[1]).toContain(wordpress);
+    expect(blog.summary).not.toContain("did not run, because the scan saw no sign");
+    expect(said.join("\n")).toContain("1 template about WordPress run, because the scan saw a sign of it: httpx named WordPress 6.2.");
+
+    // Deep runs every reviewed template, and so does a scan that knows nothing of its target.
+    await nucleiStep(env("http://localhost:3000/", "deep", ["Express"]));
+    expect(lists[2]).toContain(wordpress);
+    expect(lists[2]).toContain(NUCLEI_FAMILIES.wordpress![1]!);
+    await nucleiStep(env("http://localhost:3000/"));
+    expect(lists[3]).toContain(wordpress);
   });
   it("starts nothing when nothing is reviewed, and says that the target was not checked", async () => {
     REVIEWS.splice(0);

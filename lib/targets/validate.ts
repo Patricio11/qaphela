@@ -1,4 +1,5 @@
 import { PROFILES, type Profile } from "@/lib/engine/types";
+import { readBudget } from "@/lib/scan/budget";
 import { inScope, type Scope, scopeFromBaseUrl } from "@/lib/scope";
 import { isLocalTarget, NOT_LOCAL } from "@/lib/writes/permission";
 
@@ -24,6 +25,8 @@ export interface TargetInput {
   disposableFor?: string;
   /** The name of the Docker container that the target is. */
   containerName?: string;
+  /** The most requests one scan may send. Empty: the limit of the profile. */
+  requestBudget?: string;
 }
 
 export interface TargetValues {
@@ -34,6 +37,7 @@ export interface TargetValues {
   notes: string | null;
   disposable: boolean;
   containerName: string | null;
+  requestBudget: number | null;
 }
 
 /** Profiles a target can be saved with today. */
@@ -104,6 +108,9 @@ export function validateTarget(input: TargetInput): TargetValidation {
   const containerName = (input.containerName ?? "").trim();
   if (containerName !== "" && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(containerName)) errors.containerName = 'Enter the name of one container, as "docker ps" shows it.';
 
+  const budget = readBudget(input.requestBudget);
+  if ("error" in budget) errors.requestBudget = budget.error;
+
   const disposable = input.disposable === true;
   if (disposable && scope) {
     if (!isLocalTarget({ baseUrl, scope, containerName })) errors.disposable = NOT_LOCAL;
@@ -113,8 +120,8 @@ export function validateTarget(input: TargetInput): TargetValidation {
   const notes = input.notes.trim();
   if (notes.length > 2000) errors.notes = "Keep the notes under 2000 characters.";
 
-  if (Object.keys(errors).length > 0 || !scope) return { ok: false, fieldErrors: errors };
-  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null, disposable, containerName: containerName || null } };
+  if (Object.keys(errors).length > 0 || !scope || "error" in budget) return { ok: false, fieldErrors: errors };
+  return { ok: true, value: { name, baseUrl, scope, profile, notes: notes.length > 0 ? notes : null, disposable, containerName: containerName || null, requestBudget: budget.value } };
 }
 
 /** The scope in the words used on a target card: "localhost:3000, paths /". */

@@ -70,6 +70,12 @@ export interface ProxyConfig {
    */
   maxRps?: number;
   /**
+   * How many requests the scan may send to its target, all its steps and identities together. The
+   * one over it is refused, and so is every one after it. Sign-ins are not counted, and neither is
+   * what reads back or removes a test record: a scan can always tidy up. Default: no limit.
+   */
+  budget?: number;
+  /**
    * A tunnel or relay that carries nothing for this long is closed (default 10 s), and a forwarded
    * request the target does not answer in three times this long gets a 504 from the proxy. Without
    * it, a tool that sends a request the target never answers holds its connection, and stalls the
@@ -161,6 +167,29 @@ export function createPacer(maxRps: number | undefined, nowMs: () => number = ()
     const slot = Math.max(now, next);
     next = slot + gap;
     return slot - now;
+  };
+}
+
+/** How a refusal starts in the log once the scan has sent as many requests as it may. */
+export const BUDGET_REFUSED = "request budget used up:";
+
+/** The requests a scan may still send. One for every listener and relay of the scan. */
+export interface Budget {
+  limit: number;
+  /** Take one. False: there is none left, and none was taken. */
+  take(): boolean;
+  /** How many were taken. Never more than the limit. */
+  sent(): number;
+}
+
+/** Null without a limit. A limit that is no whole number above zero is no limit: a scan is not stopped by a slip of the pen. */
+export function createBudget(limit: number | undefined): Budget | null {
+  if (limit === undefined || !Number.isInteger(limit) || limit <= 0) return null;
+  let sent = 0;
+  return {
+    limit,
+    take: () => sent < limit && ++sent > 0,
+    sent: () => sent,
   };
 }
 
@@ -325,6 +354,8 @@ interface Target {
   probe?: boolean;
   /** Read by the proxy itself, for a form token: never recorded. */
   unseen?: boolean;
+  /** The ledger reading a test record back. Only the ledger's door sets it. It takes nothing from the budget. */
+  own?: boolean;
   /** A change that the ledger let through. Only `change` sets it: nothing that arrives on a socket can. */
   write?: WriteNote & { id: string; method: string; hide?: string[] };
 }
@@ -414,6 +445,8 @@ export interface ProxyExtras {
   learned?: Map<string, string>;
   /** One pacer for every listener of a scan, so the ceiling is the scan's and not each port's. */
   pace?: () => number;
+  /** One budget for every listener of a scan. Absent: the one of the configuration, for this listener alone. */
+  budget?: Budget | null;
   /** Where a change waits until its entry is saved. Absent: no change leaves this listener. */
   gate?: ChangeGate;
   /** This listener is the change port of one template. Every request through it is a change, a GET as well. */
@@ -430,7 +463,8 @@ export interface AskAnswer {
 
 export interface EgressServer extends http.Server {
   /** Send one GET from inside the proxy. It takes the same road as a tool's request, so every rule applies to it. */
-  ask(url: string, headers?: Record<string, string>): Promise<AskAnswer>;
+  /** `own`: the ledger reading a test record back, which takes nothing from the budget. No command of the worker can set it. */
+  ask(url: string, headers?: Record<string, string>, own?: boolean): Promise<AskAnswer>;
   /**
    * Send one GET with a header that a server may believe too much. The proxy adds a cache key to the
    * address, so that no cache can give the answer to a visitor. Pass a key back to ask for the same
@@ -467,6 +501,7 @@ export function createEgressProxy(
   const onlyReads = (method: string) => !template && READ_ONLY.has(method.toUpperCase());
   const learned = extras.learned ?? new Map<string, string>();
   const pace = extras.pace ?? createPacer(config.maxRps);
+  const budget = extras.budget === undefined ? createBudget(config.budget) : extras.budget;
   const paced = (run: () => void) => {
     const wait = pace();
     if (wait <= 0) run();
@@ -650,7 +685,11 @@ export function createEgressProxy(
       upstream.end(body);
     };
     /** The last point before the target. A change waits here until its entry is saved. */
-    const leave = (body?: Buffer) =>
+    const leave = (body?: Buffer) => {
+      // Checked last, so that a request the proxy refuses for what it is takes nothing. What reads a test record back or removes it is free:
+      // a scan that has used its budget up can still tidy up. Making a record, or changing one, is a test like any other.
+      const free = target.unseen === true || target.own === true || (target.write !== undefined && (target.write.cleanup === true || target.write.op === "read" || target.write.op === "delete"));
+      if (budget && !free && !budget.take()) return refuse(`${BUDGET_REFUSED} ${budget.limit} were sent`, BUDGET_REFUSED.slice(0, -1));
       paced(() => {
         const { write } = target;
         if (!write && onlyReads(method)) return send(false, body);
@@ -677,6 +716,7 @@ export function createEgressProxy(
           (error: unknown) => refuse(`${WRITE_REFUSED} ${error instanceof Error ? error.message : "it could not be written down"}`),
         );
       });
+    };
     if (!hasBody) {
       req.resume();
       leave();
@@ -725,7 +765,7 @@ export function createEgressProxy(
   });
 
   // What comes out of a tunnel, decrypted or plain, is parsed as HTTP here and checked like any other request.
-  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean; unseen?: boolean; write?: Target["write"] }>();
+  const tunnels = new WeakMap<object, { secure: boolean; host: string; port: number; probe?: boolean; unseen?: boolean; own?: boolean; write?: Target["write"] }>();
   const inside = http.createServer((req, res) => {
     const tunnel = tunnels.get(req.socket);
     const path = req.url ?? "/";
@@ -794,13 +834,13 @@ export function createEgressProxy(
   });
 
   /** `unseen`: read by the proxy itself, for a form token. Not recorded, and handed back as it came. */
-  const question = (raw: string, headers: Record<string, string>, probing = false, write?: NonNullable<Target["write"]> & { body?: string }, unseen = false): Promise<AskAnswer> =>
+  const question = (raw: string, headers: Record<string, string>, probing = false, write?: NonNullable<Target["write"]> & { body?: string }, unseen = false, own = false): Promise<AskAnswer> =>
     new Promise((resolve, reject) => {
       const url = new URL(raw);
       const secure = url.protocol === "https:";
       if (!secure && url.protocol !== "http:") throw new Error("Only http and https can be asked.");
       const [client, serverSide] = duplexPair();
-      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: { id: write.id, method: write.method, op: write.op, record: write.record, mutation: write.mutation, marker: write.marker, cleanup: write.cleanup, hide: write.hide } } : {}), ...(unseen ? { unseen } : {}) });
+      tunnels.set(serverSide, { secure, host: normaliseHost(url.hostname), port: Number(url.port || (secure ? 443 : 80)), ...(probing ? { probe: true } : {}), ...(write ? { write: { id: write.id, method: write.method, op: write.op, record: write.record, mutation: write.mutation, marker: write.marker, cleanup: write.cleanup, hide: write.hide } } : {}), ...(unseen ? { unseen } : {}), ...(own ? { own } : {}) });
       inside.emit("connection", serverSide);
       // A body with a file holds one character for each byte.
       const bytes = write?.body === undefined ? undefined : Buffer.from(write.body, isUpload(headers["content-type"]) ? "latin1" : "utf8");
@@ -874,7 +914,7 @@ export function createEgressProxy(
     return { ...answer, body: strike(answer.body), headers: Object.fromEntries(Object.entries(answer.headers).map(([name, one]) => [name, Array.isArray(one) ? one.map(strike) : strike(one)])) };
   };
   const alive = () => session?.verify() ?? Promise.resolve(false);
-  const ask = (raw: string, headers: Record<string, string> = {}) => question(raw, Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name))));
+  const ask = (raw: string, headers: Record<string, string> = {}, own = false) => question(raw, Object.fromEntries(Object.entries(headers).filter(([name]) => ASK_HEADER.test(name))), false, undefined, false, own);
   const keys = new Set<string>();
   const probe = async (raw: string, headers: Record<string, string> = {}, key?: string): Promise<ProbeAnswer> => {
     if (key !== undefined && !keys.has(key)) throw new Error("That cache key was not made by this proxy.");
@@ -1169,6 +1209,7 @@ export function createTcpRelay(
   origin: AllowedOrigin,
   log: (entry: ProxyLogEntry) => void,
   now: () => Date = () => new Date(),
+  budget: Budget | null = null,
 ): net.Server & { shut(): Promise<void> } {
   const pace = createPacer(config.maxRps);
   let owner: string | undefined;
@@ -1187,6 +1228,12 @@ export function createTcpRelay(
     owner ??= client.remoteAddress;
     if (client.remoteAddress !== owner) {
       log({ ...base, decision: "deny", reason: "the relay is in use by another container" });
+      client.destroy();
+      return;
+    }
+    // A connection is what a relay can count: what it carries is encrypted.
+    if (budget && !budget.take()) {
+      log({ ...base, decision: "deny", reason: `${BUDGET_REFUSED} ${budget.limit} were sent` });
       client.destroy();
       return;
     }
@@ -1399,13 +1446,14 @@ if (rawConfig) {
   const write = (entry: ProxyLogEntry | RecordedExchange | ProxyReply) => process.stdout.write(JSON.stringify(entry) + "\n");
   const authority = createScanAuthority(new Date());
   const pace = createPacer(config.maxRps);
+  const budget = createBudget(config.budget);
   const learned = new Map<string, string>();
   const gate = new ChangeGate({ tell: write });
   let recording = false;
   const recorder = () => (recording ? write : null);
   // A copy, because a step can narrow it. The ports of the identities have their own.
   const visitor = { ...config };
-  const server = createEgressProxy(visitor, write, undefined, { authority, recorder, pace, learned, gate });
+  const server = createEgressProxy(visitor, write, undefined, { authority, recorder, pace, budget, learned, gate });
   keepOut(server, config.refuseFrom);
   const relays = relayPlan(config, port);
   const openRelays: ReturnType<typeof createTcpRelay>[] = [];
@@ -1413,7 +1461,7 @@ if (rawConfig) {
     await Promise.all(openRelays.splice(0).map((relay) => relay.shut()));
     if (on) {
       for (const origin of relays) {
-        const relay = createTcpRelay(config, origin, write);
+        const relay = createTcpRelay(config, origin, write, undefined, budget);
         keepOut(relay, config.refuseFrom);
         await new Promise<void>((resolve) => {
           // A port that cannot be bound only costs the raw-TCP tools.
@@ -1431,7 +1479,7 @@ if (rawConfig) {
     write({ event: "relay", id: "relay", on });
   };
   let relaying = Promise.resolve();
-  const changePort = createChangePort(config, write, { authority, pace, learned, gate });
+  const changePort = createChangePort(config, write, { authority, pace, budget, learned, gate });
   let changing: Promise<unknown> = Promise.resolve();
 
   // A proxy that may only clean up signs in for nothing else.
@@ -1443,7 +1491,7 @@ if (rawConfig) {
       const session = new IdentitySession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
       await session.start();
       // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
-      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, learned, gate });
+      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, budget, learned, gate });
       keepOut(listener, config.refuseFrom);
       sessions.set(identity.id, session);
       listeners.set(identity.id, listener);

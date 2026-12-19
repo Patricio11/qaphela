@@ -279,7 +279,8 @@ export class WriteLedger {
 
 /** The way out as one identity, or as nobody: a listener of the proxy, with every rule it holds a request to. */
 export interface Door {
-  ask(url: string, headers?: Record<string, string>): Promise<LedgerAnswer>;
+  /** `own`: it reads a test record back, and takes nothing from the scan's request budget. */
+  ask(url: string, headers?: Record<string, string>, own?: boolean): Promise<LedgerAnswer>;
   /** `token`: fetch a fresh form token as the same one first, and put it in. Throws WriteRefused, with nothing changed, when the page has none. */
   change(method: string, url: string, headers: Record<string, string>, body: string | undefined, about: WriteNote, token?: FormToken): Promise<LedgerAnswer>;
   /** Is the identity behind this door signed in? Asked, and signed in once more when it was not. */
@@ -414,7 +415,7 @@ export class CanaryWriter {
     const { path, post } = canary.recipe.read;
     const answer = post
       ? await door.change("POST", this.need().origin + path, { accept: "application/json", "content-type": recipeType(post) }, idBody(post, canary.id), { op: "read", record: canary.id, marker: canary.marker, ...(this.cleaning ? { cleanup: true } : {}) }, canary.recipe.formToken)
-      : await door.ask(this.need().addressOf(canary), { accept: "application/json" });
+      : await door.ask(this.need().addressOf(canary), { accept: "application/json" }, true);
     const own = answer.headers[this.ownAnswer];
     if (own === "denied") throw new WriteRefused(answer.body.slice(0, 200));
     if (own !== undefined) throw new Error("the target did not answer when the record was read back");

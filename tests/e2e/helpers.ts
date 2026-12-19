@@ -52,7 +52,7 @@ export async function createProject(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("row").filter({ has: page.getByRole("button", { name: `Edit project ${name}`, exact: true }) })).toContainText("Current");
 }
 
-export async function registerTarget(page: Page, target: { name: string; baseUrl: string; paths?: string; profile: "Recon" | "Standard" | "Deep"; confirmDeep?: boolean }) {
+export async function registerTarget(page: Page, target: { name: string; baseUrl: string; paths?: string; profile: "Recon" | "Standard" | "Deep"; confirmDeep?: boolean; /** The most requests one scan may send. */ budget?: string }) {
   await page.goto("/targets");
   await page.getByRole("button", { name: "New target" }).click();
   const dialog = page.getByRole("dialog");
@@ -61,6 +61,7 @@ export async function registerTarget(page: Page, target: { name: string; baseUrl
   if (target.paths) await dialog.getByLabel("Path scope (optional)").fill(target.paths);
   await dialog.getByRole("combobox", { name: "Profile" }).click();
   await page.getByRole("option", { name: target.profile }).click();
+  if (target.budget) await dialog.getByLabel("Most requests in one scan (optional)").fill(target.budget);
   if (target.confirmDeep) await dialog.getByRole("checkbox", { name: /Deep sends crafted requests/ }).check();
   await dialog.getByRole("button", { name: "Register target" }).click();
   await expect(dialog).toBeHidden();

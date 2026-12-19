@@ -8,6 +8,7 @@ import { planRetest, type RetestOutcome, type RetestPlan, retestOutcome, retestS
 import { inScope } from "@/lib/scope";
 import { guardReason } from "@/scanner-images/egress-proxy/identity";
 import { seenBy } from "./diff";
+import { budgetFor } from "./budget";
 import { stepsFor } from "./plan";
 import { ScanRequestError } from "./run-scan";
 import { planSteps } from "./steps";
@@ -62,7 +63,7 @@ export async function createRetest(db: Db, clock: Clock, input: { findingId: str
   const config: ScanConfig = { retest: { findingId: finding.id, steps: plan.steps, ...(seed ? { seed } : {}) } };
   const [scan] = await db
     .insert(scans)
-    .values({ kind: "retest", projectId: target.projectId, targetId: target.id, status: "queued", profile: target.profile, targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope }, config, startedBy: input.userId, queuedAt: clock.now() })
+    .values({ kind: "retest", projectId: target.projectId, targetId: target.id, status: "queued", profile: target.profile, targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, requestBudget: budgetFor(target.profile, target.requestBudget) }, config, startedBy: input.userId, queuedAt: clock.now() })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the retest.");
   await planSteps({ db, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, config));

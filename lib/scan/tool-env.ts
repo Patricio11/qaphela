@@ -8,8 +8,9 @@ import type { RoleReport } from "@/lib/engine/roles";
 import type { ObservationDraft, Profile, Severity, SiteMapEntry } from "@/lib/engine/types";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
+import type { Seen } from "@/lib/runners/nuclei-technology";
 import type { Scope } from "@/lib/scope";
-import { GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
+import { BUDGET_REFUSED, GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { EgressProxy } from "./egress";
@@ -57,7 +58,16 @@ export interface ScanState {
   /** What the write tests and the recovery check found, for the scan's summary. */
   writeTests?: WriteRow[];
   recovery?: RecoveryFacts;
+  /** What httpx saw of the target's technology. The nuclei step chooses its templates by it and by the site map. Absent: nothing is known. */
+  seen?: { technologies: string[]; headers: Record<string, string> };
 }
+
+/**
+ * What the scan has seen of the target's technology so far: what httpx named, and the addresses the crawl came to.
+ * Null before httpx ran. The nuclei step reads the crawl through this and only for signs of a product. It asks at
+ * none of the crawl's places, so in the comparison of scans it stays a step with a list of its own (lib/engine/diff.ts).
+ */
+export const signsSeen = (state: ScanState): Seen | null => (state.seen ? { ...state.seen, urls: state.siteMap.map((entry) => entry.url) } : null);
 
 /** Everything a tool step is given. A step reaches the target only through `proxy`, on `network`. */
 export interface ToolEnv {
@@ -105,11 +115,12 @@ export async function egressSince(env: ToolEnv, mark: number): Promise<ProxyLogE
  * Why the proxy refused a request. Only "address" means the request was going somewhere that is not
  * the target; the others were going to the target and were stopped for what they were.
  */
-export type RefusalKind = "address" | "path" | "method" | "host-header" | "override" | "signed-in" | "session" | "unsendable" | "write";
+export type RefusalKind = "address" | "path" | "method" | "host-header" | "override" | "signed-in" | "session" | "unsendable" | "write" | "budget";
 
 export function refusalKind(entry: ProxyLogEntry): RefusalKind | null {
   if (entry.decision !== "deny") return null;
   const reason = entry.reason ?? "";
+  if (reason.startsWith(BUDGET_REFUSED)) return "budget";
   if (reason.startsWith(WRITE_REFUSED)) return "write";
   if (reason.startsWith(METHOD_REFUSED)) return "method";
   if (reason.startsWith(HOST_REFUSED)) return "host-header";
@@ -166,6 +177,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
   const guarded = new Set(of("signed-in").map((e) => e.path)).size;
   const lost = of("session").length;
   const held = of("write").length;
+  const over = of("budget").length;
   return (
     (refused.length > 0 ? ` The proxy refused ${refused.length} request(s) to ${hosts.size} address(es) outside the scope.` : "") +
     (paths > 0 ? ` It refused ${paths} request(s) to paths outside the scope.` : "") +
@@ -174,6 +186,7 @@ export function refusedSentence(entries: ProxyLogEntry[]): string {
     (overrides > 0 ? ` It refused ${overrides} request(s) in which a header, the query or the body asked for another method, path or site, or that could not be checked for it.` : "") +
     (guarded > 0 ? ` It did not open ${guarded} address(es) that look like they sign out or change something.` : "") +
     (held > 0 ? ` It held back ${held} request(s) that could change something and could not be written down first.` : "") +
+    (over > 0 ? ` It refused ${over} request(s) because the scan had sent as many as it may send to this target.` : "") +
     (lost > 0 ? ` The session was lost during this step: ${lost} request(s) were not sent.` : "")
   );
 }

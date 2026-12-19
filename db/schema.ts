@@ -91,6 +91,8 @@ export const targets = pgTable(
     /** What Qaphela itself found out about that container, the last time it looked. Never set by a person, and never read as more than that. */
     containment: jsonb("containment").$type<Containment>(),
     containmentRequestedAt: at("containment_requested_at"),
+    /** How many requests one scan may send to this target. Null: the limit of the profile (lib/scan/budget.ts). */
+    requestBudget: integer("request_budget"),
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: at("created_at").notNull(),
@@ -166,7 +168,7 @@ export type ScanSummary = {
    */
   seen?: Record<"info" | "low" | "medium" | "high" | "critical", number>;
   /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
-  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests in which a header, the query or the body asked for another method, path or site. */ refusedOverrides?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses that were not opened because they look like they sign out or change something. */ guardedPaths?: string[]; /** How many more of them were a scanner's own guesses, such as nuclei's, and say nothing about the target. */ guardedProbes?: number; /** Why a browser would not trust the target's certificate. */ certError?: string };
+  egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests in which a header, the query or the body asked for another method, path or site. */ refusedOverrides?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses that were not opened because they look like they sign out or change something. */ guardedPaths?: string[]; /** How many more of them were a scanner's own guesses, such as nuclei's, and say nothing about the target. */ guardedProbes?: number; /** Why a browser would not trust the target's certificate. */ certError?: string; /** The most requests the scan might send, and how many the proxy refused once they were sent. Absent on scans without a limit. */ budget?: { limit: number; refused: number } };
   observations: number;
   findingsNew: number;
   findingsSeenBefore: number;
@@ -221,7 +223,8 @@ export type IdentityRef = { id: string; label: string; role: string };
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
 export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
-export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string };
+/** `requestBudget`: the limit the scan was queued with. Absent on scans from before there was one. */
+export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string; requestBudget?: number };
 
 export const scans = pgTable(
   "scans",

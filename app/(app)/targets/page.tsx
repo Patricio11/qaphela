@@ -122,6 +122,7 @@ export default async function TargetsPage() {
                           notes: target.notes ?? "",
                           disposable: target.disposableConfirmedAt !== null,
                           containerName: target.containerName ?? "",
+                          requestBudget: target.requestBudget === null ? "" : String(target.requestBudget),
                         }}
                         trigger={
                           <Button size="sm" aria-label={`Edit target ${target.name}`}>

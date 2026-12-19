@@ -1016,3 +1016,77 @@ image: the browser is the Chromium of the crawler's image, as in the first part.
   marker anywhere, not only when it is the marker. A server may clean the mark, and the record still has to be
   removed. The marker is 96 random bits.
 - **The note on a Deep scan's page is proven by the build only.** No whole Deep scan was run for it.
+
+## Send less: templates by technology, and a request budget (built 2026-12-19, waiting for review)
+
+The item carried from Phase 2. Egress proxy 0.23.0, migration 0021 (one column on `targets`), no new image.
+
+### What was decided
+
+- **A template about a product runs only where the scan saw a sign of that product,** and on Standard only. Deep
+  runs every reviewed template, as before.
+- **The table of products is short, and a person wrote it** (`lib/runners/nuclei-technology.ts`): WordPress, Drupal,
+  Joomla, Adobe Experience Manager and SharePoint. A product is in it only when it cannot easily hide: its pages link
+  to paths of its own, or its answers name it. Spring Boot, Laravel and Symfony are left out on purpose. An API built
+  on one of them shows nothing by which to know it, and their templates find real things on exactly such targets.
+- **A sign is one of three things:** a technology that httpx named, a header of an answer httpx got, or an address
+  in the site map.
+- **What always runs:** a template about no product of the table, a template that fits two products, and every
+  template with the tag `kev`, whatever product it names. A list that is out of date sends more and never less.
+- **A budget on every scan, held by the proxy.** No tool can go past it, whatever it was told. The limit is 2,000
+  requests on Recon, 12,000 on Standard and 40,000 on Deep, and a target can be given its own, from 100 to 1,000,000.
+  The defaults are ceilings: of the scans stored on 2026-12-19 the largest had sent 1,010, 8,168 and 24,533.
+- **At the limit the scan stops sending and ends as done.** The proxy refuses the request over the limit and every
+  one after it. The step that was running ends with what it has, the later steps that send to the target do not run,
+  and the steps that send nothing (the source steps and the look at what was stored) still run.
+- **Never counted and never refused:** signing in, and reading back or removing a test record. A scan that has used
+  its budget up can always tidy up. Making or changing a test record is a test like any other, and counts.
+- **A request the proxy refuses for what it is takes nothing from the budget.**
+
+### What was built
+
+- `lib/runners/nuclei-technology.ts`, pure: the table, `signOf` and `chooseByTechnology`. `scripts/nuclei-families.ts`
+  reads the tags of the templates out of the image and writes `lib/runners/nuclei-families.ts`
+  (`npm run nuclei:families`, and `--check`): 176 templates of Standard, of which 101 are reviewed.
+- `lib/scan/tools/httpx.ts` keeps what it saw in the scan's state, and `lib/scan/tools/nuclei.ts` chooses by it. The
+  log of the step names each product, how many templates did not run for it, and the sign of each product that was
+  seen. The summary of the step says it in one sentence.
+- `scanner-images/egress-proxy/proxy.ts`: `budget` of a `ProxyConfig`, `createBudget`, one budget for the visitor's
+  port, every identity's port, the change port and the relays. Checked last before a request leaves. `ledger.ts`: the
+  ledger's own look at a record says that it is one.
+- `lib/scan/budget.ts`: the defaults, what a person may type, and the steps that send nothing. `lib/scan/run-scan.ts`:
+  the limit is fixed when the scan is queued (in its snapshot of the target), and the loop of steps skips what would
+  send more.
+- The target form has "Most requests in one scan (optional)". The scan page says the limit beside the count of
+  requests, and has a note of its own when the limit was reached.
+
+### How it was proven
+
+- 31 unit tests in `tests/unit/send-less.test.ts`: the table and its signs, the choice, the written list, the budget,
+  and the real proxy code over real sockets with a budget of one or two requests. One more in
+  `tests/unit/nuclei-step.test.ts` for the step itself, on Standard, on Deep and with nothing known.
+- `tests/e2e/phase5-send-less.spec.ts`, whole scans against three small applications. One says it is Express: 101
+  templates about the five products did not run, and the log and the summary of the step say so. One answers with the
+  header of WordPress: httpx named WordPress, its 77 templates ran, and it was asked for more than 50 paths of
+  WordPress more than the first. Both ended far below their budget of 12,000.
+- The third scan had a budget of 400. The proxy allowed exactly 400 requests and refused 762, all during the nuclei
+  step. That step ended as done with what it had, the two steps after it did not run and say why, the scan ended as
+  done without an error, and its page has the note. No container was left.
+- `npm run check` passes: 1346 unit tests in 60 files, and a clean build.
+
+### What it still cannot do
+
+- **The choice saves little on a target of none of the five products:** about 183 of the roughly 1,544 requests
+  that nuclei sends on Standard, counted from the paths in the templates. The Express app of the roadmap's example
+  is no longer asked for WordPress's paths. It is still asked for everything else.
+- **Deep is not chosen at all.** 1,865 of its 3,938 reviewed templates name a product in their metadata. Choosing
+  among them needs a sign for each product, and a wrong sign is a missed finding.
+- **A product behind a path of its own is not seen** when no page links to it and no header names it. Its templates
+  do not run then. They would have asked at the root of the target, and found nothing there either.
+- **The budget counts requests, not what they cost the target.** A relay counts one for each connection, because
+  what it carries is encrypted. A tunnel counts each request inside it.
+- **The recovery check and the checks of a session are sent like sign-ins,** and are not counted. They are a few
+  dozen requests.
+- **A step that meets the limit runs to its own end,** with every further request refused. Only then are the later
+  steps skipped.
+- **A scan that was queued before this was built has no limit.**

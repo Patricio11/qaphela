@@ -795,7 +795,7 @@ findings connect. Built after Phase 4A.*
 | The diff and the Dashboard | Done, with its limits, approved 2026-12-19. A scan keeps its counts, so the trend is history (approved 2026-12-19) |
 | The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address, and how a page shows the text of a record that the scan made (built 2026-12-19, waiting for review). Left out: a browser for ZAP's stored-script rule 40014. Open: `dalfox`, `sqlmap` |
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
-| Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |
+| Send less | Built 2026-12-19, waiting for review: on Standard, nuclei's templates about five products run only where the scan saw a sign of the product, and every scan has a request budget that the egress proxy holds it to. Open: the same choice for more products, and for Deep |
 | Impact on the finding page | Open |
 | Retest | Partly, approved 2026-12-19. Built: a retest of a finding of four of our own checks, as a visitor. Open: what ZAP, nuclei, the access and session checks and the source steps reported |
 | API documentation pages | Open |
@@ -821,8 +821,29 @@ findings connect. Built after Phase 4A.*
       A Standard scan sent about 7,000 requests when Phase 2 shipped, and that was enough to
       exhaust a target that leaks memory per request (Juice Shop). Add a per-target request
       budget beside it. *(First step done 2026-12-15: the product panel and technology
-      fingerprints moved from Standard to Deep, about 5,700 requests now. Selection by detected
-      technology and the budget are still open.)*
+      fingerprints moved from Standard to Deep, about 5,700 requests now.)*
+      - *(Built 2026-12-19, waiting for review. **Templates by technology, on Standard only:** a
+        table that a person wrote names five products that cannot easily hide (WordPress, Drupal,
+        Joomla, Adobe Experience Manager, SharePoint), each with the signs by which a scan knows it:
+        a technology httpx named, a header of the answer, an address the crawl came to. A template
+        about one of them runs only when a sign was seen. That is 101 of the 1,273 reviewed
+        templates of Standard, about 183 of nuclei's 1,544 requests there. Everything else always
+        runs: a template about no product of the table, every template of a flaw that is known to
+        be exploited, and every template on Deep. Spring Boot, Laravel and Symfony are left out of
+        the table on purpose, because an API built on one of them shows nothing by which to know it.
+        The log of the step names what did not run and why, and the comparison of scans reads a
+        place that was not asked as "not looked at" (`lib/runners/nuclei-technology.ts`,
+        `lib/runners/nuclei-families.ts` written by `npm run nuclei:families`).*
+      - ***The request budget:** the egress proxy counts what a scan sends to its target, all steps
+        and identities together, and refuses the one over the limit and every one after it. The
+        step that was running ends with what it has, the later steps that send to the target do
+        not run and say why, and the scan ends as done with a note on its page. Not counted and
+        never refused: signing in, and reading back or removing a test record, so a scan can
+        always tidy up. Making or changing a test record counts. The limit is 2,000 requests on
+        Recon, 12,000 on Standard and 40,000 on Deep, above the most a stored scan of each profile
+        had sent (1,010, 8,168 and 24,533), and a target can be given its own
+        (`lib/scan/budget.ts`, `createBudget()` in `scanner-images/egress-proxy/proxy.ts`).
+        Egress proxy 0.23.0, migration 0021.)*
 - [ ] **API documentation pages:** read the specification out of a Swagger UI page, not only from a
       specification file. *(Found on Juice Shop, 2026-12-15: its `/api-docs` holds one in a script,
       and the API test was skipped.)*

@@ -52,6 +52,9 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   // ZAP's active rules ran: the step without an identity, on Deep. Stopped half way counts, because what it sent was sent.
   const activeProbes = scan.profile === "deep" && rows.steps.some((step) => step.tool === "zap" && !step.title.includes("passive only") && (step.status === "done" || step.status === "failed"));
   const snapshot = scan.targetSnapshot;
+  // Send less: the scan sent as many requests as it may, and the proxy refused the rest.
+  const overBudget = scan.summary?.egress.budget && scan.summary.egress.budget.refused > 0 ? scan.summary.egress.budget : null;
+  const notRunForBudget = overBudget ? rows.steps.filter((step) => step.status === "skipped" && step.summary?.includes("requests it may send")).length : 0;
   const canaries = snapshot?.disposable ? await canariesOf(db, id) : [];
   const [changes, requests, sbom] = await Promise.all([changesOfScan(db, id), requestsOfScan(db, id), scanSbomInfo(db, id)]);
   const made = canaries.filter((one) => one.state !== "not_made");
@@ -112,6 +115,16 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             ) : (
               <FindingList findings={found} />
             )}
+          </Panel>
+        ) : null}
+
+        {overBudget ? (
+          <Panel aria-label="Request budget reached" className="px-5 py-3">
+            <p className="break-words text-ink">
+              This scan sent the {formatCount(overBudget.limit)} requests it may send to this target, and the proxy refused {formatCount(overBudget.refused)} more. The step that was running ended with what it had
+              {notRunForBudget > 0 ? `, and ${formatCount(notRunForBudget)} later ${notRunForBudget === 1 ? "step" : "steps"} did not run` : ""}. What they did not ask, the scan did not check: a finding that is missing below was not
+              shown to be fixed. Signing in and removing test records were not held back. The limit is on the target: edit the target to change it.
+            </p>
           </Panel>
         ) : null}
 
@@ -232,6 +245,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                     </>
                   ) : null}
                   {egress?.guardedProbes ? `. Not sent, because they look like they change something, though only a scanner's guess: ${formatCount(egress.guardedProbes)}` : null}
+                  {egress?.budget ? `. Most the scan might send: ${formatCount(egress.budget.limit)}${egress.budget.refused > 0 ? `, and ${formatCount(egress.budget.refused)} were refused once that many were sent` : ""}` : null}
                 </dd>
                 {scan.summary.source ? (
                   <>

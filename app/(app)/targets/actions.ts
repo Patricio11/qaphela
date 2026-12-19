@@ -58,8 +58,8 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
         projectId: before.projectId,
         userId: LOCAL_USER_ID,
         detail: {
-          before: { baseUrl: before.baseUrl, scope: before.scope, profile: before.profile, container: before.containerName, disposable: before.disposableConfirmedAt !== null },
-          after: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, container: value.containerName, disposable },
+          before: { baseUrl: before.baseUrl, scope: before.scope, profile: before.profile, container: before.containerName, disposable: before.disposableConfirmedAt !== null, requestBudget: before.requestBudget },
+          after: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, container: value.containerName, disposable, requestBudget: value.requestBudget },
           ...(unconfirmed.length > 0 ? { recipesUnconfirmed: unconfirmed.length } : {}),
           ...(allowancesRemoved > 0 ? { allowancesRemoved } : {}),
         },
@@ -82,7 +82,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       subjectId: created.id,
       projectId: project.id,
       userId: LOCAL_USER_ID,
-      detail: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, container: value.containerName, disposable },
+      detail: { baseUrl: value.baseUrl, scope: value.scope, profile: value.profile, container: value.containerName, disposable, requestBudget: value.requestBudget },
     });
     if (disposable) await logDisposable(created.id, project.id, value.baseUrl, true);
     revalidatePath("/", "layout");

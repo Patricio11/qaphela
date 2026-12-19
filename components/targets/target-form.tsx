@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
+import type { Profile } from "@/lib/engine/types";
+import { DEFAULT_BUDGET } from "@/lib/scan/budget";
 import { AVAILABLE_PROFILES, DEEP_CONFIRMATION, DISPOSABLE_CONFIRMATION, PROFILE_INFO } from "@/lib/targets/validate";
 
 export interface TargetFormValues {
@@ -22,6 +24,7 @@ export interface TargetFormValues {
   notes: string;
   disposable: boolean;
   containerName: string;
+  requestBudget: string;
 }
 
 const PROFILE_OPTIONS = AVAILABLE_PROFILES.map((profile) => ({ value: profile, label: PROFILE_INFO[profile].label }));
@@ -61,6 +64,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
         disposable,
         disposableFor,
         containerName: text("containerName"),
+        requestBudget: text("requestBudget"),
       });
       if (result.ok) {
         setErrors({});
@@ -127,6 +131,17 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
               <Checkbox label={DEEP_CONFIRMATION} checked={deepConfirmed} onCheckedChange={setDeepConfirmed} error={errors.deepConfirmed} />
             </div>
           ) : null}
+          <Input
+            label="Most requests in one scan (optional)"
+            name="requestBudget"
+            mono
+            inputMode="numeric"
+            placeholder={String(DEFAULT_BUDGET[profile as Profile] ?? "")}
+            defaultValue={target?.requestBudget}
+            error={errors.requestBudget}
+            hint={`Left empty, a scan may send ${(DEFAULT_BUDGET[profile as Profile] ?? 0).toLocaleString("en-US")} requests on this profile, which is more than a scan usually sends. Once that many were sent the proxy refuses the rest and the steps still to come do not run. Signing in and removing test records are not counted.`}
+            autoComplete="off"
+          />
           <Input
             label="Docker container (optional)"
             name="containerName"

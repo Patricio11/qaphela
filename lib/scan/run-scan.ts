@@ -23,6 +23,7 @@ import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import { placesAsked } from "@/lib/engine/diff";
 import { buildSiteMap } from "@/lib/engine/sitemap";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { BUDGET_SKIP, budgetFor, SENDS_NOTHING } from "./budget";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
 import { seenCounts } from "./counts";
@@ -104,7 +105,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       targetId: target.id,
       status: "queued",
       profile: target.profile,
-      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.containerName ? { containerName: target.containerName } : {}) },
+      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.containerName ? { containerName: target.containerName } : {}), requestBudget: budgetFor(target.profile, target.requestBudget) },
       config,
       startedBy: input.userId,
       queuedAt: clock.now(),
@@ -175,7 +176,7 @@ export async function keepPlaces(db: Db, scanId: string, stepId: string, request
 }
 
 /** `turns`: where in the list each step began, and whether it asks for addresses of its own making. */
-export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number; probes: boolean }[] = []): ScanSummary["egress"] {
+export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number; probes: boolean }[] = [], limit?: number): ScanSummary["egress"] {
   // "Refused" alone means: it was going somewhere that is not the target. The other refusals are listed for what they are.
   const of = (kind: RefusalKind) => entries.filter((e) => refusalKind(e) === kind);
   const address = of("address");
@@ -204,6 +205,7 @@ export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number;
     ...(guardedPaths.length > 0 ? { guardedPaths } : {}),
     ...(guardedProbes > 0 ? { guardedProbes } : {}),
     ...(certError ? { certError } : {}),
+    ...(limit === undefined ? {} : { budget: { limit, refused: of("budget").length } }),
   };
 }
 
@@ -281,6 +283,10 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   if (!scan || scan.status !== "queued" || !scan.projectId || !scan.targetId || !scan.targetSnapshot || !scan.profile) return "finished";
   const { projectId, targetId, profile } = scan;
   const { baseUrl, scope } = scan.targetSnapshot;
+  /** The most requests this scan may send to its target, as it was queued. A scan queued before there was a limit has none. */
+  const budget = scan.targetSnapshot.requestBudget;
+  /** True once the proxy has refused a request for the budget. */
+  let spent = false;
 
   const ctx: ScanContext = { db, clock, scanId, projectId };
   const stored = () => db.select().from(scanSteps).where(eq(scanSteps.scanId, scanId)).orderBy(scanSteps.position);
@@ -439,7 +445,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl, templates: state.changeTemplates.templates });
       const earlier = state.recoveryCheck.recovery ? await leftToken(db, targetId) : null;
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
@@ -453,6 +459,13 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       stopIfCancelled();
       const step = stepAt(index + 1, tool.tool);
       if (!step) continue;
+      // Send less: once the proxy has refused a request for the budget, no step that sends to the target is started. What it would have looked for is not looked for.
+      if (spent && budget !== undefined && !SENDS_NOTHING.has(tool.tool)) {
+        await runStep(ctx, step.id, step.logger, () => Promise.reject(new StepSkip(BUDGET_SKIP(budget)))).catch((caught: unknown) => {
+          if (!(caught instanceof StepSkip)) throw caught;
+        });
+        continue;
+      }
       // What the crawl and each identity request is recorded for replay. What the scanners make up is not.
       const ofTheTarget = tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana";
       proxy.record(ofTheTarget);
@@ -508,6 +521,11 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await keepExchanges();
       // Where the step asked, for the comparison with other scans. A scan does not fail for it.
       await keepPlaces(db, scanId, step.id, egress.slice(mark)).catch((e) => console.error("[scan] places", e));
+      if (!spent && egress.slice(mark).some((entry) => refusalKind(entry) === "budget")) {
+        spent = true;
+        step.logger.system(`The scan has sent the ${budget?.toLocaleString("en-US")} requests it may send to this target. The steps that would send more do not run. Signing in and removing test records still work.`);
+        await step.logger.flush();
+      }
       if (targetWentQuiet(egress.slice(mark))) {
         throw new StepError(`The target stopped answering during the step "${tool.title}", so the scan was stopped. Check that the target is still running before scanning it again.`);
       }
@@ -528,7 +546,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
-    let summary: ScanSummary = { egress: summariseEgress(egress, turns), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);

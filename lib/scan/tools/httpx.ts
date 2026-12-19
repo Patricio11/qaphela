@@ -35,6 +35,8 @@ export const httpxStep: ToolStep = async (env) => {
     kept.map((r) => ({ method: "GET", url: r.finalUrl ?? r.url, source: "httpx", statusCode: r.statusCode, headers: r.headers })),
     env.state.siteMap,
   ).entries;
+  // Every answer counts: a header of the page a redirect ended on is a sign as good as one of the first.
+  env.state.seen = { technologies: [...new Set(kept.flatMap((r) => r.technologies))], headers: Object.assign({}, ...kept.map((r) => r.headers)) as Record<string, string> };
   const stored = await env.store(normaliseHttpx(kept, env.proxy.nearby));
   const first = kept[0];
   return { summary: `${first?.finalUrl ?? first?.url} answered ${first?.statusCode}. ${storedSentence(stored)}`, exitCode: 0, value: undefined };

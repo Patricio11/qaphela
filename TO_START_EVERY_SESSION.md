@@ -146,8 +146,13 @@ login screen until Phase 11.
 - **Phase 5, how a page shows the text of a record** (built 2026-12-19, waiting for review). A write recipe can name a
   page (`view`). The write step makes one more record with a harmless mark for a browser in its text
   (`renderText()` in `recipes.ts`), and its owner loads the page in the pinned Chromium (`lib/engine/render-check.ts`).
-  A browser for ZAP's rule 40014 was weighed and left out: ROADMAP.md, Phase 5. Egress proxy 0.22.0: run
-  `npm run images:build` and start the worker again.
+  A browser for ZAP's rule 40014 was weighed and left out: ROADMAP.md, Phase 5.
+- **Phase 5, send less** (built 2026-12-19, waiting for review). On Standard, a nuclei template about one of five
+  products runs only where httpx or the crawl saw a sign of that product (`lib/runners/nuclei-technology.ts`, a table
+  a person wrote, and `lib/runners/nuclei-families.ts`, written by `npm run nuclei:families` after a new nuclei
+  image). Every scan has a request budget (`lib/scan/budget.ts`): the proxy refuses what is over it, and signing in and
+  the removal of test records are never counted. Egress proxy 0.23.0 and migration 0021: run `npm run db:migrate` and
+  `npm run images:build`, and start the worker again.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.
