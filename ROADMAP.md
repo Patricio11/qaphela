@@ -792,7 +792,7 @@ findings connect. Built after Phase 4A.*
 |---|---|
 | Cross-tool de-duplication | Done, approved 2026-12-18 |
 | Risk scoring | Done, approved 2026-12-19 |
-| The diff and the Dashboard | Done, approved 2026-12-19 |
+| The diff and the Dashboard | Done, with its limits, approved 2026-12-19 |
 | The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address. Open: stored XSS, `dalfox`, `sqlmap` |
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |
@@ -914,6 +914,18 @@ findings connect. Built after Phase 4A.*
       the last scan of a target found something new at High or above or such a finding came back. No
       migration. Not built: comparing two scans of one's own choice, and the comparison in a report.
       `docs/completed/PHASE_5_PROGRESS.md`.)*
+
+      *(The limits, built and approved 2026-12-19. Four limits of the first part are gone:*
+      - *a scan now keeps where each of its steps asked and was let through (migration `0020_scan_places`). A
+        step that ran to its end, asked for nothing at the place of a finding, and whose crawl did not reach
+        the place either, did not look. The finding is "not looked for", with the place in the reason.
+        Before, it was called "not seen again";*
+      - *a scan that failed or was cancelled is read too, for what its finished steps saw;*
+      - *a scan can be compared with one earlier scan of one's own choice, alone;*
+      - *on the Dashboard a scan of another profile than the last one is a hollow point, and the page says
+        why.*
+
+      *Still not built: the comparison in a report, which belongs to the reports of Phase 9.)*
 
 **Done when:** a scan that previously produced forty raw results produces a de-duplicated list, a
 planted false positive is refuted by the verifier, a planted true positive is verified, every severity

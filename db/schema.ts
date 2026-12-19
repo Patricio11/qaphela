@@ -264,10 +264,28 @@ export const scanSteps = pgTable(
     exitCode: integer("exit_code"),
     /** One plain sentence on how the step ended, shown beside the status. */
     summary: text("summary"),
+    /** How many places of `scan_step_places` were kept for it. Null: none were kept, so what it asked for is not known. */
+    places: integer("places"),
     startedAt: at("started_at"),
     finishedAt: at("finished_at"),
   },
   (t) => [uniqueIndex("scan_steps_scan_position_idx").on(t.scanId, t.position)],
+);
+
+/**
+ * Where a step of a scan asked and was let through by the egress proxy: host, port and path, without
+ * the query, once each. The comparison of scans reads it to say whether a scan looked at the place of
+ * a finding (`lib/engine/diff.ts`). Nothing of an answer is here.
+ */
+export const scanStepPlaces = pgTable(
+  "scan_step_places",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").notNull().references(() => scanSteps.id, { onDelete: "cascade" }),
+    place: text("place").notNull(),
+  },
+  (t) => [uniqueIndex("scan_step_places_step_place_idx").on(t.stepId, t.place), index("scan_step_places_scan_place_idx").on(t.scanId, t.place)],
 );
 
 export const scanStepLogs = pgTable(

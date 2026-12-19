@@ -658,6 +658,8 @@ things are built differently. The owner read them in the report and approved the
 
 ### What it still cannot do
 
+Four of these are gone since. The next section says which, and what is left.
+
 - **"Looked for" is judged by step and identity, not by place.** A step that ran to its end without reaching
   the page (the crawl did not find it this time, the scope was made narrower, the page now needs a sign-in)
   counts as having looked, and the finding is called "not seen again". That is why the word is not "fixed".
@@ -675,3 +677,120 @@ things are built differently. The owner read them in the report and approved the
 - **An identity is known by its label.** One that was renamed counts as another person.
 - **The strip of severities is of the open findings of the project,** not of the last scan, as it has been
   since Phase 2.
+
+## The comparison, second part: the limits (built and approved 2026-12-19)
+
+The owner asked for the limits of the comparison to be handled. Four are gone, one turned out to be no
+limit, and the rest are said again at the end with the reason they stay. One migration (`0020_scan_places`):
+the table `scan_step_places` and the column `places` on `scan_steps`. No new step, no new image.
+
+### What was decided
+
+These were my choices. The owner read them in the report and approved them on 2026-12-19.
+
+- **A scan keeps where each of its steps asked.** After a step, every request of its turn that the egress
+  proxy let through is kept as a place: host, port and path, once each. The query is left out, and nothing
+  of an answer is kept.
+  - A step that asked at more than 20,000 places keeps none. Its count stays empty, and empty means "not
+    known", never "asked nowhere".
+- **A step that asked at the place of a finding then did not look now when it asked for nothing there and
+  the crawl did not reach the place either.** The finding is "not looked for", and the reason names the step
+  and the place.
+  - A place that the crawl reached was looked at. Every later step is handed what the crawl found, with the
+    answers, so a step that did not ask there chose not to. The second whole run showed why this is
+    needed, and it is said below.
+  - It is concluded only when it is known of both scans what the step asked for, and of this scan what its
+    crawl asked for, and the step did ask at that place in the scan that saw the finding. The place of a
+    finding is not always an address that was asked for. Then the older rule stands: step and identity.
+  - Scans from before this change have no places. For them the older rule stands too.
+- **A scan that failed or was cancelled is read** for what its finished steps saw, both as the scan that is
+  compared and as one of the scans before. The page names how it ended.
+- **A scan can be compared with one earlier scan alone.** Then "new" means "that scan did not see it", nothing
+  can have "come back", and the page says that the scans between are left out.
+- **A scan of another profile than the last one is a hollow point on the Dashboard,** with a sentence that says
+  it looked for other things.
+- **No cache for the Dashboard.** It was measured instead, and the queries were made fewer.
+
+### What was built
+
+- **Places** (`placeOf`, `placeAsked`, `placesAsked` in `lib/engine/diff.ts`, pure): the address of a finding
+  and a line of the proxy are written the same way, so that one path is one text.
+- **Kept after each step** (`keepPlaces` in `lib/scan/run-scan.ts`). A scan does not fail when this fails:
+  the count stays empty.
+- **The rule** (`whyNotLooked` and `compareScans`): the place is weighed for the scan that is compared and
+  for every scan in between, so a scan that did not ask at a place is not taken for the one that found the
+  finding gone.
+- **The reader** (`lib/scan/diff.ts`): what all the scans saw is read in three queries together, where it was
+  two for each scan. Only the places of the findings in question are read.
+- **The page:** "Compare with another scan" lists the earlier scans, each a link (`?with=`). An address that
+  names anything but an earlier scan of the same target is not taken, and the page compares with all of
+  them.
+- **The line on the Dashboard:** the hollow point, the sentence, and the same in the text for a screen
+  reader.
+
+### How it was proven
+
+- 12 more unit tests, 33 in `tests/unit/diff.test.ts`: how an address and a request are read, the cap, each
+  case where nothing is concluded from the place, a place the crawl reached, a crawl that is not known, the
+  reasons said together, and a comparison of three scans where the middle one did not ask.
+- 65 safeguards were broken on purpose, one at a time, 28 of them new. At first 52 of 53 were caught.
+  - One check could never fail: lower case for the host of an address, which the parser already gives. It
+    was taken out.
+  - Five older breaks no longer matched the code after the change and were written again.
+  - Seven more came with the crawl.
+  - Then: 65 broken, 65 caught.
+- `npm run check` passes: 1254 unit tests in 57 files, and a clean build.
+- **The rule told the truth on the first whole run, against my own test.** On the fixed copy of the small site
+  the script no longer names a source map. The step ran to its end and never asked for the file of the map.
+  The first part called that finding "not seen again". Now it is "not looked for", with the place, and when
+  the careless copy is back it is "still there", not "came back". The test expected the old answer and was
+  changed.
+- **The second whole run showed that the rule was too strict.** When the page of the customers asks for a
+  sign-in, our check of what a visitor is handed does not ask there: the crawl already got the refusal, and
+  the check reads only what a visitor reached. The rule as first written said "not looked for". So a page
+  that was fixed in the most usual way would never be called "not seen again". The crawl was added to the
+  rule, and the test now says who asked at the closed page: the crawl and ZAP, and not our check.
+- **Whole scans** (`tests/e2e/phase5-diff.spec.ts`, 8 of 8, twice, the second time on the final build), the
+  five of the first part and three new ones on a second small site that hands a visitor its customers:
+  1. The page is found through a link. Every step that ran to its end has a count of places that equals its
+     rows. No place has a query, none is outside the target, and no made-up value of a customer is in one.
+  2. The link is taken away and the page stays. The step ran to its end and did not ask there: "not looked
+     for", with the step and the place (`screenshots/phase-5/p5-diff-place.png`). The first part would have
+     called it gone while the page was still open.
+  3. The link is back and the page is closed: "not seen again". The same against the first scan alone
+     (`p5-diff-chosen.png`). An address with another scan in it is not taken. With the middle scan set to
+     "failed" by hand, it is still read, and the page says that it failed.
+- **How long it takes,** on the four targets of the development database with the most scans: 60 to 300
+  milliseconds for one comparison, the first with the connection. About eight queries for a target, however
+  long its history. None of these targets has more than three scans, so a long history was not measured.
+- **Older whole-scan tests,** because every scan now writes places:
+  - on the final build: `tests/e2e/phase2.spec.ts`, 10 of 10, with a Deep scan, and
+    `tests/e2e/phase5-paths.spec.ts`, 5 of 5, with scans that sign in as two people;
+  - on the build before the last sentence of the page was changed: `tests/e2e/phase0.spec.ts`, 7 of 7,
+    `tests/e2e/phase4a-exposure.spec.ts`, 3 of 3, and `tests/e2e/phase4a-config.spec.ts`, 3 of 3.
+- **What the places cost:** the 11 Standard scans of the last run kept 13,034 places together, about 1,200
+  for a scan, and at most 1,107 for one step. No step that ran to its end was left without a count.
+- **Not run on this code:** the other whole-scan test files, crAPI and Juice Shop. How many places a Deep scan
+  of a large target keeps was not measured.
+
+### What it still cannot do
+
+- **A check that asks only when something points to a place stays "not looked for" when the pointer goes.**
+  The source map above is the case. Nothing asks at the old place again. That is the item "Retest" of the
+  roadmap.
+- **The place is host, port and path.** A step that asked at the path with another parameter, another method
+  or as another person has asked there.
+- **A place the crawl reached counts as looked at for every step.** That is so for the steps that are fed by
+  the crawl. A step that goes by a list of its own, as nuclei does by its templates, is handed nothing by the
+  crawl, and a finding of it at a place the crawl reached is still called "not seen again" when the step did
+  not ask there. No table says yet which step is fed by what.
+- **Scans from before this change have no places,** and a step with more than 20,000 has none.
+- **A scan set to failed by hand stood in for one that failed.** No whole scan was made to fail for the test.
+- **Against a chosen scan only two scans are read.** What was found gone in between is not said.
+- **Not in a report or an export.** Reports are Phase 9.
+- **The line counts at the severity of today,** and does not say how many findings were open then. The
+  severity of a finding at the time of an old scan is not kept.
+- **At most 20 scans back,** as before.
+- **An identity is known by its label,** as before. An observation keeps the label and not the identity.
+- **One comparison for each target each time the Dashboard is opened,** as before. It is cheap now and was not
+  measured with many targets.

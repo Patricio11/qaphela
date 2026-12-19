@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareScans, sayCompared, sayNeedsALook, type ScanSeen, SECOND_LOOK, type Sighting, whyNotLooked } from "@/lib/engine/diff";
+import { compareScans, MOST_PLACES, placeAsked, placeOf, placesAsked, sayCompared, sayNeedsALook, type ScanSeen, SECOND_LOOK, type Sighting, whyNotLooked } from "@/lib/engine/diff";
 
 const saw = (findingId: string, step: string | null = "nuclei", identity: string | null = null): Sighting => ({ findingId, step, identity });
 const scan = (id: string, sightings: Sighting[], done: string[] = ["httpx", "nuclei", "zap", "access", "verify"], identities: string[] = ["alice", "bob"]): ScanSeen => ({ id, sightings, done, identities });
@@ -179,5 +179,122 @@ describe("what the Dashboard asks a person to look at", () => {
     expect(sayNeedsALook("Quay", { fresh: 1, back: 0 })).toEqual(["The last scan of Quay found 1 new finding at High or above."]);
     expect(sayNeedsALook("Quay", { fresh: 0, back: 1 })).toEqual(["In the last scan of Quay, 1 finding at High or above came back."]);
     expect(sayNeedsALook("Quay", { fresh: 3, back: 2 })).toEqual(["The last scan of Quay found 3 new findings at High or above.", "In the last scan of Quay, 2 findings at High or above came back."]);
+  });
+});
+
+describe("the place of a finding, and where a step asked", () => {
+  const ask = (path: string | undefined, decision: "allow" | "deny" = "allow", host = "Shop.test", port = 8080) => ({ host, port, decision, ...(path === undefined ? {} : { path }) });
+
+  it("an address is read as host, port and path, without the query", () => {
+    expect(placeOf("http://Shop.test:8080/a/b?x=1#top")).toBe("shop.test:8080/a/b");
+    expect(placeOf("http://shop.test")).toBe("shop.test:80/");
+    expect(placeOf("https://shop.test/a")).toBe("shop.test:443/a");
+    expect(placeOf("https://shop.test:8443")).toBe("shop.test:8443/");
+    expect(placeOf("/a/b")).toBeNull();
+    expect(placeOf("ftp://shop.test/a")).toBeNull();
+    expect(placeOf("composer.lock")).toBeNull();
+  });
+
+  it("a request that was let through is read the same way as the address of a finding", () => {
+    expect(placeAsked(ask("/a/b?x=1"))).toBe("shop.test:8080/a/b");
+    expect(placeAsked(ask("/a/b?x=1"))).toBe(placeOf("http://shop.test:8080/a/b"));
+    expect(placeAsked(ask("/a/../b"))).toBe(placeOf("http://shop.test:8080/b"));
+    expect(placeAsked(ask("/a b"))).toBe(placeOf("http://shop.test:8080/a b"));
+    expect(placeAsked(ask("//other.test/a"))).toBe("shop.test:8080//other.test/a");
+    expect(placeAsked(ask("http://shop.test:8080/a?x=1"))).toBe("shop.test:8080/a");
+  });
+
+  it("a refused request, and one without a path, asked nowhere", () => {
+    expect(placeAsked(ask("/a", "deny"))).toBeNull();
+    expect(placeAsked(ask(undefined))).toBeNull();
+    expect(placeAsked(ask("a"))).toBeNull();
+    expect(placeAsked(ask("*"))).toBeNull();
+  });
+
+  it("the places of a step: once each, in order, and none when there are more than are kept", () => {
+    expect(placesAsked([ask("/b"), ask("/a?x=1"), ask("/a?x=2"), ask("/c", "deny"), ask(undefined)])).toEqual(["shop.test:8080/a", "shop.test:8080/b"]);
+    expect(placesAsked([])).toEqual([]);
+    const many = Array.from({ length: MOST_PLACES }, (_, index) => ask(`/p${index}`));
+    expect(placesAsked(many)).toHaveLength(MOST_PLACES);
+    expect(placesAsked([...many, ask("/p0")])).toHaveLength(MOST_PLACES);
+    expect(placesAsked([...many, ask("/one-more")])).toBeNull();
+  });
+});
+
+describe("a step that ran to its end without asking at the place did not look", () => {
+  const PLACE = "shop.test:80/robots.txt";
+  const asked = (pairs: Record<string, string[]>) => new Map(Object.entries(pairs).map(([step, places]) => [step, new Set(places)]));
+  // The crawl of each scan is known, and reached only the front page, unless a case says otherwise.
+  const withAsked = (one: ScanSeen, pairs: Record<string, string[]>): ScanSeen => ({ ...one, asked: asked({ httpx: ["shop.test:80/"], katana: ["shop.test:80/"], ...pairs }) });
+  const then = asked({ zap: [PLACE, "shop.test:80/"] });
+
+  it("asked there then, and nowhere there now: it did not look", () => {
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: ["shop.test:80/"] }), { place: PLACE, then })).toBe("This scan did not look for it: its step zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [] }), { place: PLACE, then })).toBe("This scan did not look for it: its step zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
+  });
+
+  it("asked there then and now: it looked", () => {
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [PLACE] }), { place: PLACE, then })).toBeNull();
+  });
+
+  it("nothing is concluded from the place when it is not known of both scans what the step asked", () => {
+    // Not known of this scan.
+    expect(whyNotLooked([saw("f", "zap")], scan("s2", []), { place: PLACE, then })).toBeNull();
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { nuclei: [] }), { place: PLACE, then })).toBeNull();
+    // Not known of the scan that saw it.
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [] }), { place: PLACE, then: undefined })).toBeNull();
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [] }), { place: PLACE, then: asked({ nuclei: [PLACE] }) })).toBeNull();
+    // No place at all: a package, a file of the source.
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [] }))).toBeNull();
+  });
+
+  it("nothing is concluded when the step did not ask at that place then either", () => {
+    // The place of a finding is not always an address that was asked for, as with a route written with a name in it.
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [] }), { place: "shop.test:80/items/{id}", then })).toBeNull();
+  });
+
+  it("a place the crawl reached was looked at: the step was handed its answer and chose not to ask", () => {
+    // The page now asks for a sign-in. The crawl got the refusal, and the check did not ask again.
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [], katana: [PLACE] }), { place: PLACE, then })).toBeNull();
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [], httpx: [PLACE] }), { place: PLACE, then })).toBeNull();
+    // Another step that is no part of the crawl asking there says nothing of what zap was handed.
+    expect(whyNotLooked([saw("f", "zap")], withAsked(scan("s2", []), { zap: [], nuclei: [PLACE] }), { place: PLACE, then })).not.toBeNull();
+  });
+
+  it("nothing is concluded when it is not known where the crawl of this scan asked", () => {
+    const bare = (pairs: Record<string, string[]>): ScanSeen => ({ ...scan("s2", [], ["httpx", "katana", "zap"]), asked: asked(pairs) });
+    expect(whyNotLooked([saw("f", "zap")], bare({ zap: [] }), { place: PLACE, then })).toBeNull();
+    expect(whyNotLooked([saw("f", "zap")], bare({ zap: [], httpx: [] }), { place: PLACE, then })).toBeNull();
+    expect(whyNotLooked([saw("f", "zap")], bare({ zap: [], httpx: [], katana: [] }), { place: PLACE, then })).not.toBeNull();
+    // A step of the crawl that did not run reached nothing, and that is known.
+    expect(whyNotLooked([saw("f", "zap")], { ...scan("s2", [], ["httpx", "zap"]), asked: asked({ zap: [], httpx: [] }) }, { place: PLACE, then })).not.toBeNull();
+  });
+
+  it("each step by itself, and said with the other reasons", () => {
+    const both = asked({ zap: [PLACE], nuclei: [PLACE], access: [PLACE] });
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", []), { zap: [PLACE], nuclei: [] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", []), { zap: [], nuclei: [] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its steps nuclei and zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
+    // A step that did not run is named once, as not run.
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", [], ["nuclei"]), { zap: [], nuclei: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its step zap did not run, or not to its end, and its step nuclei asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.",
+    );
+    expect(whyNotLooked([saw("f", "access", "bob")], withAsked(scan("s2", [], ["access"], ["alice"]), { access: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its step access asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either, and it did not sign in as bob.",
+    );
+  });
+
+  it("in a comparison: not looked for, not gone, and a later scan that asks there is the first that looked", () => {
+    const s1 = withAsked(scan("s1", [saw("f", "zap")]), { zap: [PLACE] });
+    const s2 = withAsked(scan("s2", []), { zap: [] });
+    const places = new Map([["f", PLACE]]);
+    expect(compareScans(s2, [s1], first({ f: "s1" }), places)).toEqual({ fresh: [], still: [], back: [], gone: [], notLooked: [{ findingId: "f", why: "This scan did not look for it: its step zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either." }] });
+    // Without the places it would be called gone.
+    expect(compareScans(s2, [s1], first({ f: "s1" })).gone).toEqual(["f"]);
+    // s3 asks there and does not see it: it is the first that looked, s2 was not.
+    const s3 = withAsked(scan("s3", []), { zap: [PLACE] });
+    expect(compareScans(s3, [s2, s1], first({ f: "s1" }), places).gone).toEqual(["f"]);
+    // And when s3 sees it, it is still there, not back: no scan found it gone.
+    const s3saw = withAsked(scan("s3", [saw("f", "zap")]), { zap: [PLACE] });
+    expect(compareScans(s3saw, [s2, s1], first({ f: "s1" }), places)).toEqual({ fresh: [], still: ["f"], back: [], gone: [], notLooked: [] });
   });
 });

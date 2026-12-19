@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { findingLinks, findings, findingStatusHistory, observations, scans, scanSteps } from "@/db/schema";
-import { type Compared, compareScans, type ScanSeen } from "@/lib/engine/diff";
+import { findingLinks, findings, findingStatusHistory, observations, scans, scanStepPlaces, scanSteps } from "@/db/schema";
+import { type Compared, compareScans, placeOf, type ScanSeen } from "@/lib/engine/diff";
 import { type FindingLocation, type FindingStatus, SEVERITIES, type Severity, type Verification } from "@/lib/engine/types";
 
 /** A finding as a row of the comparison. */
@@ -20,10 +20,14 @@ export interface ComparedRow {
 
 export interface ScanComparison {
   scan: { id: string; status: string; queuedAt: Date };
-  /** The last scan of the same target that finished before this one was queued. Null: there is none. */
-  before: { id: string; queuedAt: Date; profile: string | null } | null;
-  /** How many earlier finished scans each finding was followed back through. */
+  /** The last scan of the same target that ended before this one was queued, or the one that was chosen. Null: there is none. */
+  before: { id: string; queuedAt: Date; profile: string | null; status: string } | null;
+  /** How many earlier scans each finding was followed back through. */
   followed: number;
+  /** True when a person chose `before`: the scan is compared with that one alone. */
+  chosen: boolean;
+  /** The earlier scans of the target that it can be compared with, the newest first. */
+  earlier: { id: string; queuedAt: Date; profile: string | null; status: string }[];
   fresh: ComparedRow[];
   back: ComparedRow[];
   still: ComparedRow[];
@@ -33,42 +37,77 @@ export interface ScanComparison {
 
 const rank = (severity: Severity): number => SEVERITIES.indexOf(severity);
 
-/** What the scans saw, as the engine reads it: each observation with the tool of the step that stored it. */
-async function seenBy(db: Db, scan: { id: string; identities: string[] }): Promise<ScanSeen> {
-  const [sightings, steps] = await Promise.all([
-    db.select({ findingId: observations.findingId, step: scanSteps.tool, identity: observations.identity }).from(observations).leftJoin(scanSteps, eq(scanSteps.id, observations.stepId)).where(eq(observations.scanId, scan.id)),
-    db.select({ tool: scanSteps.tool }).from(scanSteps).where(and(eq(scanSteps.scanId, scan.id), eq(scanSteps.status, "done"))),
-  ]);
-  return { id: scan.id, sightings, done: [...new Set(steps.map((one) => one.tool))], identities: scan.identities };
-}
+/** A scan that ended, however it ended, says what its finished steps saw. */
+const ENDED = ["done", "failed", "cancelled"] as const;
 
-/** No finding is followed back through more finished scans of the target than this. */
+/** No finding is followed back through more earlier scans of the target than this. */
 export const MOST_EARLIER = 20;
 
 /**
- * A scan compared with the finished scans of the same target before it (`lib/engine/diff.ts`).
- * Null when the scan is not one of a target. A finding that stands behind another one of the same
- * weakness is left out, as it is in the list, when the one in front was seen by the same scan.
+ * What the scans saw, as the engine reads it: each observation with the tool of the step that stored
+ * it, the steps that ran to their end, and where those steps asked, as far as `places` goes. Three
+ * queries for all the scans together.
  */
-export async function scanComparison(db: Db, scanId: string): Promise<ScanComparison | null> {
+async function seenBy(db: Db, list: { id: string; identities: string[] }[], places: string[]): Promise<ScanSeen[]> {
+  const ids = list.map((one) => one.id);
+  if (ids.length === 0) return [];
+  const [sightings, steps, asked] = await Promise.all([
+    db.select({ scanId: observations.scanId, findingId: observations.findingId, step: scanSteps.tool, identity: observations.identity }).from(observations).leftJoin(scanSteps, eq(scanSteps.id, observations.stepId)).where(inArray(observations.scanId, ids)),
+    db.select({ scanId: scanSteps.scanId, tool: scanSteps.tool, places: scanSteps.places }).from(scanSteps).where(and(inArray(scanSteps.scanId, ids), eq(scanSteps.status, "done"))),
+    places.length === 0
+      ? []
+      : db.select({ scanId: scanStepPlaces.scanId, tool: scanSteps.tool, place: scanStepPlaces.place }).from(scanStepPlaces).innerJoin(scanSteps, eq(scanSteps.id, scanStepPlaces.stepId)).where(and(inArray(scanStepPlaces.scanId, ids), inArray(scanStepPlaces.place, places), eq(scanSteps.status, "done"))),
+  ]);
+  return list.map((scan) => {
+    const done = steps.filter((one) => one.scanId === scan.id);
+    // Known of a tool only when the places of every step of it were kept.
+    const known = [...new Set(done.map((one) => one.tool))].filter((tool) => done.every((one) => one.tool !== tool || one.places !== null));
+    return {
+      id: scan.id,
+      sightings: sightings.filter((one) => one.scanId === scan.id).map((one) => ({ findingId: one.findingId, step: one.step, identity: one.identity })),
+      done: [...new Set(done.map((one) => one.tool))],
+      identities: scan.identities,
+      asked: new Map(known.map((tool) => [tool, new Set(asked.filter((one) => one.scanId === scan.id && one.tool === tool).map((one) => one.place))])),
+    };
+  });
+}
+
+/**
+ * A scan compared with the scans of the same target that ended before it (`lib/engine/diff.ts`), or,
+ * when `withId` names one of them, with that one alone. Null when the scan is not one of a target. A
+ * finding that stands behind another one of the same weakness is left out, as it is in the list, when
+ * the one in front was seen by the same scan.
+ */
+export async function scanComparison(db: Db, scanId: string, withId?: string): Promise<ScanComparison | null> {
   const [scan] = await db.select().from(scans).where(and(eq(scans.id, scanId), eq(scans.kind, "scan"))).limit(1);
   if (!scan?.targetId) return null;
   const head = { scan: { id: scan.id, status: scan.status, queuedAt: scan.queuedAt } };
-  const olderScans = await db
-    .select()
-    .from(scans)
-    .where(and(eq(scans.targetId, scan.targetId), eq(scans.kind, "scan"), eq(scans.status, "done"), lt(scans.queuedAt, scan.queuedAt)))
-    .orderBy(desc(scans.queuedAt))
-    .limit(MOST_EARLIER);
-  const [before] = olderScans;
-  if (!before) return { ...head, before: null, followed: 0, fresh: [], back: [], still: [], gone: [], notLooked: [] };
+  const before = and(eq(scans.targetId, scan.targetId), eq(scans.kind, "scan"), inArray(scans.status, [...ENDED]), lt(scans.queuedAt, scan.queuedAt));
+  const recent = await db.select().from(scans).where(before).orderBy(desc(scans.queuedAt)).limit(MOST_EARLIER);
+  // The chosen one may be older than the ones that are followed back through.
+  const [picked] = withId ? await db.select().from(scans).where(and(before, eq(scans.id, withId))).limit(1) : [];
+  const olderScans = picked ? [picked] : recent;
+  const brief = (one: typeof scan) => ({ id: one.id, queuedAt: one.queuedAt, profile: one.profile, status: one.status });
+  const earlierScans = recent.map(brief);
+  const [first] = olderScans;
+  if (!first) return { ...head, before: null, followed: 0, chosen: false, earlier: earlierScans, fresh: [], back: [], still: [], gone: [], notLooked: [] };
 
-  const labels = (one: typeof scan) => (one.config.identities ?? []).map((identity) => identity.label);
-  const [now, ...earlier] = await Promise.all([scan, ...olderScans].map((one) => seenBy(db, { id: one.id, identities: labels(one) })));
-  if (!now) return null;
-  const ids = [...new Set([now, ...earlier].flatMap((one) => one.sightings.map((sighting) => sighting.findingId)))];
+  const labels = (one: typeof scan) => (one.config?.identities ?? []).map((identity) => identity.label);
+  const all = [scan, ...olderScans];
+  // The findings first, for their places. Then what the scans saw, with what was asked at those places.
+  const seenIds = await db.selectDistinct({ id: observations.findingId }).from(observations).where(inArray(observations.scanId, all.map((one) => one.id)));
+  const ids = seenIds.map((one) => one.id);
   const rows = ids.length === 0 ? [] : await db.select().from(findings).where(inArray(findings.id, ids));
-  const compared: Compared = compareScans(now, earlier, new Map(rows.map((row) => [row.id, row.firstSeenScanId])));
+  const places = new Map(rows.flatMap((row): [string, string][] => {
+    const place = row.location.kind === "url" ? placeOf(row.location.value) : null;
+    return place === null ? [] : [[row.id, place]];
+  }));
+  const [now, ...earlier] = await seenBy(db, all.map((one) => ({ id: one.id, identities: labels(one) })), [...new Set(places.values())]);
+  if (!now) return null;
+  // Against a chosen scan, "new" is what that scan did not see. Otherwise: what this scan saw first.
+  const sawBase = new Set(earlier.flatMap((one) => one.sightings.map((sighting) => sighting.findingId)));
+  const firstSeenIn = picked ? new Map(now.sightings.filter((one) => !sawBase.has(one.findingId)).map((one) => [one.findingId, now.id])) : new Map(rows.map((row) => [row.id, row.firstSeenScanId]));
+  const compared: Compared = compareScans(now, earlier, firstSeenIn, places);
 
   // Left out: a finding behind another of the same weakness, when the scan that saw it saw the one in front too.
   const links = ids.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(eq(findingLinks.kind, "duplicates"), inArray(findingLinks.findingId, ids)));
@@ -101,8 +140,10 @@ export async function scanComparison(db: Db, scanId: string): Promise<ScanCompar
 
   return {
     ...head,
-    before: { id: before.id, queuedAt: before.queuedAt, profile: before.profile },
+    before: brief(first),
     followed: earlier.length,
+    chosen: picked !== undefined,
+    earlier: earlierScans,
     fresh: shown(compared.fresh, sawNow),
     back: shown(compared.back, sawNow),
     still: shown(compared.still, sawNow),

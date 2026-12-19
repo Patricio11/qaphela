@@ -198,8 +198,9 @@ login screen until Phase 11.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
   the verification stage, both parts of attack paths, risk scoring, and the comparison of a scan with the
-  scans before it with the Dashboard (2026-12-19). The table at the head of Phase 5 in `ROADMAP.md` says
-  what is done, partly done and open.
+  scans before it with the Dashboard and its limits (places, scans that did not finish, a scan of one's
+  own choice) (2026-12-19). The table at the head
+  of Phase 5 in `ROADMAP.md` says what is done, partly done and open.
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
@@ -253,9 +254,15 @@ login screen until Phase 11.
     (`lib/scan/paths.ts`). Every query on `finding_links` has to name the kind it means.
   - **The comparison never says "fixed" or "resolved", and changes no status** (`lib/engine/diff.ts`, pure, and
     `lib/scan/diff.ts`). A scan that did not see a finding says "not seen again" only when it looked: every
-    step that reported the finding ran to its end, signed in as the same people. Otherwise "not looked for".
-    A new way for a scan to look less (a step that can be switched off, a narrower scope) has to be weighed
-    in `whyNotLooked`, or the comparison will call things gone that were not looked for.
+    step that reported the finding ran to its end, signed in as the same people, and it or the crawl asked
+    at the place of the finding where that is known of both scans (`CRAWL` names the steps of the crawl: a
+    new crawling step has to be added there). Otherwise "not looked for". A new way for a scan to look
+    less (a step that can be switched off, a narrower scope) has to be weighed in `whyNotLooked`, or the
+    comparison will call things gone that were not looked for.
+  - **Where a step asked is kept after the step** (`keepPlaces` in `lib/scan/run-scan.ts`, the tables
+    `scan_step_places` and `scan_steps.places`): host, port and path of every request the proxy let
+    through, once each, without the query. An empty `places` means "not known", never "asked nowhere".
+    A step that sends requests past the proxy's list of that turn would be read as not having asked.
   - The comparison is worked out when a page asks for it, from `observations` and `scan_steps`. Nothing of
     it is stored. The Dashboard works it out for the last finished scan of every target.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how

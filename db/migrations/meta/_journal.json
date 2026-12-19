@@ -141,6 +141,13 @@
       "when": 1797677156907,
       "tag": "0019_rests_on",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797686154404,
+      "tag": "0020_scan_places",
+      "breakpoints": true
     }
   ]
 }

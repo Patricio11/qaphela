@@ -1,7 +1,7 @@
 import { and, count, countDistinct, eq, inArray } from "drizzle-orm";
 import type Docker from "dockerode";
 import type { Db } from "@/db/client";
-import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanSteps, scanUrls, targets } from "@/db/schema";
+import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanStepPlaces, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { approvalProblem, approve, checkProblem } from "@/lib/containment/approval";
@@ -20,6 +20,7 @@ import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission 
 import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
+import { placesAsked } from "@/lib/engine/diff";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
@@ -155,6 +156,20 @@ export async function requestCancel(db: Db, clock: Clock, input: { scanId: strin
     userId: input.userId,
     projectId: scan.projectId ?? undefined,
   });
+}
+
+/**
+ * Keep where a step asked and was let through (`scan_step_places`), and how many places that is. A
+ * step that asked at more places than are kept keeps none: its count stays empty, which reads as
+ * "not known".
+ */
+export async function keepPlaces(db: Db, scanId: string, stepId: string, requests: ProxyLogEntry[]): Promise<void> {
+  const places = placesAsked(requests);
+  if (places === null) return;
+  for (let from = 0; from < places.length; from += 1000) {
+    await db.insert(scanStepPlaces).values(places.slice(from, from + 1000).map((place) => ({ scanId, stepId, place }))).onConflictDoNothing();
+  }
+  await db.update(scanSteps).set({ places: places.length }).where(eq(scanSteps.id, stepId));
 }
 
 /** `turns`: where in the list each step began, and whether it asks for addresses of its own making. */
@@ -483,6 +498,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // If the target was answering and has now stopped, stop too. Carrying on would only add load.
       await new Promise((resolve) => setTimeout(resolve, 400));
       await keepExchanges();
+      // Where the step asked, for the comparison with other scans. A scan does not fail for it.
+      await keepPlaces(db, scanId, step.id, egress.slice(mark)).catch((e) => console.error("[scan] places", e));
       if (targetWentQuiet(egress.slice(mark))) {
         throw new StepError(`The target stopped answering during the step "${tool.title}", so the scan was stopped. Check that the target is still running before scanning it again.`);
       }
