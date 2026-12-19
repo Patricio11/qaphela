@@ -255,8 +255,9 @@ login screen until Phase 11.
   - **The comparison never says "fixed" or "resolved", and changes no status** (`lib/engine/diff.ts`, pure, and
     `lib/scan/diff.ts`). A scan that did not see a finding says "not seen again" only when it looked: every
     step that reported the finding ran to its end, signed in as the same people, and it or the crawl asked
-    at the place of the finding where that is known of both scans (`CRAWL` names the steps of the crawl: a
-    new crawling step has to be added there). Otherwise "not looked for". A new way for a scan to look
+    at the place of the finding where that is known of both scans. `CRAWL` names the steps of the crawl, and
+    `HANDED_THE_CRAWL` the steps that work from it: only for those does the crawl count. A unit test fails
+    when a step reads the crawl and is not named. Otherwise "not looked for". A new way for a scan to look
     less (a step that can be switched off, a narrower scope) has to be weighed in `whyNotLooked`, or the
     comparison will call things gone that were not looked for.
   - **Where a step asked is kept after the step** (`keepPlaces` in `lib/scan/run-scan.ts`, the tables

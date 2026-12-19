@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareScans, MOST_PLACES, placeAsked, placeOf, placesAsked, sayCompared, sayNeedsALook, type ScanSeen, SECOND_LOOK, type Sighting, whyNotLooked } from "@/lib/engine/diff";
+import { compareScans, CRAWL, HANDED_THE_CRAWL, MOST_PLACES, placeAsked, placeOf, placesAsked, sayCompared, sayNeedsALook, type ScanSeen, SECOND_LOOK, type Sighting, whyNotLooked } from "@/lib/engine/diff";
 
 const saw = (findingId: string, step: string | null = "nuclei", identity: string | null = null): Sighting => ({ findingId, step, identity });
 const scan = (id: string, sightings: Sighting[], done: string[] = ["httpx", "nuclei", "zap", "access", "verify"], identities: string[] = ["alice", "bob"]): ScanSeen => ({ id, sightings, done, identities });
@@ -271,16 +271,58 @@ describe("a step that ran to its end without asking at the place did not look", 
   });
 
   it("each step by itself, and said with the other reasons", () => {
-    const both = asked({ zap: [PLACE], nuclei: [PLACE], access: [PLACE] });
-    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", []), { zap: [PLACE], nuclei: [] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
-    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", []), { zap: [], nuclei: [] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its steps nuclei and zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.");
+    const both = asked({ zap: [PLACE], exposure: [PLACE], access: [PLACE], nuclei: [PLACE] });
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "exposure")], withAsked(scan("s2", [], ["httpx", "zap", "exposure"]), { zap: [PLACE], exposure: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its step exposure asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.",
+    );
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "exposure")], withAsked(scan("s2", [], ["httpx", "zap", "exposure"]), { zap: [], exposure: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its steps exposure and zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.",
+    );
     // A step that did not run is named once, as not run.
-    expect(whyNotLooked([saw("f", "zap"), saw("f", "nuclei")], withAsked(scan("s2", [], ["nuclei"]), { zap: [], nuclei: [] }), { place: PLACE, then: both })).toBe(
-      "This scan did not look for it: its step zap did not run, or not to its end, and its step nuclei asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.",
+    expect(whyNotLooked([saw("f", "zap"), saw("f", "exposure")], withAsked(scan("s2", [], ["httpx", "exposure"]), { zap: [], exposure: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its step zap did not run, or not to its end, and its step exposure asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either.",
     );
     expect(whyNotLooked([saw("f", "access", "bob")], withAsked(scan("s2", [], ["access"], ["alice"]), { access: [] }), { place: PLACE, then: both })).toBe(
       "This scan did not look for it: its step access asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either, and it did not sign in as bob.",
     );
+  });
+
+  it("a step with a list of its own looked only where it asked itself, whatever the crawl reached", () => {
+    const both = asked({ zap: [PLACE], nuclei: [PLACE] });
+    // nuclei goes by its templates. That the crawl was at the place says nothing of what nuclei asked.
+    expect(whyNotLooked([saw("f", "nuclei")], withAsked(scan("s2", []), { nuclei: [], katana: [PLACE] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt.");
+    expect(whyNotLooked([saw("f", "nuclei")], withAsked(scan("s2", []), { nuclei: [] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt.");
+    expect(whyNotLooked([saw("f", "nuclei")], withAsked(scan("s2", []), { nuclei: [PLACE] }), { place: PLACE, then: both })).toBeNull();
+    // It does not wait for the crawl to be known.
+    expect(whyNotLooked([saw("f", "nuclei")], { ...scan("s2", [], ["httpx", "katana", "nuclei"]), asked: asked({ nuclei: [] }) }, { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt.");
+    // A step that nobody named as working from the crawl is read the strict way.
+    expect(whyNotLooked([saw("f", "new-step")], withAsked(scan("s2", [], ["httpx", "new-step"]), { "new-step": [], katana: [PLACE] }), { place: PLACE, then: asked({ "new-step": [PLACE] }) })).not.toBeNull();
+    // Two such steps are said together.
+    expect(whyNotLooked([saw("f", "nuclei"), saw("f", "testssl")], withAsked(scan("s2", [], ["httpx", "nuclei", "testssl"]), { nuclei: [], testssl: [] }), { place: PLACE, then: asked({ nuclei: [PLACE], testssl: [PLACE] }) })).toBe(
+      "This scan did not look for it: its steps nuclei and testssl asked for nothing at shop.test:80/robots.txt.",
+    );
+    // Both kinds together, each with its own words.
+    expect(whyNotLooked([saw("f", "nuclei"), saw("f", "zap")], withAsked(scan("s2", []), { nuclei: [], zap: [] }), { place: PLACE, then: both })).toBe(
+      "This scan did not look for it: its step zap asked for nothing at shop.test:80/robots.txt, which the crawl did not reach either, and its step nuclei asked for nothing at shop.test:80/robots.txt.",
+    );
+    // The crawl reached it: zap looked, nuclei did not.
+    expect(whyNotLooked([saw("f", "nuclei"), saw("f", "zap")], withAsked(scan("s2", []), { nuclei: [], zap: [], katana: [PLACE] }), { place: PLACE, then: both })).toBe("This scan did not look for it: its step nuclei asked for nothing at shop.test:80/robots.txt.");
+  });
+
+  it("the steps named as working from the crawl are the ones whose code reads what the crawl reached", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    // The file of a step, and the name of the step where the two differ.
+    const NAMES: Record<string, string> = { secrets: "gitleaks-scripts" };
+    const reads = readdirSync("lib/scan/tools")
+      .filter((file) => /state\.(siteMap|reached)\b/.test(readFileSync(`lib/scan/tools/${file}`, "utf8")))
+      .map((file) => file.replace(/\.ts$/, ""))
+      // The crawl itself, the sign-in that crawls as a person, and the reading of roles, which is a part of other steps and no step.
+      .filter((name) => !["httpx", "katana", "identity", "roles"].includes(name))
+      .map((name) => NAMES[name] ?? name)
+      .sort();
+    expect([...HANDED_THE_CRAWL].sort()).toEqual(reads);
+    expect(HANDED_THE_CRAWL).not.toContain("nuclei");
+    for (const step of CRAWL) expect(HANDED_THE_CRAWL).not.toContain(step);
   });
 
   it("in a comparison: not looked for, not gone, and a later scan that asks there is the first that looked", () => {

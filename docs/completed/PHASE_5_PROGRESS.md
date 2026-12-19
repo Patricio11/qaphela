@@ -780,10 +780,8 @@ These were my choices. The owner read them in the report and approved them on 20
   roadmap.
 - **The place is host, port and path.** A step that asked at the path with another parameter, another method
   or as another person has asked there.
-- **A place the crawl reached counts as looked at for every step.** That is so for the steps that are fed by
-  the crawl. A step that goes by a list of its own, as nuclei does by its templates, is handed nothing by the
-  crawl, and a finding of it at a place the crawl reached is still called "not seen again" when the step did
-  not ask there. No table says yet which step is fed by what.
+- **A place the crawl reached counted as looked at for every step.** That was wrong for a step that goes by a
+  list of its own, as nuclei does by its templates. It is corrected in the next section.
 - **Scans from before this change have no places,** and a step with more than 20,000 has none.
 - **A scan set to failed by hand stood in for one that failed.** No whole scan was made to fail for the test.
 - **Against a chosen scan only two scans are read.** What was found gone in between is not said.
@@ -794,3 +792,38 @@ These were my choices. The owner read them in the report and approved them on 20
 - **An identity is known by its label,** as before. An observation keeps the label and not the identity.
 - **One comparison for each target each time the Dashboard is opened,** as before. It is cheap now and was not
   measured with many targets.
+
+## The comparison, third part: which steps work from the crawl (built and approved 2026-12-19)
+
+The second part left one thing that was not a limit but an error. A place that the crawl reached counted as
+looked at for every step. That is true of a step that is handed what the crawl reached. It is not true of
+nuclei, which goes by its templates: a finding of nuclei at a place the crawl reached was called "not seen
+again" though nuclei had asked for nothing there. No migration.
+
+### What was decided
+
+My choice. The owner read it in the report and approved it on 2026-12-19.
+
+- **Only the steps that work from the crawl are named** (`HANDED_THE_CRAWL` in `lib/engine/diff.ts`): access,
+  config, exposure, gitleaks-scripts, headers, oob, schemathesis and zap. For them a place the crawl reached
+  was looked at.
+- **Every other step looked at a place only when it asked there itself,** whatever the crawl reached, and it
+  does not wait for the crawl to be known. A step that nobody has named yet is read this stricter way, so a
+  new step can make a list say too little and never too much.
+
+### How it was proven
+
+- 3 more unit tests, 35 in `tests/unit/diff.test.ts`. One of them reads the code of the steps: the names in
+  the list are the steps whose file reads `state.siteMap` or `state.reached`, no more and no fewer. A step
+  that starts to read the crawl, or stops, fails that test until the list is right.
+- 72 safeguards were broken on purpose, one at a time. 71 were caught at first. For one a case was missing
+  and was added: two steps with a list of their own that both asked for nothing. Then that one was caught.
+- `npm run check` passes: 1256 unit tests in 57 files, and a clean build.
+- Whole scans: `tests/e2e/phase5-diff.spec.ts`, 8 of 8 on the final build. Nothing in them changed, as expected: their findings are of steps that work from the crawl.
+
+### What it still cannot do
+
+- **No whole scan shows the stricter rule at work.** The findings of nuclei on the two small sites are at the
+  front page, which nuclei always asks for. The rule is proven by the unit tests only.
+- **The list is tied to the code by the names of two fields.** A step that is handed the crawl in another way
+  would not be seen by the test.

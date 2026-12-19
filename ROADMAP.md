@@ -927,6 +927,10 @@ findings connect. Built after Phase 4A.*
 
       *Still not built: the comparison in a report, which belongs to the reports of Phase 9.)*
 
+      *(Third part, built and approved 2026-12-19: a place the crawl reached counts as looked at only
+      for the steps that work from the crawl. A step with a list of its own, as nuclei, looked only where it
+      asked itself.)*
+
 **Done when:** a scan that previously produced forty raw results produces a de-duplicated list, a
 planted false positive is refuted by the verifier, a planted true positive is verified, every severity
 shows its reasons, crAPI's leaked vehicle id is joined to the vehicle it opens as one proven path, and

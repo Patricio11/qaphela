@@ -24,6 +24,15 @@
  */
 export const CRAWL = ["httpx", "katana"];
 
+/**
+ * The steps that are handed what the crawl reached and work from it (`state.siteMap` and
+ * `state.reached` in `lib/scan/tools/`). Only for these does a place the crawl reached count as
+ * looked at. A step that is not named here goes by a list of its own, as nuclei does by its
+ * templates: it looked at a place only when it asked there itself. A new step is not named here
+ * until a person adds it, and until then the stricter rule holds for it.
+ */
+export const HANDED_THE_CRAWL = ["access", "config", "exposure", "gitleaks-scripts", "headers", "oob", "schemathesis", "zap"];
+
 /** One tool saying one thing in one scan, as far as the comparison reads it. */
 export interface Sighting {
   findingId: string;
@@ -135,15 +144,20 @@ export function whyNotLooked(reported: Sighting[], scan: Pick<ScanSeen, "done" |
   // The crawl of this scan: known when the places of each of its steps that ran were kept.
   const crawlKnown = CRAWL.every((step) => !scan.done.includes(step) || scan.asked?.has(step));
   const crawlReached = where !== undefined && CRAWL.some((step) => scan.asked?.get(step)?.has(where.place));
-  const away = each(own.map((one) => one.step as string)).filter((step) => {
-    if (!where || !scan.done.includes(step) || !crawlKnown || crawlReached) return false;
+  const notAsked = each(own.map((one) => one.step as string)).filter((step) => {
+    if (!where || !scan.done.includes(step)) return false;
     const [then, now] = [where.then?.get(step), scan.asked?.get(step)];
     return then !== undefined && now !== undefined && then.has(where.place) && !now.has(where.place);
   });
-  if (steps.length === 0 && people.length === 0 && away.length === 0) return null;
+  // A step that works from the crawl: the crawl must not have reached the place either, and that must be known.
+  const away = notAsked.filter((step) => HANDED_THE_CRAWL.includes(step) && crawlKnown && !crawlReached);
+  // A step with a list of its own: that it did not ask there is all there is to know.
+  const alone = notAsked.filter((step) => !HANDED_THE_CRAWL.includes(step));
+  if (steps.length === 0 && people.length === 0 && away.length === 0 && alone.length === 0) return null;
   const parts = [
     ...(steps.length > 0 ? [`its step${steps.length === 1 ? "" : "s"} ${list(steps)} did not run, or not to ${steps.length === 1 ? "its" : "their"} end`] : []),
     ...(away.length > 0 && where ? [`its step${away.length === 1 ? "" : "s"} ${list(away)} asked for nothing at ${where.place}, which the crawl did not reach either`] : []),
+    ...(alone.length > 0 && where ? [`its step${alone.length === 1 ? "" : "s"} ${list(alone)} asked for nothing at ${where.place}`] : []),
     ...(people.length > 0 ? [`it did not sign in as ${list(people)}`] : []),
   ];
   return `This scan did not look for it: ${parts.join(", and ")}.`;
