@@ -26,6 +26,8 @@ interface Row extends Record<string, unknown> {
   id: string;
   title: string;
   severity: string;
+  said_first: string | null;
+  reasons: string[];
   verification: string;
   path: string;
   rules: string[];
@@ -33,7 +35,7 @@ interface Row extends Record<string, unknown> {
 }
 const findingsOf = (scanId: string) =>
   query<Row>(
-    `select f.id, f.title, f.severity, f.verification, regexp_replace(f.location->>'value', '^https?://[^/]+', '') as path,
+    `select f.id, f.title, f.severity, f.base_severity as said_first, f.severity_reasons as reasons, f.verification, regexp_replace(f.location->>'value', '^https?://[^/]+', '') as path,
             array_agg(distinct o.rule_id order by o.rule_id) as rules,
             max(case when o.tool = 'verifier' then o.evidence->>'text' end) as said
        from findings f join observations o on o.finding_id = f.id where o.scan_id = $1 group by f.id`,
@@ -67,8 +69,11 @@ test("a Deep scan verifies what is so and refutes what only looks so", async ({ 
   const [stopped] = at("zap:40012", /^\/notes\?/);
   expect(stopped?.verification).toBe("refuted");
   expect(stopped?.said).toMatch(/^A browser did not run it: the page came back, and the script in the parameter q did not run in Chromium \d+\./);
-  // What the scanner said stays as it was.
-  expect(stopped?.severity).toBe(ran?.severity);
+  // What the scanner said stays as it was, and the rating says Info and why (lib/engine/risk.ts). Verified raises nothing.
+  expect([ran?.said_first, ran?.severity]).toEqual(["high", "high"]);
+  expect([stopped?.said_first, stopped?.severity]).toEqual(["high", "info"]);
+  expect(stopped?.reasons.at(-1)).toBe("Rated Info, not High: a second method did not find it again, so the verification stage refuted it. What the first tool said is kept, and a person can still confirm the finding.");
+  expect(stopped?.reasons.slice(0, -1)).toEqual(ran?.reasons);
 
   // A file: the configuration of a git repository is one. Both scanners that reported it are answered.
   const [git] = at("nuclei:git-config", /^\/\.git\/config$/);
@@ -99,8 +104,12 @@ test("a Deep scan verifies what is so and refutes what only looks so", async ({ 
   await page.goto(`/findings/${ran!.id}`);
   await expect(page.getByText("Verified by a second method", { exact: true })).toBeVisible();
   await expect(page.getByText(/Only a script that ran can do that\./)).toBeVisible();
+  await expect(page.getByText("Also looked at, and it changed nothing:")).toBeVisible();
+  await expect(page.getByText("It is verified: a second look proved it. That raises no severity.")).toBeVisible();
+  await expect(page.getByText("A visitor who is not signed in reached it. That is shown and changes no severity.")).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-5/p5-verified.png", fullPage: true });
   await page.goto(`/findings/${stopped!.id}`);
   await expect(page.getByText("A second method did not find it again", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Rated Info, not High: a second method did not find it again/)).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-5/p5-refuted.png", fullPage: true });
 });

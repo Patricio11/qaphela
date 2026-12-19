@@ -203,7 +203,16 @@ function filterConditions(filters: FindingFilters | undefined): (SQL | undefined
 const SORTS = {
   // What is known to be used in attacks comes first, whatever its severity (CISA's catalogue, Phase 4A).
   // Within a severity, a package that the source does not import comes after the rest. It is never left out.
-  severity: [sql`(${findings.knownExploited} is null)`, SEVERITY_RANK, sql`(coalesce(${findings.imported}->>'state', '') = 'not-imported')`, asc(findings.createdAt)],
+  // A refuted one is not: a second method did not find it.
+  // Then, within a severity: the higher EPSS score first, then what a visitor who is not signed in reached (Phase 5).
+  severity: [
+    sql`(${findings.knownExploited} is null or ${findings.verification} = 'refuted')`,
+    SEVERITY_RANK,
+    sql`(coalesce(${findings.imported}->>'state', '') = 'not-imported')`,
+    sql`coalesce((${findings.epss}->>'score')::float, -1) desc`,
+    sql`(not exists (select 1 from ${observations} where ${observations.findingId} = ${findings.id} and ${observations.identity} is null))`,
+    asc(findings.createdAt),
+  ],
   newest: [desc(findings.createdAt)],
   updated: [desc(findings.updatedAt)],
   title: [asc(findings.title)],

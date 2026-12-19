@@ -29,8 +29,9 @@ import { linkPaths } from "./paths";
 import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
-import { loadKev } from "./vuln-db";
+import { ensureEpss, loadKev, readEpss } from "./vuln-db";
 import { markExploited } from "@/lib/engine/kev";
+import { markEpss } from "@/lib/engine/epss";
 import { allowancesOf } from "./allowances";
 import { sayPlace, sayPlaces, sourceSentences } from "./source-sentences";
 import { type Allowance, mayAllow, sayWrites } from "@/lib/engine/source-changes";
@@ -459,6 +460,11 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
             state.kev ??= loadKev({ docker, clock, scanId, signal: abort.signal, say: (line) => step.logger.system(line) }).catch(() => null);
             const list = await state.kev;
             if (list) marked = markExploited(marked, list);
+            // The EPSS scores too: fetched once for the scan, and searched for the CVE numbers of this step.
+            const feeds = { docker, clock, scanId, signal: abort.signal, say: (line: string) => step.logger.system(line) };
+            state.epss ??= ensureEpss(feeds).catch(() => null);
+            const scores = (await state.epss) ? await readEpss(feeds, marked.flatMap((one) => one.cves ?? [])).catch(() => null) : null;
+            if (scores) marked = markEpss(marked, scores);
           }
           return persistObservations(db, clock, { scanId, stepId: step.id, projectId, targetId, identity: tool.identity?.label }, marked);
         },

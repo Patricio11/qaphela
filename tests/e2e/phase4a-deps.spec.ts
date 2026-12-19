@@ -133,8 +133,46 @@ test("a Standard scan finds every planted advisory with both tools, as one findi
   await page.screenshot({ path: "screenshots/phase-4/p4a-exploited-first.png" });
   await page.getByRole("link", { name: "facade/ignition: CVE-2021-3129" }).click();
   await expect(page.getByText("CVE-2021-3129 is in CISA's catalogue of vulnerabilities that are known to have been used in attacks, since 2023-09-18: Laravel Ignition File Upload Vulnerability. It is known to be used in ransomware campaigns.")).toBeVisible();
-  await expect(page.getByText("This is why it is listed first. It does not change the severity, and it does not say that this target was attacked.")).toBeVisible();
+  await expect(page.getByText("This is why it is listed first and rated at least High. It does not say that this target was attacked.")).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-4/p4a-exploited.png", fullPage: true });
+
+  // The rating (Phase 5): each finding keeps what the tool said, and every move of its severity has a sentence.
+  expect(log).toMatch(/Compared with the EPSS scores of FIRST for 20\d\d-\d\d-\d\d: \d+ of the CVE numbers named here have a score\./);
+  const rated = await query<{ title: string; severity: string; said: string; reasons: string[]; first: string[]; epss: number | null; exploited: boolean }>(
+    "select title, severity, base_severity as said, severity_reasons as reasons, base_severity_reasons as first, (epss->>'score')::float as epss, known_exploited is not null as exploited from findings where last_seen_scan_id = $1 and category = 'deps'",
+    [id],
+  );
+  const RANK = ["info", "low", "medium", "high", "critical"];
+  console.log(rated.map((one) => `rated  ${one.title}  ${one.said} > ${one.severity}  epss ${one.epss}${one.exploited ? "  exploited" : ""}`).sort().join("\n"));
+  for (const one of rated) {
+    expect(one.reasons.slice(0, one.first.length), one.title).toEqual(one.first);
+    const moves = one.reasons.slice(one.first.length);
+    for (const move of moves) expect(move, one.title).toMatch(/^Raised from /);
+    expect(RANK.indexOf(one.severity), one.title).toBeGreaterThanOrEqual(RANK.indexOf(one.said));
+    if (one.severity !== one.said) expect(moves.length, one.title).toBeGreaterThan(0);
+    if (one.exploited) expect(RANK.indexOf(one.severity), one.title).toBeGreaterThanOrEqual(RANK.indexOf("high"));
+    if (one.epss !== null && one.epss >= 0.5 && one.severity !== "critical") expect(moves.some((move) => move.includes("EPSS gives")), one.title).toBe(true);
+    if (one.epss !== null && one.epss < 0.5) expect(moves.some((move) => move.includes("EPSS gives")), one.title).toBe(false);
+  }
+  expect(rated.filter((one) => one.epss !== null).length).toBeGreaterThan(3);
+  // Laravel's flaw is known to be exploited, and on 2026-12-18 EPSS gave it 0.77. The scores are FIRST's and change every day.
+  const laravel = rated.find((one) => one.title === "laravel/framework: CVE-2018-15133");
+  expect(laravel?.epss).not.toBeNull();
+  const raised = (laravel?.epss ?? 0) >= 0.5;
+  expect([laravel?.said, laravel?.severity]).toEqual(["high", raised ? "critical" : "high"]);
+
+  // Its page says what moved the severity, and what was looked at and moved nothing.
+  await page.goto("/findings");
+  await page.getByRole("link", { name: "laravel/framework: CVE-2018-15133" }).click();
+  if (raised) {
+    await expect(page.getByText(/^Raised from High to Critical: EPSS gives CVE-2018-15133 a probability of 0\.\d+ that it is used in an attack in the 30 days after 20\d\d-\d\d-\d\d\./)).toBeVisible();
+    await expect(page.getByText(/The threshold is Qaphela's own: FIRST publishes none\.$/)).toBeVisible();
+  } else {
+    await expect(page.getByText(/^EPSS gives CVE-2018-15133 a probability of 0\.\d+ .* That is below 0\.5, so the severity is not changed\.$/)).toBeVisible();
+  }
+  await expect(page.getByText("Also looked at, and it changed nothing:")).toBeVisible();
+  await expect(page.getByText(new RegExp(`^CVE-2018-15133 is in CISA's catalogue of known exploited vulnerabilities\\. The finding is ${raised ? "Critical" : "High"} already`))).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-5/p5-risk.png", fullPage: true });
 
   // Whether the source imports the package: said for each finding where it can be told, and for no other.
   const uses = await query<{ name: string; state: string | null; files: string[] | null; severity: string; exploited: boolean; title: string }>(

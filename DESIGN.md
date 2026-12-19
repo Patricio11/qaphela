@@ -424,6 +424,13 @@ and the status control. Correlated findings show both evidences in one place.
 order, above any severity, with a plain bordered mark "Known to be exploited" and no colour of its own. Its page has
 a panel of that name above "Why this severity": the sentence, the product and that the match is by the CVE number alone, what CISA asks, and that neither the
 severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
+*(Changed in Phase 5: the panel now says that it is listed first and rated at least High.)*
+
+*Built in Phase 5:* the rating. "Why this severity" lists the tool's own reasons first and then one sentence for
+each thing that moved the severity, starting "Raised from" or "Rated". Under them, in the quieter ink, "Also looked
+at, and it changed nothing:" with a sentence for each signal that was read and moved nothing: a CVSS vector that
+says the same or less, an EPSS score below the threshold, a verified verdict, who reached it, an attack path. No
+score is drawn as a gauge or a colour: a number stands in its sentence, with its date.
 
 *Built in Phase 4A:* the scan's page has a row "Packages" under "What was scanned" when the scan stored a list of
 packages: how many, in how many files, which tool, and a plain link that saves the document. No row without a list.

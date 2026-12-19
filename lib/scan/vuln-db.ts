@@ -4,8 +4,9 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, runContainer } from "@/lib/docker/run";
 import { OSV_ENV, osvFetchScript } from "@/lib/runners/osv-scanner";
 import { DB_DIR, trivyFetchCommand } from "@/lib/runners/trivy";
+import { type EpssList, parseEpss } from "@/lib/engine/epss";
 import { type KevList, parseKev } from "@/lib/engine/kev";
-import { type DbState, isStale, KEV_FETCH_SCRIPT, KEV_READ_SCRIPT, parseDbState, sayWhen, STATE_SCRIPT, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
+import { type DbState, EPSS_FETCH_SCRIPT, epssReadScript, isStale, KEV_FETCH_SCRIPT, KEV_READ_SCRIPT, parseDbState, sayWhen, STATE_SCRIPT, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
 
 /**
  * Keeps the databases of advisories in their volume, and fetches what is older than a day.
@@ -105,5 +106,31 @@ export async function loadKev(run: DbRun): Promise<KevList | null> {
     return null;
   }
   run.say(`Compared with CISA's catalogue of known exploited vulnerabilities, as released ${sayWhen(list.released)}: ${list.entries.size} entries${fetched ? `, fetched ${sayWhen(fetched)}` : ""}.`);
+  return list;
+}
+
+/**
+ * The file of EPSS scores, current. Returns when it was fetched, or null when it is not there and
+ * could not be fetched: then no finding is given a score, and none loses one.
+ */
+export async function ensureEpss(run: DbRun): Promise<string | null> {
+  const before = (await readDbState(run)).epss;
+  if (!isStale(before, run.clock.now())) return before;
+  await runContainer({ ...fetchOptions(run), image: IMAGES.osvScanner.ref, entrypoint: ["sh", "-c"], cmd: [EPSS_FETCH_SCRIPT], timeoutMs: 5 * 60_000 }, run.docker);
+  const after = (await readDbState(run)).epss;
+  if (!after) run.say("The EPSS scores of FIRST could not be fetched. No finding is rated by them in this scan.");
+  else if (after === before) run.say("The EPSS scores of FIRST could not be fetched. The older copy is used.");
+  return after;
+}
+
+/**
+ * What the file says of these CVE numbers. The search runs in a container without a network, and only
+ * the lines of these numbers leave it. Null when the file cannot be read.
+ */
+export async function readEpss(run: DbRun, cves: string[]): Promise<EpssList | null> {
+  const read = await runContainer({ scanId: run.scanId, image: IMAGES.osvScanner.ref, entrypoint: ["sh", "-c"], cmd: [epssReadScript(cves)], volumes: volume(false), role: "vuln-db", timeoutMs: 60_000, maxStdoutBytes: 4 * 1024 * 1024, signal: run.signal }, run.docker);
+  const list = read.stdoutTruncated ? null : parseEpss(read.stdout);
+  if (!list) run.say("The EPSS scores of FIRST could not be read. No finding is rated by them in this step.");
+  else run.say(`Compared with the EPSS scores of FIRST for ${list.date}: ${list.scores.size} of the CVE numbers named here have a score.`);
   return list;
 }

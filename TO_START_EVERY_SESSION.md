@@ -156,7 +156,8 @@ login screen until Phase 11.
   with its history and in the scripts the target sends to a browser, and our own checks of how the target is set up
   (`lib/runners/config.ts`), and what a visitor who is not signed in is handed (`lib/runners/exposure.ts`). Every
   item of 4A is built and approved, and `main` holds it. What to know before changing it:
-  - A finding in CISA's catalogue is listed first. **Its severity does not change:** weighing signals is Phase 5. A
+  - A finding in CISA's catalogue is listed first, and since Phase 5 it is rated at least High
+    (`lib/engine/risk.ts`). A
     scan that cannot fetch or read the catalogue marks nothing and takes no mark away (`lib/engine/kev.ts`).
   - A normaliser that knows the CVE numbers of what it reports puts them in `cves`. The scan does the looking up.
   - **A config check counts an answer only by its form,** never by a status of 200 alone: many applications answer
@@ -196,8 +197,8 @@ login screen until Phase 11.
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
-  the verification stage and the first part of attack paths (2026-12-19). Built 2026-12-19 and waiting for
-  review: the second part of attack paths (a path through a record that opened, and a path whose finding is gone).
+  the verification stage and both parts of attack paths (2026-12-19). Built 2026-12-19 and waiting for
+  review: risk scoring.
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
@@ -230,6 +231,19 @@ login screen until Phase 11.
   - **A link whose finding a later scan did not see again is unproven,** whatever it was before (`gone` in
     `lib/scan/paths.ts`: a later scan finished the step of the same tool after the scan that saw the finding
     last). A scan that did not run that tool says nothing about the finding, and the link keeps its state.
+  - **A severity is rated in one place** (`rate` in `lib/engine/risk.ts`, called where a finding is stored,
+    `lib/scan/persist.ts`). What the tool said is kept in `base_severity` and `base_severity_reasons`, and the
+    rating starts from it every time, so reasons never pile up. Anything that reads a stored finding back to
+    report on it again must take the base, as the verification step does.
+  - **Four things move a severity, and the owner decided each** (2026-12-19): a CVSS 3.x vector raises and never
+    lowers, EPSS of 0.5 or more raises one step, a CVE in CISA's catalogue makes at least High, refuted makes
+    Info. Verified, who reached it and an attack path are shown and move nothing. Do not add a fifth, or change
+    a number, without asking.
+  - **A finding that rests only on a version number is a lead** (`restsOn: "version"` on the draft, set by the
+    normaliser that already rates it lower for that). What is known of its CVEs is shown and raises nothing.
+    A new normaliser that reports the CVEs of a version it only read must set it too.
+  - **A stored null for `epss` or `known_exploited` also means "never looked up".** Nothing is said of a list
+    that was not asked.
   - **A finding can both need and give.** A record that opened and hands out the identifier of the next one
     declares both, and that is all that makes a path of three steps. The engine has no rule for chains.
   - **An identifier that was handed out is compared and never tried.** The access check looks for it in answers

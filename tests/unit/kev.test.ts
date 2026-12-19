@@ -87,6 +87,8 @@ describe("marking observations", () => {
     expect(naming[0]?.cves).toContain("CVE-2021-23017");
     expect(naming[0]?.cves?.length).toBeGreaterThan(20);
     expect(drafts.length).toBeGreaterThan(5);
+    // It rests only on that version, and says so, so that nothing known of those CVEs raises it (lib/engine/risk.ts). No other alert does.
+    expect(drafts.filter((one) => one.restsOn).map((one) => [one.ruleId, one.restsOn, one.severity])).toEqual([["zap:20020-5", "version", "medium"]]);
 
     const made = (over: Partial<ZapAlert>): ZapAlert => ({ ...(alerts[0] as ZapAlert), ...over });
     const cvesOf = (alert: ZapAlert) => normaliseZap([alert], scope).drafts[0]?.cves;

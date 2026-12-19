@@ -327,7 +327,7 @@ and a column `state` on `finding_links`. No new step, no new image.
   supported.
 - **The paths of a project are on one page,** not yet on the scan's page or in a report.
 
-## Attack paths, second part: the limits (built 2026-12-19, waiting for review)
+## Attack paths, second part: the limits (built and approved 2026-12-19)
 
 The first part ended with a list of what a path could not do. Three lines of it were things the product said
 wrongly or not at all, and they are gone. The rest are still true and are listed again at the end. No migration, no
@@ -419,3 +419,134 @@ new step, no new image.
 - **The paths of a project are on one page,** not yet on the scan's page or in a report.
 - **Of the `.git` folder two files are asked for and no more.** A server that hides both and hands out another
   file of the folder is not found by this check.
+
+## Risk scoring (built 2026-12-19, waiting for review)
+
+Until now a finding's severity was what its tool said, and nothing else that was known of it weighed in. A flaw
+that is used in attacks today stood beside one that nobody uses, with the same word. Now the severity is rated
+from the signals the scan has, in one place, and every move is a sentence on the finding. Two migrations
+(`0018_risk`, `0019_rests_on`): `base_severity`, `base_severity_reasons`, `epss` and `rests_on` on `findings`. No
+new step, no new image.
+
+### What was decided
+
+The owner decided what may move a severity, on 2026-12-19. Nothing else does.
+
+- **A CVSS vector raises and never lowers.** When a 3.0 or 3.1 vector came with the finding and the CVSS
+  specification gives its base score a higher word than the tool did, the finding gets that word.
+  - It was first decided as "up or down". The first real scan changed that. The advisory GHSA-gv7v-rgg6-548h
+    (CVE-2024-52301, Laravel) is rated High by its authors and carries a 3.1 vector without any impact, whose
+    score is 0.0. The rule made the finding Info. The owner was shown this and chose "raise only".
+- **EPSS of 0.5 or more raises one step.** FIRST publishes the scores and no threshold. This number is ours:
+  from 0.5 on, use in an attack within 30 days is more likely than not. The sentence on the finding says that
+  the threshold is Qaphela's own.
+- **A CVE in CISA's catalogue of known exploited vulnerabilities makes a finding at least High,** and no higher
+  for it.
+- **A finding that the verification stage refuted is Info,** whatever else is known of it. What the first tool
+  said is kept and shown.
+- **The order is vector, EPSS, catalogue,** each starting from what the one before left. So a Medium that both
+  EPSS and the catalogue speak of is High, not Critical. Nothing is counted twice to look worse.
+- **A lead is not raised** (my choice, waiting for the owner's word). The vector, EPSS and the catalogue are
+  about a CVE. They raise a finding only when a check saw the flaw.
+  - ZAP reports "nginx version with known vulnerabilities" from a version number in a header, with the list of
+    CVEs of that version. Its normaliser has rated that Medium and not High since Phase 2, with the sentence
+    "it rests only on a version number".
+  - The first whole scan with the rating raised it to High again, because EPSS gives one CVE of the list 0.70.
+    Nothing had shown that the flaw is there.
+  - Such a finding now says what it rests on, and the three signals are shown under "Also looked at" and raise
+    nothing. It is still listed first when one of its CVEs is in CISA's catalogue, as decided in Phase 4A.
+- **Shown, and moving nothing:** that a finding is verified, who reached it, and that it stands in an attack
+  path.
+  - A sign-in lowers nothing. No rule here knows what a sign-in is worth on a target where anybody can make
+    an account.
+  - A path moves nothing, as decided with attack paths.
+- **The EPSS file may be fetched** from FIRST once a day, as CISA's catalogue is.
+
+### What was built
+
+- **The base score of a vector** (`lib/engine/cvss.ts`, pure): the formula of section 7 of the CVSS 3.1
+  specification, with its rounding, and the words of section 5. Only the base metrics are read.
+- **EPSS** (`lib/engine/epss.ts`, `lib/runners/vuln-db.ts`, `lib/scan/vuln-db.ts`): the daily file is kept in the
+  volume of the advisory databases. The one container that reaches the internet fetches it, with nothing of the
+  project in the request. A container without a network searches it for the CVE numbers of a step, and only
+  those lines leave it. With several CVEs on a finding the highest score is given.
+  - The file "current" of FIRST's server sends on in a way that the `wget` of the pinned image does not
+    follow. The file is asked for by its date, and by the days before when today's is not out.
+- **The rating** (`rate` in `lib/engine/risk.ts`, pure): the four moves above. It returns the severity, the
+  tool's reasons with one sentence for each move, and what was looked at and moved nothing.
+- **What a finding rests on** (`restsOn` on a draft, `rests_on` on `findings`, migration `0019_rests_on`): set by
+  ZAP's normaliser for its two rules that read a version from a header.
+- **Rated where a finding is stored** (`lib/scan/persist.ts`): from what the report says and, for each signal
+  the report says nothing of, from what the finding already holds (`signalsOf`). A scan that could not fetch a
+  list takes no rating away. What the tool said is kept in `base_severity` and `base_severity_reasons`, and
+  every rating starts from it, so a second scan adds no sentence twice.
+- **The verification step reports on the base** (`lib/scan/tools/verify.ts`), not on the rating: otherwise a
+  refuted finding that is found again later would start from Info.
+- **The page of a finding:** under "Why this severity" the moves, then "Also looked at, and it changed nothing"
+  with a sentence for each signal that was read. The panel of CISA's catalogue no longer says that the severity
+  does not change.
+- **The order of the list:** known to be exploited first, unless refuted. Then severity. Within a severity: a
+  package the source does not import last, then the higher EPSS score, then what a visitor reached.
+
+### How it was proven
+
+- 54 unit tests of the rating (`tests/unit/risk.test.ts`), and one more case in the tests of CISA's catalogue:
+  - **The base score, checked two ways.** 16 vectors, from 0.0 to 10.0, with the scores that the `cvss`
+    library of Red Hat gives them. And the 40 pairs of a vector and a score that NVD, GitHub and Red Hat
+    published in Trivy's report of the planted repository: 38 agree. The two that do not are 0.1 above what
+    the specification gives their own vectors, and Red Hat's library says the same as the code here.
+    Version 3.0, metrics in another order, and the temporal metrics beside them. A vector of version 4.0 or 2,
+    one with a metric missing, twice or unknown: no score.
+  - **The EPSS file:** a fixture of 8 lines of the file of 2026-12-18, as FIRST wrote them. A line that is not a
+    CVE with two numbers from 0 to 1 is left out.
+  - **Each move alone, and all together:** the order, nothing above Critical, the catalogue raising to High
+    and no further, refuted over everything, verified raising nothing.
+  - **A vector lowers nothing,** with the vector of the Laravel advisory as the case.
+  - **A lead is not raised** by the vector, by EPSS or by the catalogue, each alone and all three. The same
+    finding without the mark is raised to Critical.
+  - **What a report is rated from:** what it says nothing of comes from the finding, what it says stands also
+    when it says "nothing", and a stored null is not a list that was asked.
+  - **The search script** holds CVE numbers and nothing else of what it was handed: a quote, a line break
+    with a command and `$(id)` are left out.
+- 93 safeguards were broken on purpose, one at a time. At first 79 of 82 were caught.
+  - Two overlapped, the form of a number and its range: one check is left, and it is stricter.
+  - For two a case was missing and was added: a name with a letter before the CVE number, and a lead whose
+    vector says less than the tool.
+  - Then: 93 broken, 93 caught.
+- `npm run check` passes: 1216 unit tests in 55 files, and a clean build.
+- **The fetch and the search were run in the pinned image** against the real file of FIRST: 430,243 scores for
+  2026-12-18. Asked for four CVE numbers and one text with a command in it, the search gave back the four
+  lines. `CVE-2021-4422` did not give back `CVE-2021-44228`.
+- **Whole scans, on the final code:**
+  - `tests/e2e/phase4a-deps.spec.ts`, 3 of 3. Of 70 findings of packages, 62 have an EPSS score. One moved:
+    `laravel/framework: CVE-2018-15133`, High by its advisory, EPSS 0.77, now Critical. Its page shows the
+    sentence, and that the catalogue had nothing to add (`screenshots/phase-5/p5-risk.png`). Every finding
+    keeps the tool's reasons first, and no severity is below what the tool said.
+  - `tests/e2e/phase5-verify.spec.ts`, 1 of 1. The script that the page's policy stops is refuted: said High,
+    rated Info, with the sentence. The one that ran is verified and stays High.
+  - `tests/e2e/phase2.spec.ts`, 10 of 10. ZAP's finding of the nginx version stays Medium on both targets,
+    though EPSS gives one CVE of that version 0.70, and its page says so
+    (`screenshots/phase-5/p5-risk-lead.png`).
+  - `tests/e2e/phase5-same-weakness.spec.ts`, 3 of 3 on the second run. In the first run one click on the list
+    did not open the finding's page in five seconds. The list was right. It did not happen again, and I do not
+    know the cause.
+  - The scores of FIRST change every day. The two tests that read them follow the score that was stored: they
+    pass on a day when EPSS gives less than 0.5 too, and then prove less.
+- **Not run on this code:** the other 24 files of whole-scan tests, crAPI and Juice Shop.
+
+### What it still cannot do
+
+- **Findings are rated when a scan stores them.** A finding that no scan has seen since keeps its old severity,
+  and a score of EPSS is as old as the last scan that looked it up.
+- **CVSS 4.0 and 2.0 vectors are not worked out.** The page says so, and the tool's severity stands. OSV gives
+  more and more advisories a 4.0 vector only.
+- **One score for a finding with several CVEs:** the highest. The others are not shown.
+- **Only ZAP's two rules that read a version from a header are marked as leads.** Another tool that lists the
+  CVEs of a version it only read would be raised until its normaliser says the same.
+- **A refuted finding stays Info until a second method finds it again.** When the scanner reports it again in a
+  scan that does not test it, the older verdict holds, as said under the verification stage.
+- **Who reached it is read from the evidence shown,** the latest of each tool. It says who saw it, not who
+  could.
+- **What matters on the target does not weigh in:** a route that a person labelled as payments or personal data.
+  That is the item "Impact" of the roadmap.
+- **Nothing learns.** The four rules are fixed, and a person's triage does not change them.

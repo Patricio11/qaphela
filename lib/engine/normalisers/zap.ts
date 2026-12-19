@@ -123,6 +123,8 @@ function draft(alert: ZapAlert, instance: ZapInstance, fp: string, extraDescript
     references: alert.references.slice(0, 6),
     evidence: evidenceOf(instance),
     ...(cves.length > 0 ? { cves } : {}),
+    // The CVE numbers are those of the version, not of anything that was seen: they list the finding and do not raise it.
+    ...(BANNER_BASED.has(alert.pluginId) ? { restsOn: "version" as const } : {}),
   };
 }
 

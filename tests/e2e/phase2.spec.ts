@@ -219,6 +219,23 @@ test("the findings explorer filters by severity, tool, status and text, and keep
   await expect(page.getByText("Cross Site Scripting (Reflected)")).toHaveCount(0);
   await page.goto("/findings?q=nothing-matches-this");
   await expect(page.getByText("No finding matches these filters.")).toBeVisible();
+
+  // A lead is not raised (Phase 5). ZAP read a version of nginx in a header, and EPSS gives one CVE of that version more
+  // than 0.5. The finding stays Medium, and its page says what was looked at.
+  const leads = await query<{ severity: string; rests_on: string | null; reasons: string[]; epss: number | null }>(
+    "select f.severity, f.rests_on, f.severity_reasons as reasons, (f.epss->>'score')::float as epss from findings f join projects p on p.id = f.project_id where p.name = $1 and f.title = 'nginx Version with Known Vulnerabilities'",
+    [PROJECT],
+  );
+  expect(leads.map((one) => [one.severity, one.rests_on])).toEqual([["medium", "version"], ["medium", "version"]]);
+  for (const one of leads) expect(one.reasons.some((reason) => reason.startsWith("Raised"))).toBe(false);
+  await page.goto("/findings?q=nginx+Version");
+  await page.getByRole("link", { name: "nginx Version with Known Vulnerabilities" }).first().click();
+  await expect(page.getByText("Also looked at, and it changed nothing:")).toBeVisible();
+  // The scores are FIRST's and change every day: the sentence follows the score that was stored.
+  const high = (leads[0]?.epss ?? 0) >= 0.5;
+  console.log(`lead  nginx version: EPSS ${leads[0]?.epss}, ${high ? "would have been raised" : "below the threshold today"}`);
+  await expect(page.getByText(high ? /^EPSS gives CVE-\d{4}-\d+ a probability of 0\.\d+ .* The finding rests only on a version number, and nothing showed that this flaw is here, so it is not raised\.$/ : /^EPSS gives CVE-\d{4}-\d+ a probability of 0\.\d+ .* That is below 0\.5, so the severity is not changed\.$/)).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-5/p5-risk-lead.png", fullPage: true });
 });
 
 test("a finding has its own page, and a person decides its status, with a note where it suppresses", async ({ page }) => {

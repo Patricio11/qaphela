@@ -21,7 +21,9 @@ import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
 import type {
   AiNote,
   ImportedUse,
+  Epss,
   KnownExploited,
+  RestsOn,
   Category,
   Confidence,
   Evidence,
@@ -582,6 +584,9 @@ export const findings = pgTable(
     cwe: text("cwe"),
     severity: text("severity").$type<Severity>().notNull(),
     severityReasons: jsonb("severity_reasons").$type<string[]>().notNull().default([]),
+    /** What the tool or the check said, before the rating (lib/engine/risk.ts) moved anything. Null on a row from before the rating: then `severity` is it. */
+    baseSeverity: text("base_severity").$type<Severity>(),
+    baseSeverityReasons: jsonb("base_severity_reasons").$type<string[]>(),
     cvssVector: text("cvss_vector"),
     confidence: text("confidence").$type<Confidence>().notNull(),
     verification: text("verification").$type<Verification>().notNull().default("unverified"),
@@ -592,6 +597,10 @@ export const findings = pgTable(
     status: text("status").$type<FindingStatus>().notNull().default("new"),
     /** Its entry in CISA's catalogue of known exploited vulnerabilities, as of the last scan that looked it up. Null: not in it, or never looked up. */
     knownExploited: jsonb("known_exploited").$type<KnownExploited>(),
+    /** What EPSS gives its CVE, as of the last scan that looked it up. Null: no score, or never looked up. */
+    epss: jsonb("epss").$type<Epss>(),
+    /** "version": it rests only on a version number the target named, so what is known of its CVEs raises nothing. Null: a check saw the flaw. */
+    restsOn: text("rests_on").$type<RestsOn>(),
     /** For a finding of a package: whether the source imports it, as the last scan that could tell saw it. Null: not known. */
     imported: jsonb("imported").$type<ImportedUse>(),
     ai: jsonb("ai").$type<AiNote>(),

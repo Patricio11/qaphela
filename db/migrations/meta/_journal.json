@@ -127,6 +127,20 @@
       "when": 1797648224872,
       "tag": "0017_attack_paths",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797672901182,
+      "tag": "0018_risk",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797677156907,
+      "tag": "0019_rests_on",
+      "breakpoints": true
     }
   ]
 }

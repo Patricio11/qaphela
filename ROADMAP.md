@@ -718,6 +718,7 @@ inventory for Laravel, the other items of 3F, then 3E.
       has a panel that says why, in CISA's words. No severity changes. The CVE numbers come from Trivy,
       OSV-Scanner, nuclei, testssl.sh and ZAP. Migration 0013. A fetch that fails does not give an old OSV
       database a new day.)*
+      *(Changed in Phase 5, 2026-12-19: such a finding is now also rated at least High. See risk scoring.)*
 - [x] **SBOM:** `syft` writes a CycloneDX SBOM per scan, stored, so a newly published advisory can
       be checked against old scans without rescanning.
       *(Built and approved 2026-12-18. A step lists the packages of the source without a network, and
@@ -743,7 +744,7 @@ inventory for Laravel, the other items of 3F, then 3E.
       *(Built and approved 2026-12-18. One step on Standard and Deep, reads only, as a visitor. An
       answer counts only when it has the form of the thing itself. Of a file of settings only the names are
       kept. Proven on a careless and a fixed copy of one site. No migration, no new image.)*
-      *(Changed 2026-12-19, waiting for review: a server that refuses `.git/HEAD` is asked for `.git/config` too,
+      *(Changed and approved 2026-12-19: a server that refuses `.git/HEAD` is asked for `.git/config` too,
       because some servers hide one file of the folder and not the next. Of the configuration nothing is kept: it
       can hold the address of the repository with a password in it.)*
 - [x] **Unauthenticated data exposure** *(added 2026-12-17)*:
@@ -843,7 +844,7 @@ findings connect. Built after Phase 4A.*
     evidence and a drawing. Not built yet: other kinds of thing (a session, a role, a secret, a reachable
     address), what the scanners of others report, and sending a missing link back to verification as a test.
     `docs/completed/PHASE_5_PROGRESS.md`.)*
-  - *(Second part built 2026-12-19, waiting for review. Two limits of the first part are gone. A path now goes on
+  - *(Second part built and approved 2026-12-19. Two limits of the first part are gone. A path now goes on
     through a record that was itself opened without a right: an answer that opens for whoever names it and hands
     out the identifier of the next record both needs an identifier and gives one, so three findings stand in one
     path. And a link is no longer called proven or supported once a later scan looked for one of its findings with
@@ -859,6 +860,27 @@ findings connect. Built after Phase 4A.*
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and
       correlation. Every signal that moved the severity is written to `severity_reasons`.
+      *(Built 2026-12-19, waiting for review. A finding starts at what its tool or check said, and that is
+      kept beside the rating. The owner decided what may move it, on 2026-12-19:*
+      - *a CVSS 3.0 or 3.1 vector that came with it raises it to the word the CVSS specification gives its base
+        score, and never lowers it. The first real scan showed why: an advisory rates a flaw High beside a
+        vector without any impact;*
+      - *an EPSS score of 0.5 or more raises it one step. The number is ours, FIRST publishes none;*
+      - *a CVE in CISA's catalogue makes it at least High;*
+      - *a finding that the verification stage refuted is Info.*
+
+      *The first three are about a CVE and raise a finding only when a check saw the flaw. A finding that rests
+      only on a version number in a header (ZAP's "version with known vulnerabilities") is a lead: they are shown
+      and raise nothing. That is my choice, made when the first whole scan raised such a finding, and it waits
+      for the owner's word.*
+
+      *In that order, and each move is a sentence under "Why this severity". Shown and moving nothing: that a
+      finding is verified, who reached it (a visitor or only somebody signed in), and that it stands in an attack
+      path. The page lists those under "Also looked at, and it changed nothing". The EPSS file of FIRST is
+      fetched once a day, as the catalogue is, and searched in a container without a network. Within a severity
+      the list puts the higher EPSS score first, then what a visitor reached. Migrations 0018 and 0019. Not built: CVSS
+      4.0 and 2.0 vectors are not worked out, and a route that a person labelled as mattering does not weigh
+      in yet (that is the item "Impact"). `docs/completed/PHASE_5_PROGRESS.md`.)*
 - [ ] **The diff:** every scan is compared to the previous one for the target: new, still open,
       resolved. **Screens:** the Dashboard home with the summary strip and trend, the diff view.
 

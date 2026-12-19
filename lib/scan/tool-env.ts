@@ -42,6 +42,8 @@ export interface ScanState {
   stillContained: () => Promise<string | null>;
   /** CISA's catalogue of known exploited vulnerabilities, asked for by the first step that names a CVE. Null: it could not be had. */
   kev?: Promise<KevList | null>;
+  /** When the file of EPSS scores was fetched, once for the scan. Null: there is none. */
+  epss?: Promise<string | null>;
   /** What the files of the source import, read once by the first step that needs it. */
   imports?: Promise<ImportIndex>;
   /** How an earlier step of this scan rated each known vulnerability of a package, by fingerprint. */

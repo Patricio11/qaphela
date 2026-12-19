@@ -80,7 +80,9 @@ export const verifyStep: ToolStep = async (env) => {
     counts[verdict.verification ?? "undecided"] += 1;
     const where = new URL(probe.url);
     env.log.system(`${probe.rule} at ${where.pathname}: ${verdict.reason}`);
-    const { fingerprint, title, category, cwe, severity, severityReasons, confidence, location, description, remediation, references, cvssVector } = stored;
+    const { fingerprint, title, category, cwe, confidence, location, description, remediation, references, cvssVector } = stored;
+    // What the first tool said, not what the rating made of it: the verdict is rated when it is stored.
+    const [severity, severityReasons] = [stored.baseSeverity ?? stored.severity, stored.baseSeverityReasons ?? stored.severityReasons];
     const kept: Stored = { fingerprint, title, category, cwe, severity, severityReasons, confidence, location, description, remediation, references, ...(cvssVector ? { cvssVector } : {}) };
     drafts.push(verdictDraft(kept, probe, verdict));
   }

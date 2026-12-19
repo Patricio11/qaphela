@@ -101,11 +101,11 @@ describe("the state of the databases", () => {
 
   it("reads what the volume holds", () => {
     const state = parseDbState('trivy {"Version":2,"NextUpdate":"2026-12-19T01:19:06Z","UpdatedAt":"2026-12-18T01:19:06.3Z","DownloadedAt":"2026-12-18T03:15:43.1Z"}\nosv npm 2026-12-18T03:26:10Z\nosv crates.io 2026-12-17T03:26:10Z\nosv Go yesterday\n');
-    expect(state).toEqual({ kev: null, trivy: { updatedAt: "2026-12-18T01:19:06.3Z", downloadedAt: "2026-12-18T03:15:43.1Z" }, osv: { npm: "2026-12-18T03:26:10Z", "crates.io": "2026-12-17T03:26:10Z" } });
+    expect(state).toEqual({ kev: null, epss: null, trivy: { updatedAt: "2026-12-18T01:19:06.3Z", downloadedAt: "2026-12-18T03:15:43.1Z" }, osv: { npm: "2026-12-18T03:26:10Z", "crates.io": "2026-12-17T03:26:10Z" } });
   });
 
   it("an empty volume has nothing", () => {
-    expect(parseDbState("trivy \n")).toEqual({ kev: null, trivy: null, osv: {} });
+    expect(parseDbState("trivy \n")).toEqual({ kev: null, epss: null, trivy: null, osv: {} });
     expect(parseTrivyMetadata("{}")).toBeNull();
     expect(parseTrivyMetadata("not json")).toBeNull();
   });

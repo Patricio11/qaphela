@@ -115,6 +115,20 @@ export interface ImportedUse {
   fileCount: number;
 }
 
+/** What a finding rests on when no check saw the flaw itself. */
+export type RestsOn = "version";
+
+/** What EPSS, the Exploit Prediction Scoring System of FIRST, says of a CVE on one day. */
+export interface Epss {
+  cve: string;
+  /** The probability, 0 to 1, that the flaw is used in an attack in the 30 days after `date`. */
+  score: number;
+  /** The share of all scored CVEs, 0 to 1, that have this score or a lower one. */
+  percentile: number;
+  /** The day of the scores, `2026-12-18`. */
+  date: string;
+}
+
 /** An entry of CISA's catalogue of Known Exploited Vulnerabilities, as far as a finding shows it. The words are CISA's. */
 export interface KnownExploited {
   cve: string;
@@ -170,8 +184,15 @@ export interface ObservationDraft {
   cves?: string[];
   /** Set by the scan, never by a normaliser: the catalogue's entry, or null when it was looked up and is not there. Absent: not looked up. */
   knownExploited?: KnownExploited | null;
+  /** Set by the scan, never by a normaliser: the EPSS score of its CVE, or null when it was looked up and has none. Absent: not looked up. */
+  epss?: Epss | null;
   /** For a finding of a package: whether the source imports it. Absent: it could not be told, or was not looked at. */
   imported?: ImportedUse;
+  /**
+   * Set by a normaliser when nothing showed the flaw itself: "version" means that the finding rests only on a
+   * version number the target named. What is known of its CVEs is then shown and raises no severity.
+   */
+  restsOn?: RestsOn;
   /** What it gives an attacker and what it needs from one, as the check saw it. Absent: it declares nothing. */
   facts?: Facts;
 }

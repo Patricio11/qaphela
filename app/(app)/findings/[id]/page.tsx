@@ -12,6 +12,7 @@ import { RichText } from "@/components/ui/rich-text";
 import { getDb } from "@/db/client";
 import { findingDetail } from "@/db/queries";
 import { sayExploited } from "@/lib/engine/kev";
+import { alsoLooked } from "@/lib/engine/risk";
 import { CATEGORY_WORD, locationText, STATUS_WORD } from "@/lib/findings/view";
 import { formatCount } from "@/lib/format";
 
@@ -42,6 +43,11 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   if (!detail) notFound();
   const { finding } = detail;
   const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
+  const looked = alsoLooked(
+    { ...finding, severity: finding.baseSeverity ?? finding.severity, reasons: finding.baseSeverityReasons ?? finding.severityReasons },
+    detail.evidence.map((item) => item.identity),
+    detail.leadsTo.length + detail.ledFrom.length > 0,
+  );
 
   return (
     <>
@@ -91,7 +97,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                       What CISA tells United States agencies to do{finding.knownExploited.due ? `, by ${finding.knownExploited.due}` : ""}: {finding.knownExploited.action}
                     </p>
                   ) : null}
-                  <p className="text-ink-2">This is why it is listed first. It does not change the severity, and it does not say that this target was attacked.</p>
+                  <p className="text-ink-2">This is why it is listed first and rated at least High. It does not say that this target was attacked.</p>
                 </div>
               </Panel>
             ) : null}
@@ -110,6 +116,18 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                   <p className="text-ink-2">
                     CVSS vector, as given by the tool: <span className="font-mono text-[13px] break-all text-ink">{finding.cvssVector}</span>
                   </p>
+                ) : null}
+                {looked.length > 0 ? (
+                  <>
+                    <p className="text-ink-2">Also looked at, and it changed nothing:</p>
+                    <ul className="list-disc pl-5 text-ink-2">
+                      {looked.map((line) => (
+                        <li key={line} className="break-words">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 ) : null}
               </div>
             </Panel>

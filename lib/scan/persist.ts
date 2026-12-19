@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findings, findingStatusHistory, observations } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
+import { rate, signalsOf } from "@/lib/engine/risk";
 import type { ObservationDraft } from "@/lib/engine/types";
 
 export interface PersistTarget {
@@ -39,17 +40,22 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
       last = Math.max(last + 1, clock.now().getTime());
       const now = new Date(last);
       const [existing] = await tx
-        .select({ id: findings.id, status: findings.status, lastSeenScanId: findings.lastSeenScanId })
+        .select({ id: findings.id, status: findings.status, lastSeenScanId: findings.lastSeenScanId, cvssVector: findings.cvssVector, knownExploited: findings.knownExploited, epss: findings.epss, verification: findings.verification, restsOn: findings.restsOn })
         .from(findings)
         .where(and(eq(findings.targetId, target.targetId), eq(findings.fingerprint, draft.fingerprint)))
         .limit(1);
 
+      // The severity is rated from what the draft says and, where the draft says nothing of a signal, from what the
+      // finding already holds: a scan that could not look something up takes no rating away (lib/engine/risk.ts).
+      const rated = rate(signalsOf(draft, existing));
       const described = {
         title: draft.title,
         category: draft.category,
         cwe: draft.cwe,
-        severity: draft.severity,
-        severityReasons: draft.severityReasons,
+        severity: rated.severity,
+        severityReasons: rated.reasons,
+        baseSeverity: draft.severity,
+        baseSeverityReasons: draft.severityReasons,
         confidence: draft.confidence,
         location: draft.location,
         description: draft.description,
@@ -59,6 +65,8 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         ...(draft.verification ? { verification: draft.verification } : {}),
         // Only when the catalogue was looked up: a scan that could not fetch it takes no mark away.
         ...(draft.knownExploited !== undefined ? { knownExploited: draft.knownExploited } : {}),
+        ...(draft.epss !== undefined ? { epss: draft.epss } : {}),
+        ...(draft.restsOn ? { restsOn: draft.restsOn } : {}),
         // Only when it could be told: a scan that could not read the source says nothing new about it.
         ...(draft.imported ? { imported: draft.imported } : {}),
       };
