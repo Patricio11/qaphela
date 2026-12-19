@@ -670,7 +670,8 @@ Four of these are gone since. The next section says which, and what is left.
 - **Two scans of one's own choice cannot be compared.** It is always a scan with those before it.
 - **The comparison is not in a report or an export.**
 - **The line counts what a scan saw, at the severity of today.** It does not say how many were open then, and
-  a finding that was rated again later is counted with its new word in old scans too.
+  a finding that was rated again later is counted with its new word in old scans too. *(Changed later: a
+  scan keeps its counts when it ends. See "The counts of a scan are kept" below.)*
 - **A shorter scan makes a dip in the line.** The table names the profile of each scan. The line does not.
 - **The Dashboard works out one comparison for each target every time it is opened.** With many targets and
   long histories that will be slow. Nothing is cached.
@@ -787,7 +788,8 @@ These were my choices. The owner read them in the report and approved them on 20
 - **Against a chosen scan only two scans are read.** What was found gone in between is not said.
 - **Not in a report or an export.** Reports are Phase 9.
 - **The line counts at the severity of today,** and does not say how many findings were open then. The
-  severity of a finding at the time of an old scan is not kept.
+  severity of a finding at the time of an old scan is not kept. *(Changed later: see "The counts of a scan
+  are kept" below.)*
 - **At most 20 scans back,** as before.
 - **An identity is known by its label,** as before. An observation keeps the label and not the identity.
 - **One comparison for each target each time the Dashboard is opened,** as before. It is cheap now and was not
@@ -904,3 +906,51 @@ All of it is my choice. The owner read it in the report and approved it on 2026-
 - **Only the source map check asks at the place of the finding by itself.** The other three are handed the
   address through the crawl, which starts there.
 - **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.
+
+## The counts of a scan are kept (built and approved 2026-12-19)
+
+The line on the Dashboard counted what each scan saw as its findings are rated and joined today. A finding that
+was rated up later raised "High or above" in every old scan that saw it. Two findings joined later made an old
+scan lose one. So the line showed a past that changed. Now a scan keeps its counts when it ends. No migration:
+the counts are in the summary of the scan.
+
+### What was decided
+
+All of it is my choice. The owner read it in the report and approved it on 2026-12-19.
+
+- **A scan keeps how many findings it saw at each of the five severities,** after its findings were rated and
+  joined, in `summary.seen`. A finding behind another of the same weakness that the same scan saw is not
+  counted, as in the list.
+- **What was kept is never worked out again.** A scan that kept "nothing seen" saw nothing.
+- **Old scans are not filled in.** Writing today's numbers into them would make them look like history. A
+  scan without kept counts is counted as of today, as before, and the page says so: one sentence under the
+  line, a star at its numbers in the table, and "as rated today" at its point.
+- **By severity and not only "seen" and "High or above".** The reports of Phase 9 will want the five.
+
+### What was built
+
+- `lib/scan/counts.ts`: `seenCounts`, the one query, used when a scan ends and for scans that kept nothing.
+- `lib/findings/trend.ts`, pure: `trendCount` (kept or today, and which) and `sayNotKept` (the sentence).
+- `lib/scan/run-scan.ts` keeps the counts with the summary, also for a scan that failed or was stopped.
+- `targetTrends` in `db/queries.ts` reads the kept counts and asks only for the scans that have none.
+
+### How it was proven
+
+- 7 more unit tests, 12 in `tests/unit/trend.test.ts`.
+- 15 safeguards were broken on purpose, one at a time. All 15 were caught.
+- The first screenshot showed a fault of the new sentence: it did not wrap and squeezed the name of the
+  target into a sliver. The block of the line now has a widest width. The last screenshots are clean.
+- Whole scans, in the last test of `tests/e2e/phase5-diff.spec.ts`: all five scans kept their counts and the
+  table shows exactly those. A finding of the first scan is then rated down in the database: no number of
+  any scan moves. Then the kept counts of the first scan are taken away: the sentence is there, its numbers
+  carry a star, and its "High or above" is one lower.
+
+### What it still cannot do
+
+- **The scans from before today stay as of today.** Nothing can be done about that: what they were rated
+  then was never kept.
+- **Only the counts are kept, not which finding had which severity.** The page of an old scan lists its
+  findings with the severity of today.
+- **Only the line on the Dashboard reads the kept counts.** The comparison and the list of scans do not.
+- **That the counts are kept, and that only scans without them are asked for, is proven by the whole scans
+  only.** No unit test reaches the database.

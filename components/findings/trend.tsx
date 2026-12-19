@@ -1,5 +1,5 @@
 import { LocalTime } from "@/components/ui/local-time";
-import { trendShape } from "@/lib/findings/trend";
+import { sayNotKept, trendShape } from "@/lib/findings/trend";
 import { formatCount } from "@/lib/format";
 
 export interface TrendScan {
@@ -8,8 +8,10 @@ export interface TrendScan {
   profile: string | null;
   /** How many findings the scan saw. */
   seen: number;
-  /** How many of them are rated High or Critical today. */
+  /** How many of them were rated High or Critical. */
   high: number;
+  /** "then": kept by the scan when it ended. "today": worked out from how its findings are rated today. */
+  asOf: "then" | "today";
 }
 
 const [WIDTH, HEIGHT, PAD] = [240, 64, 8];
@@ -28,8 +30,10 @@ export function Trend({ target, scans }: { target: string; scans: TrendScan[] })
   // A scan of another profile looks for other things, so its count is not to be read against the others.
   const other = (scan: TrendScan | undefined) => scan !== undefined && scan.profile !== latest.profile;
   const others = scans.filter(other).length;
+  // A scan from before the counts were kept. Its numbers are not history, and the page says so.
+  const today = scans.filter((scan) => scan.asOf === "today").length;
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex max-w-md min-w-0 flex-col gap-1">
       <div className="flex items-end gap-3">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -48,7 +52,7 @@ export function Trend({ target, scans }: { target: string; scans: TrendScan[] })
                 {other(scan) ? <circle cx={point.x} cy={point.y} r="4" fill="var(--panel)" stroke="currentColor" strokeWidth="2" /> : <circle cx={point.x} cy={point.y} r="4" fill="currentColor" stroke="var(--panel)" strokeWidth="2" />}
                 {/* A larger target than the mark, for the pointer. */}
                 <circle cx={point.x} cy={point.y} r="10" fill="transparent">
-                  <title>{`${scan?.at.toISOString().slice(0, 16).replace("T", " ")} UTC, ${scan?.profile ?? "scan"}: ${point.value} seen, ${scan?.high ?? 0} at High or above`}</title>
+                  <title>{`${scan?.at.toISOString().slice(0, 16).replace("T", " ")} UTC, ${scan?.profile ?? "scan"}: ${point.value} seen, ${scan?.high ?? 0} at High or above${scan?.asOf === "today" ? ", as rated today" : ""}`}</title>
                 </circle>
               </g>
             );
@@ -57,6 +61,7 @@ export function Trend({ target, scans }: { target: string; scans: TrendScan[] })
         <p className="pb-1 font-mono text-[13px] font-medium whitespace-nowrap text-ink tabular-nums">{formatCount(latest.seen)} seen</p>
       </div>
       {others > 0 ? <p className="text-[13px] text-ink-2">A hollow point is a scan of another profile than the last one. It looked for other things.</p> : null}
+      {today > 0 ? <p className="text-[13px] text-ink-2">{sayNotKept(today, scans.length)}</p> : null}
       <details className="text-[13px] text-ink-2">
         <summary className="cursor-pointer">The numbers</summary>
         <table className="mt-1 w-full max-w-md border-collapse text-left">
@@ -73,8 +78,8 @@ export function Trend({ target, scans }: { target: string; scans: TrendScan[] })
               <tr key={scan.id} className="border-b border-rule last:border-b-0">
                 <td className="py-1 pr-4"><LocalTime iso={scan.at.toISOString()} /></td>
                 <td className="py-1 pr-4">{scan.profile ?? ""}</td>
-                <td className="py-1 pr-4 text-right font-mono tabular-nums">{formatCount(scan.seen)}</td>
-                <td className="py-1 text-right font-mono tabular-nums">{formatCount(scan.high)}</td>
+                <td className="py-1 pr-4 text-right font-mono tabular-nums">{formatCount(scan.seen)}{scan.asOf === "today" ? "*" : ""}</td>
+                <td className="py-1 text-right font-mono tabular-nums">{formatCount(scan.high)}{scan.asOf === "today" ? "*" : ""}</td>
               </tr>
             ))}
           </tbody>

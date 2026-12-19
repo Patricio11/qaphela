@@ -792,7 +792,7 @@ findings connect. Built after Phase 4A.*
 |---|---|
 | Cross-tool de-duplication | Done, approved 2026-12-18 |
 | Risk scoring | Done, approved 2026-12-19 |
-| The diff and the Dashboard | Done, with its limits, approved 2026-12-19 |
+| The diff and the Dashboard | Done, with its limits, approved 2026-12-19. A scan keeps its counts, so the trend is history (approved 2026-12-19) |
 | The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address. Open: stored XSS, `dalfox`, `sqlmap` |
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |

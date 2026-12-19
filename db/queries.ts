@@ -1,10 +1,12 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
+import { trendCount } from "@/lib/findings/trend";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import { witness } from "@/lib/engine/paths";
+import { seenCounts } from "@/lib/scan/counts";
 import { type Declared, reportedFindings } from "@/lib/scan/paths";
 import type { Db } from "./client";
-import { accessRoutes, accessRules, exchanges, findingLinks, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
+import { type ScanSummary, accessRoutes, accessRules, exchanges, findingLinks, findings, findingStatusHistory, observations, projects, scanIdentities, scans, scanSboms, scanStepLogs, scanSteps, scanUrls, targets, trafficImports, users } from "./schema";
 
 /** Statuses that still need someone's attention. Suppressed and fixed findings are not "open". */
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
@@ -491,12 +493,13 @@ export const TREND_SCANS = 10;
 
 /**
  * For each target of a project: its last finished scans, oldest first, with how many findings each saw
- * and how many of those are rated High or Critical today. A finding behind another of the same weakness
- * that the same scan saw is not counted, as in the list.
+ * and how many of those were rated High or Critical, as the scan kept it when it ended. A finding behind
+ * another of the same weakness that the same scan saw is not counted, as in the list. A scan that kept
+ * nothing is counted as of today and marked (`trendCount`).
  */
 export async function targetTrends(db: Db, projectId: string) {
   const all = await db
-    .select({ id: scans.id, targetId: scans.targetId, at: scans.queuedAt, profile: scans.profile })
+    .select({ id: scans.id, targetId: scans.targetId, at: scans.queuedAt, profile: scans.profile, kept: sql<ScanSummary["seen"] | null>`${scans.summary}->'seen'` })
     .from(scans)
     .where(and(eq(scans.projectId, projectId), eq(scans.kind, "scan"), eq(scans.status, "done")))
     .orderBy(desc(scans.queuedAt));
@@ -506,22 +509,10 @@ export async function targetTrends(db: Db, projectId: string) {
     const list = kept.get(scan.targetId) ?? [];
     if (list.length < TREND_SCANS) kept.set(scan.targetId, [...list, scan]);
   }
-  const ids = [...kept.values()].flat().map((scan) => scan.id);
-  const behind = sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} = 'duplicates' and ${findingLinks.relatedFindingId} in (select o2.finding_id from observations o2 where o2.scan_id = ${observations.scanId}))`;
-  const counted =
-    ids.length === 0
-      ? []
-      : await db
-          .select({ scanId: observations.scanId, seen: sql<number>`count(distinct ${findings.id})::int`, high: sql<number>`(count(distinct ${findings.id}) filter (where ${findings.severity} in ('high', 'critical')))::int` })
-          .from(observations)
-          .innerJoin(findings, eq(findings.id, observations.findingId))
-          .where(and(inArray(observations.scanId, ids), not(behind)))
-          .groupBy(observations.scanId);
+  // Only a scan that kept no counts is counted now, as its findings are rated and joined today.
+  const today = await seenCounts(db, [...kept.values()].flat().filter((scan) => !scan.kept).map((scan) => scan.id));
   return [...kept.entries()].map(([targetId, list]) => ({
     targetId,
-    scans: [...list].reverse().map((scan) => {
-      const row = counted.find((one) => one.scanId === scan.id);
-      return { id: scan.id, at: scan.at, profile: scan.profile, seen: row?.seen ?? 0, high: row?.high ?? 0 };
-    }),
+    scans: [...list].reverse().map((scan) => ({ id: scan.id, at: scan.at, profile: scan.profile, ...trendCount(scan.kept, today.get(scan.id) ?? {}) })),
   }));
 }

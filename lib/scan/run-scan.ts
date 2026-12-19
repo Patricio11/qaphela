@@ -25,6 +25,7 @@ import { buildSiteMap } from "@/lib/engine/sitemap";
 import type { ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { type EgressProxy, INTRUSIVE_METHODS, READ_METHODS, startEgressProxy } from "./egress";
 import { pruneExchanges, storeExchanges } from "./exchanges";
+import { seenCounts } from "./counts";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { linkPaths } from "./paths";
@@ -536,6 +537,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await linkSameWeakness(db, clock, { projectId, targetId });
       await linkPaths(db, clock, { projectId, targetId });
       summary = { ...summary, ...(await countStored(db, scanId)), urls: state.siteMap.length };
+      // After the findings were joined: the counts as they are now, which no later rating changes.
+      const seen = (await seenCounts(db, [scanId])).get(scanId);
+      if (seen) summary = { ...summary, seen };
     } catch (caught) {
       console.error("[scan] summary", caught);
       error ??= "The scan ran, but its summary could not be stored.";

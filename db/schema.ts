@@ -160,6 +160,11 @@ export type ImageRecord = { key: string; ref: string; id: string | null };
 
 /** What a finished scan did, in numbers. Written once, when the scan ends. */
 export type ScanSummary = {
+  /**
+   * How many findings the scan saw at each severity, as they were rated and joined when it ended
+   * (`lib/scan/counts.ts`). Kept because both change later. Not there on a scan that ended before 2026-12-19.
+   */
+  seen?: Record<"info" | "low" | "medium" | "high" | "critical", number>;
   /** Requests the egress proxy forwarded and refused, and the hosts it refused. */
   egress: { allowed: number; refused: number; refusedHosts: string[]; /** Requests refused for their method, by method. Not counted in `refused`. */ refusedMethods?: Record<string, number>; /** Requests refused for a Host header that is not the target's. */ refusedHostHeaders?: number; /** Requests in which a header, the query or the body asked for another method, path or site. */ refusedOverrides?: number; /** Requests under the right host but outside the path scope. */ refusedPaths?: number; /** Addresses that were not opened because they look like they sign out or change something. */ guardedPaths?: string[]; /** How many more of them were a scanner's own guesses, such as nuclei's, and say nothing about the target. */ guardedProbes?: number; /** Why a browser would not trust the target's certificate. */ certError?: string };
   observations: number;

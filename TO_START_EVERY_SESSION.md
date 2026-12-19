@@ -266,6 +266,9 @@ login screen until Phase 11.
     A step that sends requests past the proxy's list of that turn would be read as not having asked.
   - The comparison is worked out when a page asks for it, from `observations` and `scan_steps`. Nothing of
     it is stored. The Dashboard works it out for the last finished scan of every target.
+  - **A scan keeps its counts by severity when it ends** (`summary.seen`, `lib/scan/counts.ts`), after its
+    findings were rated and joined. The trend reads those and never works them out again. Do not fill them
+    in for old scans: a scan without them is counted as of today and marked, which is the truth.
   - **A retest is a run of the kind "retest" in the table `scans`** (`lib/engine/retest.ts`, pure, and
     `lib/scan/retest.ts`). Every query that means "the scans of a target" has to say `kind = "scan"`, or a
     retest shows up as a scan: in a comparison, a trend, a count or as the last scan of a target. A query

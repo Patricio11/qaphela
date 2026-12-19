@@ -209,7 +209,7 @@ test("the careless site again: four came back, one of them after a person marked
   // The shorter scan in the middle is drawn hollow, and the page says what that means.
   await expect(targets.getByText("A hollow point is a scan of another profile than the last one. It looked for other things.")).toBeVisible();
   await expect(targets.getByRole("img", { name: /1 of them is of another profile than the last one\./ })).toBeVisible();
-  await targets.getByText("The numbers").click();
+  await targets.getByText("The numbers", { exact: true }).click();
   const table = targets.getByRole("table");
   await expect(table.locator("tbody tr")).toHaveCount(5);
   // A finding behind another of the same weakness that the same scan saw is not counted, as in the list.
@@ -227,6 +227,40 @@ test("the careless site again: four came back, one of them after a person marked
   await page.screenshot({ path: `${SHOTS}/p5-dashboard-dark.png`, fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: `${SHOTS}/p5-dashboard-narrow.png`, fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Every scan kept its counts when it ended, and the table shows exactly those.
+  const kept = await query<{ seen: Record<string, number> | null }>("select summary->'seen' as seen from scans where id = any($1) order by queued_at", [ids]);
+  expect(kept.every((row) => row.seen !== null)).toBe(true);
+  const sum = (row: Record<string, number> | null) => Object.values(row ?? {}).reduce((all, n) => all + n, 0);
+  const highOf = (row: Record<string, number> | null) => (row?.high ?? 0) + (row?.critical ?? 0);
+  expect(kept.map((row) => String(sum(row.seen)))).toEqual(seen.map((row) => row.n));
+  const highs = () => table.locator("tbody tr td:nth-child(4)").allTextContents();
+  expect(await highs()).toEqual(kept.map((row) => String(highOf(row.seen))));
+  expect(highOf(kept[0]?.seen ?? null)).toBeGreaterThan(0);
+  await expect(targets.getByText(/ended before the counts of a scan were kept/)).toHaveCount(0);
+
+  // History: a finding of the first scan that is rated down today changes no number of any scan.
+  const [rated] = await query<{ id: string; severity: string }>("select f.id, f.severity from findings f join observations o on o.finding_id = f.id where o.scan_id = $1 and f.severity in ('high', 'critical') order by f.id limit 1", [ids[0]]);
+  if (!rated) throw new Error("The first scan saw nothing at High or above.");
+  try {
+    await query("update findings set severity = 'info' where id = $1", [rated.id]);
+    await page.reload();
+    await targets.getByText("The numbers", { exact: true }).click();
+    expect(await highs()).toEqual(kept.map((row) => String(highOf(row.seen))));
+
+    // A scan from before the counts were kept is counted as of today, and the page says which one.
+    await query("update scans set summary = summary - 'seen' where id = $1", [ids[0]]);
+    await page.reload();
+    await expect(targets.getByText("One of these scans ended before the counts of a scan were kept. It is counted as the findings are rated today, and marked with a star in the numbers.")).toBeVisible();
+    await targets.getByText("The numbers", { exact: true }).click();
+    expect(await highs()).toEqual([`${highOf(kept[0]?.seen ?? null) - 1}*`, ...kept.slice(1).map((row) => String(highOf(row.seen)))]);
+    expect((await table.locator("tbody tr td:nth-child(3)").allTextContents())[0]).toBe(`${sum(kept[0]?.seen ?? null)}*`);
+    await page.screenshot({ path: `${SHOTS}/p5-dashboard-not-kept.png`, fullPage: true });
+  } finally {
+    await query("update findings set severity = $2 where id = $1", [rated.id, rated.severity]);
+    await query("update scans set summary = jsonb_set(summary, '{seen}', $2::jsonb) where id = $1", [ids[0], JSON.stringify(kept[0]?.seen)]);
+  }
 });
 
 /**

@@ -413,6 +413,9 @@ no severity colour: it says how many, not how bad, and it is no score. Each poin
 the pointer with the time, the profile and the numbers, and the same numbers are a table under
 "The numbers". A scan of another profile than the last one is a hollow point, with one sentence under
 the line that says so: it looked for other things, and its count is not to be read against the others.
+The numbers are the ones the scan kept when it ended, so a finding that is rated again later does not change
+the past. A scan from before the counts were kept is counted as its findings are rated today: one sentence
+under the line says how many such scans there are, and their numbers carry a star in the table.
 
 ### Projects (`/projects`)
 A table of projects: name, stack, repo path, target count. The current one is marked. Switch to,
