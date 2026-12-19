@@ -197,8 +197,9 @@ login screen until Phase 11.
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
-  the verification stage and both parts of attack paths (2026-12-19). Built 2026-12-19 and waiting for
-  review: risk scoring.
+  the verification stage, both parts of attack paths, risk scoring, and the comparison of a scan with the
+  scans before it with the Dashboard (2026-12-19). The table at the head of Phase 5 in `ROADMAP.md` says
+  what is done, partly done and open.
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
@@ -250,6 +251,13 @@ login screen until Phase 11.
     it already has, and only for identifiers that are hard to guess. It asks for nothing with it.
   - The links are rows in `finding_links` with the kind "leads_to", worked out again after each scan
     (`lib/scan/paths.ts`). Every query on `finding_links` has to name the kind it means.
+  - **The comparison never says "fixed" or "resolved", and changes no status** (`lib/engine/diff.ts`, pure, and
+    `lib/scan/diff.ts`). A scan that did not see a finding says "not seen again" only when it looked: every
+    step that reported the finding ran to its end, signed in as the same people. Otherwise "not looked for".
+    A new way for a scan to look less (a step that can be switched off, a narrower scope) has to be weighed
+    in `whyNotLooked`, or the comparison will call things gone that were not looked for.
+  - The comparison is worked out when a page asks for it, from `observations` and `scan_steps`. Nothing of
+    it is stored. The Dashboard works it out for the last finished scan of every target.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how
   to make one). Lose it and the saved credentials have to be entered again; nothing else is lost.
 - **The dashboard's own headers** (added after Phase 2, from its own scan): `proxy.ts` sets the

@@ -18,6 +18,8 @@ import { findingViews, scanExchanges, scanProgress, scanSbomInfo, scanSiteMap, s
 import { ALL_IMAGES } from "@/lib/docker/images";
 import { siteMapTree } from "@/lib/engine/sitemap";
 import { formatCount, shortDigest } from "@/lib/format";
+import { sayCompared } from "@/lib/engine/diff";
+import { scanComparison } from "@/lib/scan/diff";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { allowancesOf } from "@/lib/scan/allowances";
 import { sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
@@ -38,6 +40,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
   const [found, siteMap, recorded] = ended
     ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id), scanExchanges(db, id, { limit: 0, offset: 0 })])
     : [[], [], { total: 0 }];
+  const compared = ended ? await scanComparison(db, id) : null;
   const identities = scan.config.identities ?? [];
   const egress = scan.summary?.egress;
   const tree = siteMapTree(
@@ -64,6 +67,17 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
       </TopBar>
       <Page>
         <ScanLive initial={toScanProgress(rows)} />
+
+        {compared?.before ? (
+          <Panel className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3">
+            <p className="min-w-0 break-words text-ink">
+              Compared with the scans before: {sayCompared({ fresh: compared.fresh.length, back: compared.back.length, still: compared.still.length, gone: compared.gone.length, notLooked: compared.notLooked.length })}.
+            </p>
+            <Link href={`/scans/${id}/compare`} className="font-medium whitespace-nowrap">
+              Open the comparison
+            </Link>
+          </Panel>
+        ) : null}
 
         {ended ? (
           <Panel>

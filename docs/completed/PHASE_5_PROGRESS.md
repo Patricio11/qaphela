@@ -420,7 +420,7 @@ new step, no new image.
 - **Of the `.git` folder two files are asked for and no more.** A server that hides both and hands out another
   file of the folder is not found by this check.
 
-## Risk scoring (built 2026-12-19, waiting for review)
+## Risk scoring (built and approved 2026-12-19)
 
 Until now a finding's severity was what its tool said, and nothing else that was known of it weighed in. A flaw
 that is used in attacks today stood beside one that nobody uses, with the same word. Now the severity is rated
@@ -446,7 +446,7 @@ The owner decided what may move a severity, on 2026-12-19. Nothing else does.
   said is kept and shown.
 - **The order is vector, EPSS, catalogue,** each starting from what the one before left. So a Medium that both
   EPSS and the catalogue speak of is High, not Critical. Nothing is counted twice to look worse.
-- **A lead is not raised** (my choice, waiting for the owner's word). The vector, EPSS and the catalogue are
+- **A lead is not raised** (my choice, which the owner read in the report and approved on 2026-12-19). The vector, EPSS and the catalogue are
   about a CVE. They raise a finding only when a check saw the flaw.
   - ZAP reports "nginx version with known vulnerabilities" from a version number in a header, with the list of
     CVEs of that version. Its normaliser has rated that Medium and not High since Phase 2, with the sentence
@@ -550,3 +550,128 @@ The owner decided what may move a severity, on 2026-12-19. Nothing else does.
 - **What matters on the target does not weigh in:** a route that a person labelled as payments or personal data.
   That is the item "Impact" of the roadmap.
 - **Nothing learns.** The four rules are fixed, and a person's triage does not change them.
+
+## A scan compared with the scans before it, and the Dashboard (built and approved 2026-12-19)
+
+Until now every scan stood alone. A person who scanned a target again could not see what the second scan
+found that the first had not, or what it no longer saw. And the Dashboard showed the open findings of the
+project and the last scans, with nothing about one target over time. Now a scan has a page that compares it
+with the scans before it, and the Dashboard shows each target with its last result and a line of counts. No
+migration, no new step, no new image: the comparison is worked out from what the scans already stored.
+
+### What was decided
+
+These were my choices. The roadmap says "compared to the previous one: new, still open, resolved". Three
+things are built differently. The owner read them in the report and approved them on 2026-12-19.
+
+- **Each finding is followed back to the last scan that saw it,** through the finished scans of the target
+  before this one, at most 20.
+  - The first design compared with the one scan before. A shorter scan in between broke it: everything the
+    full scan before had found and the shorter one had not looked for would be "new" again in the next full
+    scan, or would be in no list at all.
+- **Nothing is called resolved.** A scan that did not see a finding has shown that it did not see it. So the
+  word is "not seen again", and the comparison changes no status. A person marks a finding fixed, on its page.
+- **"Not seen again" is said only when the scan looked.** A scan looked for a finding when every step that
+  reported it in the last scan that saw it ran to its end in this one, signed in as each identity that saw it
+  then. Otherwise the finding is under "Not looked for", with the reason as a sentence: which step, which
+  identity.
+  - The second look of the verification stage is no step that finds. A finding that only it reported, or
+    whose step is not known any more, is "not looked for", and the sentence says that nothing is known.
+- **Five groups, and each finding is in at most one:**
+  - *New:* this scan saw it first.
+  - *Came back:* an earlier scan saw it, a scan since looked for it and did not see it, and this one saw it.
+  - *Still there:* an earlier scan saw it, no scan since found it gone, and this one saw it.
+  - *Not seen again:* this scan is the first that looked for it and did not see it.
+  - *Not looked for:* no scan since the last sighting has looked, and this one did not either.
+  - A finding that an earlier scan already found gone, and that is still gone, is in no list. It was said once.
+- **A finding behind another of the same weakness is left out,** as in the list, when the scan that saw it saw
+  the one in front too.
+- **The trend is a count, not a score:** how many findings each of the last ten finished scans of a target
+  saw. One line in the ink of the text, from zero, with no severity colour. The same numbers are a table under
+  it.
+- **Under "Needs attention":** a sentence when the last finished scan of a target found something at High or
+  above that no scan had seen, and one when such a finding came back. I added the second after reading the
+  first screenshot: two High findings had come back, and the Dashboard said "Nothing needs attention".
+
+### What was built
+
+- **The comparison** (`compareScans`, `whyNotLooked`, `sayCompared`, `sayNeedsALook` in `lib/engine/diff.ts`,
+  pure): what each scan saw, which steps ran to their end and who was signed in go in. The five lists, the
+  reasons and the sentences come out.
+- **What the scans saw** (`lib/scan/diff.ts`): the observations of each scan with the tool of the step that
+  stored them, the steps that are done, and the labels of the identities of the scan. It also reads which
+  findings the scan reopened: marked fixed by a person, found again, set back to New when the scan stored
+  them (that rule is older, `lib/scan/persist.ts`).
+- **The page of the comparison** (`/scans/[id]/compare`): one sentence with the numbers, how to read it, and
+  the groups. Each row has the title as a link, the severity, the place, the status, and for "Not looked for"
+  the reason. A row that a person had marked fixed says so. A running scan and a first scan each have their
+  own sentence.
+- **The page of a scan:** one line, "Compared with the scans before: ...", with a link to the comparison.
+- **The Dashboard:**
+  - *Targets:* each with the last scan of it that finished, that scan's comparison as the same sentence, and
+    the line of counts (`trendShape` in `lib/findings/trend.ts`, pure, and `components/findings/trend.tsx`).
+    Each point can be pointed at for the time, the profile and the numbers.
+  - *Open findings by category,* each a link into the list with that category and "open" set.
+  - *Needs attention:* the two sentences above, with a link to the comparison.
+  - The strip of severities is as before: the open findings of the project.
+
+### How it was proven
+
+- 21 unit tests of the comparison and 5 of the shape of the line (`tests/unit/diff.test.ts`,
+  `tests/unit/trend.test.ts`). Among them: a shorter scan in between, a finding gone and back, gone and still
+  gone, two scans that did not look and a third that did, a step that did not run, an identity that was not
+  signed in, a finding that only the second look reported, and a line of one point, of zeros and of a number
+  that is not one.
+- 37 safeguards were broken on purpose, one at a time. At first 30 of 33 were caught.
+  - One break changed nothing and was no safeguard: it was taken out.
+  - One showed a check that could never fail: the check was taken out of the code.
+  - For one a case was missing and was added: comparing with only the scan before.
+  - Six more were added with the sentences for the Dashboard and the new wording of the reason.
+  - Then: 37 broken, 37 caught.
+- `npm run check` passes: 1242 unit tests in 57 files, and a clean build.
+- **Whole scans** (`tests/e2e/phase5-diff.spec.ts`, 5 of 5, three times with the same numbers): one small
+  site, scanned five times while it changes.
+  1. Careless, without its file of settings: 9 findings. "Nothing to compare with."
+  2. The file of settings opens: it is the one new finding, the other four of our own checks are still there,
+     nothing is gone. The Dashboard asks for attention for one new finding at High or above. The findings in
+     the lists are the findings the scan saw, each once.
+  3. The site is fixed, and the scan is the shorter profile, which does not run our own checks: 0 new, 3 still
+     there, 0 not seen again, 7 not looked for, each with its reason. None of the five is called gone.
+  4. The full scan of the fixed site: the five are "not seen again", and still have the status New. A person
+     marks one fixed.
+  5. Careless again: 0 new, 6 came back, 4 still there. The one that was marked fixed says so. The Dashboard
+     says that 2 findings at High or above came back, and its table has the five scans with 9, 10, 3, 4 and
+     10 findings, the same as the database gives.
+  - Screenshots: `screenshots/phase-5/p5-diff-new.png`, `p5-diff-not-looked.png`, `p5-diff-gone.png`,
+    `p5-diff-back.png`, `p5-diff-scan-page.png`, `p5-dashboard.png`, `p5-dashboard-dark.png`,
+    `p5-dashboard-narrow.png`. I looked at each.
+  - After the first run two things were changed. The reason said "the step config did not run to its end"
+    for a profile that has no such step, which reads like a failure: it now says "its step config did not
+    run, or not to its end". And the picture named "dark" was light, because the theme follows the
+    application's own switch and not the browser's setting: the test now uses the switch.
+- **Older whole-scan tests that open the Dashboard and the page of a scan,** on the final code:
+  - `tests/e2e/phase2.spec.ts`, 10 of 10.
+  - `tests/e2e/phase0.spec.ts`, 6 of 7 at first, then 7 of 7. Its test of the Dashboard looked for the text
+    "Open findings" and now found two, the heading of the strip and the new panel "Open findings by
+    category". The page was right. The test now names the heading of the strip.
+- **Not run on this code:** the other whole-scan test files, crAPI and Juice Shop.
+
+### What it still cannot do
+
+- **"Looked for" is judged by step and identity, not by place.** A step that ran to its end without reaching
+  the page (the crawl did not find it this time, the scope was made narrower, the page now needs a sign-in)
+  counts as having looked, and the finding is called "not seen again". That is why the word is not "fixed".
+- **Only finished scans are a base.** A scan that failed or was cancelled is compared with the ones before it,
+  and most of what they saw is then "not looked for". No later scan is compared with it.
+- **At most 20 scans back.** A finding whose last sighting is older than that is in no list when this scan
+  did not see it, and is "still there" when it did, also if a scan in between had found it gone.
+- **Two scans of one's own choice cannot be compared.** It is always a scan with those before it.
+- **The comparison is not in a report or an export.**
+- **The line counts what a scan saw, at the severity of today.** It does not say how many were open then, and
+  a finding that was rated again later is counted with its new word in old scans too.
+- **A shorter scan makes a dip in the line.** The table names the profile of each scan. The line does not.
+- **The Dashboard works out one comparison for each target every time it is opened.** With many targets and
+  long histories that will be slow. Nothing is cached.
+- **An identity is known by its label.** One that was renamed counts as another person.
+- **The strip of severities is of the open findings of the project,** not of the last scan, as it has been
+  since Phase 2.

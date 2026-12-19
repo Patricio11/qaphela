@@ -472,3 +472,53 @@ export async function scanSbomDocument(db: Db, scanId: string): Promise<Record<s
 }
 
 export type { FindingStatus };
+
+/** Open findings of a project by category, the most first. A finding behind another of the same weakness is not counted. */
+export async function openByCategory(db: Db, projectId: string): Promise<{ category: Category; n: number }[]> {
+  const rows = await db
+    .select({ category: findings.category, n: count() })
+    .from(findings)
+    .where(and(eq(findings.projectId, projectId), inArray(findings.status, [...OPEN_STATUSES]), not(standsBehind())))
+    .groupBy(findings.category);
+  return rows.sort((a, b) => b.n - a.n || a.category.localeCompare(b.category));
+}
+
+/** How many of its last finished scans a target's line on the Dashboard shows. */
+export const TREND_SCANS = 10;
+
+/**
+ * For each target of a project: its last finished scans, oldest first, with how many findings each saw
+ * and how many of those are rated High or Critical today. A finding behind another of the same weakness
+ * that the same scan saw is not counted, as in the list.
+ */
+export async function targetTrends(db: Db, projectId: string) {
+  const all = await db
+    .select({ id: scans.id, targetId: scans.targetId, at: scans.queuedAt, profile: scans.profile })
+    .from(scans)
+    .where(and(eq(scans.projectId, projectId), eq(scans.kind, "scan"), eq(scans.status, "done")))
+    .orderBy(desc(scans.queuedAt));
+  const kept = new Map<string, typeof all>();
+  for (const scan of all) {
+    if (!scan.targetId) continue;
+    const list = kept.get(scan.targetId) ?? [];
+    if (list.length < TREND_SCANS) kept.set(scan.targetId, [...list, scan]);
+  }
+  const ids = [...kept.values()].flat().map((scan) => scan.id);
+  const behind = sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} = 'duplicates' and ${findingLinks.relatedFindingId} in (select o2.finding_id from observations o2 where o2.scan_id = ${observations.scanId}))`;
+  const counted =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ scanId: observations.scanId, seen: sql<number>`count(distinct ${findings.id})::int`, high: sql<number>`(count(distinct ${findings.id}) filter (where ${findings.severity} in ('high', 'critical')))::int` })
+          .from(observations)
+          .innerJoin(findings, eq(findings.id, observations.findingId))
+          .where(and(inArray(observations.scanId, ids), not(behind)))
+          .groupBy(observations.scanId);
+  return [...kept.entries()].map(([targetId, list]) => ({
+    targetId,
+    scans: [...list].reverse().map((scan) => {
+      const row = counted.find((one) => one.scanId === scan.id);
+      return { id: scan.id, at: scan.at, profile: scan.profile, seen: row?.seen ?? 0, high: row?.high ?? 0 };
+    }),
+  }));
+}

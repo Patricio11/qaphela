@@ -353,8 +353,16 @@ does not nag once Docker is back.
   False positive and Accepted, and Save. Every change is a row in the finding's History with its
   note, and an audit entry.
 
-- **Diff view.** After a re-scan, three grouped sections: New, Still open, Resolved, with a
-  regression marked where a resolved finding returned.
+- **Diff view** (`/scans/[id]/compare`, built in Phase 5). A scan compared with the finished scans of the
+  same target before it. Each finding is followed back to the last scan that saw it. Up to five grouped
+  sections: New, Came back, Still there, Not seen again, Not looked for. "Came back" and "Not looked for"
+  are shown only when they hold something.
+  - "Not seen again" is said only when the scan looked: every step that reported the finding ran to its
+    end, signed in as the same people. Otherwise the finding is under "Not looked for", with the reason
+    as a sentence. The page never says "resolved" or "fixed": a scan that did not see a thing has not
+    shown that it is gone. A person sets the status.
+  - A finding that a person had marked fixed and that the scan found again says so on its row.
+  - Severity is shown by the same mark as in the list. No colour says "good" or "bad" for a group.
 
 - **Empty, loading, running, failed, blocked states.** One sentence and one action each. Blocked
   names the rule (out of scope, Docker down, stale, role). No illustration.
@@ -390,9 +398,16 @@ default link blue. Still real underneath: a button is a `<button>`, an input is 
 ## 8. Screen by screen
 
 ### Dashboard (`/`) - per project
-The severity summary strip for the latest scan; open findings by category; the trend over the last
-scans (a small line chart, counts not a score); the targets with their last result; and anything
-that needs attention (a failed scan, Docker down, a new critical). Left-aligned, not centred.
+The severity summary strip of the open findings; anything that needs attention (a failed scan, Docker
+down, a last scan that found something new at High or above, with a link to its comparison); the
+targets, each with the last scan of it that finished, that scan compared with the scans before in one
+sentence, and the trend; open findings by category, each a link into the list. Left-aligned, not centred.
+
+The trend is a small line for each target (240 by 64): how many findings each of its last ten finished
+scans saw, oldest on the left, from a zero baseline. One series in the ink of the text, so no legend and
+no severity colour: it says how many, not how bad, and it is no score. Each point has a larger target for
+the pointer with the time, the profile and the numbers, and the same numbers are a table under
+"The numbers".
 
 ### Projects (`/projects`)
 A table of projects: name, stack, repo path, target count. The current one is marked. Switch to,
@@ -407,7 +422,8 @@ are explained in plain words on the form.
 ### Scans (`/scans`, `/scans/[id]`)
 The list of scans with target, profile, when, duration, and summary. The scan page: while running,
 the step list with live logs and the elapsed time; when done, the site map (what was tested) and
-the finding list for that scan, with the diff against the previous scan. The "What was scanned"
+the finding list for that scan, with one line that compares it with the scans before and a link to the
+diff view. The "What was scanned"
 panel has a Requests line: how many the egress proxy let through, how many it refused and to which
 hosts, how many it refused for their method because the profile does not send them, and how many
 because a header, the query or the body asked for another method, path or site.

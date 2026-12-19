@@ -786,6 +786,21 @@ the scan page shows routes in source against routes tested. `docs/completed/PHAS
 *Goal: turn many tools' overlapping noise into one clean, proven, ranked list, and show how the
 findings connect. Built after Phase 4A.*
 
+**Where Phase 5 stands (2026-12-19).** A box is ticked only when the whole item is built and approved.
+
+| Item | State |
+|---|---|
+| Cross-tool de-duplication | Done, approved 2026-12-18 |
+| Risk scoring | Done, approved 2026-12-19 |
+| The diff and the Dashboard | Done, approved 2026-12-19 |
+| The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address. Open: stored XSS, `dalfox`, `sqlmap` |
+| Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
+| Send less | Partly. Built in Phase 2: the first step. Open: templates by detected technology, the request budget |
+| Impact on the finding page | Open |
+| Retest | Open |
+| API documentation pages | Open |
+| One normaliser per tool (the gaps) | Open |
+
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
 - [x] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
@@ -856,11 +871,11 @@ findings connect. Built after Phase 4A.*
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela
       traces which findings reach it and never guesses business impact.
 - [ ] **Retest:** run one finding's check again, without a whole scan.
-- [ ] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
+- [x] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and
       correlation. Every signal that moved the severity is written to `severity_reasons`.
-      *(Built 2026-12-19, waiting for review. A finding starts at what its tool or check said, and that is
+      *(Built and approved 2026-12-19. A finding starts at what its tool or check said, and that is
       kept beside the rating. The owner decided what may move it, on 2026-12-19:*
       - *a CVSS 3.0 or 3.1 vector that came with it raises it to the word the CVSS specification gives its base
         score, and never lowers it. The first real scan showed why: an advisory rates a flaw High beside a
@@ -871,8 +886,8 @@ findings connect. Built after Phase 4A.*
 
       *The first three are about a CVE and raise a finding only when a check saw the flaw. A finding that rests
       only on a version number in a header (ZAP's "version with known vulnerabilities") is a lead: they are shown
-      and raise nothing. That is my choice, made when the first whole scan raised such a finding, and it waits
-      for the owner's word.*
+      and raise nothing. That was my choice, made when the first whole scan raised such a finding. The owner
+      read it in the report and approved it, on 2026-12-19.*
 
       *In that order, and each move is a sentence under "Why this severity". Shown and moving nothing: that a
       finding is verified, who reached it (a visitor or only somebody signed in), and that it stands in an attack
@@ -881,8 +896,24 @@ findings connect. Built after Phase 4A.*
       the list puts the higher EPSS score first, then what a visitor reached. Migrations 0018 and 0019. Not built: CVSS
       4.0 and 2.0 vectors are not worked out, and a route that a person labelled as mattering does not weigh
       in yet (that is the item "Impact"). `docs/completed/PHASE_5_PROGRESS.md`.)*
-- [ ] **The diff:** every scan is compared to the previous one for the target: new, still open,
+- [x] **The diff:** every scan is compared to the previous one for the target: new, still open,
       resolved. **Screens:** the Dashboard home with the summary strip and trend, the diff view.
+      *(Built and approved 2026-12-19. Three things differ from the line above. They were my choices, and
+      the owner read them in the report and approved them:*
+      - *a scan is compared with the finished scans before it, not only the last one. Each finding is followed
+        back to the last scan that saw it, through at most 20 scans. Otherwise a shorter scan in between hides
+        what the full scan before it found;*
+      - *nothing is called resolved. A finding is "not seen again" only when the scan looked for it: every step
+        that reported it ran to its end, signed in as the same people. Otherwise it is "not looked for", with
+        the reason. The comparison changes no status;*
+      - *there are five groups, not three: new, came back, still there, not seen again, not looked for.*
+
+      *The comparison is on its own page of a scan, with one line on the scan's page. The Dashboard has the
+      targets with their last finished scan, the comparison in one sentence and a small line of how many
+      findings the last ten scans saw, the open findings by category, and a line under "Needs attention" when
+      the last scan of a target found something new at High or above or such a finding came back. No
+      migration. Not built: comparing two scans of one's own choice, and the comparison in a report.
+      `docs/completed/PHASE_5_PROGRESS.md`.)*
 
 **Done when:** a scan that previously produced forty raw results produces a de-duplicated list, a
 planted false positive is refuted by the verifier, a planted true positive is verified, every severity

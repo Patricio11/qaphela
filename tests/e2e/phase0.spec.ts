@@ -19,7 +19,7 @@ test.describe("the shell", () => {
   test("the dashboard renders from the database in both themes, with no flash on reload", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText("Open findings")).toBeVisible();
+    await expect(page.getByText(/^Open findings( in .+)?$/)).toBeVisible();
     for (const word of ["Critical", "High", "Medium", "Low", "Info"]) await expect(page.getByText(word, { exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.screenshot({ path: "screenshots/phase-0/dashboard-light.png", fullPage: true });

@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { SeveritySummaryStrip } from "@/components/findings/severity";
+import { Trend } from "@/components/findings/trend";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { getDb } from "@/db/client";
-import { latestSelfTest, listScans, openSeverityCounts, projectCounts } from "@/db/queries";
+import { latestSelfTest, listScans, listTargets, openByCategory, openSeverityCounts, projectCounts, targetTrends } from "@/db/queries";
+import { sayCompared, sayNeedsALook } from "@/lib/engine/diff";
+import { CATEGORY_WORD } from "@/lib/findings/view";
+import { scanComparison } from "@/lib/scan/diff";
 import { dockerHealth } from "@/lib/docker/client";
 import { formatCount } from "@/lib/format";
 import { currentProject } from "@/lib/project";
@@ -20,8 +24,13 @@ function attention(
   selfTest: Awaited<ReturnType<typeof latestSelfTest>>,
   lastScan: { id: string; status: string; targetName: string } | undefined,
   changes: number,
+  fresh: { targetName: string; scanId: string; high: { fresh: number; back: number } }[],
 ): Attention[] {
   const items: Attention[] = [];
+  // What the last finished scan of a target found at High or above that no scan had seen before, or that came back.
+  for (const one of fresh) {
+    for (const text of sayNeedsALook(one.targetName, one.high)) items.push({ text, href: `/scans/${one.scanId}/compare`, action: "Open the comparison" });
+  }
   if (changes > 0) items.push({ text: `${formatCount(changes)} change${changes === 1 ? "" : "s"} to a target need${changes === 1 ? "s" : ""} you.`, href: "/changes", action: "Open the changes" });
   if (health.state === "down") {
     items.push({ text: "Docker engine not reachable. Scans cannot run.", href: "/integrations", action: "See Docker status" });
@@ -53,7 +62,18 @@ export default async function DashboardPage() {
     dockerHealth(),
     project ? countForPerson(db, { projectId: project.id }) : 0,
   ]);
-  const items = attention(health, selfTest, recent[0], changes);
+  const [categories, targetRows, trends] = project ? await Promise.all([openByCategory(db, project.id), listTargets(db, project.id), targetTrends(db, project.id)]) : [[], [], []];
+  // Each target with the last scan of it that finished, and that scan compared with the one before.
+  const results = await Promise.all(
+    targetRows.map(async (target) => {
+      const scansOf = trends.find((one) => one.targetId === target.id)?.scans ?? [];
+      const last = scansOf.at(-1);
+      return { target, scans: scansOf, last, compared: last ? await scanComparison(db, last.id) : null };
+    }),
+  );
+  const serious = (rows: { severity: string }[]) => rows.filter((row) => row.severity === "high" || row.severity === "critical").length;
+  const fresh = results.flatMap((one) => (one.last && one.compared ? [{ targetName: one.target.name, scanId: one.last.id, high: { fresh: serious(one.compared.fresh), back: serious(one.compared.back) } }] : []));
+  const items = attention(health, selfTest, recent[0], changes, fresh);
 
   return (
     <>
@@ -122,6 +142,52 @@ export default async function DashboardPage() {
             )}
           </Panel>
         </div>
+
+        {results.length > 0 ? (
+          <Panel aria-label="Targets">
+            <PanelHeader title="Targets" note="Each with the last scan of it that finished, and how many findings its last finished scans saw. The line shows counts, oldest on the left. It is no score." action={<Link href="/targets" className="font-medium">All targets</Link>} />
+            <ul>
+              {results.map(({ target, scans, last, compared }) => (
+                <li key={target.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-2 border-b border-rule px-5 py-4 last:border-b-0 max-md:grid-cols-1">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <p className="font-medium break-words text-ink">{target.name}</p>
+                    <p className="font-mono text-[13px] break-all text-ink-2">{target.baseUrl}</p>
+                    {last ? (
+                      <p className="break-words text-ink-2">
+                        <Link href={`/scans/${last.id}`}>The scan of <LocalTime iso={last.at.toISOString()} /></Link>
+                        {compared?.before ? (
+                          <>
+                            , compared with the scans before: {sayCompared({ fresh: compared.fresh.length, back: compared.back.length, still: compared.still.length, gone: compared.gone.length, notLooked: compared.notLooked.length })}.{" "}
+                            <Link href={`/scans/${last.id}/compare`}>Open the comparison</Link>
+                          </>
+                        ) : (
+                          <> saw {formatCount(last.seen)} finding{last.seen === 1 ? "" : "s"}. No scan finished before it, so there is nothing to compare it with.</>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-ink-2">No scan of it has finished yet.</p>
+                    )}
+                  </div>
+                  {scans.length > 0 ? <Trend target={target.name} scans={scans} /> : null}
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
+
+        {project && categories.length > 0 ? (
+          <Panel aria-label="Open findings by category">
+            <PanelHeader title="Open findings by category" />
+            <ul className="grid grid-cols-3 gap-x-8 px-5 py-3 max-md:grid-cols-2 max-sm:grid-cols-1">
+              {categories.map((row) => (
+                <li key={row.category} className="flex items-baseline justify-between gap-3 border-b border-rule py-1.5">
+                  <Link href={`/findings?category=${row.category}&status=open`}>{CATEGORY_WORD[row.category]}</Link>
+                  <span className="font-mono text-[13px] font-medium text-ink tabular-nums">{formatCount(row.n)}</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
 
         <Panel>
           <dl className="flex flex-wrap gap-x-10 gap-y-2 px-5 py-3">
