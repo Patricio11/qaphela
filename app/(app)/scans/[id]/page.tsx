@@ -22,6 +22,7 @@ import { sayCompared } from "@/lib/engine/diff";
 import { scanComparison } from "@/lib/scan/diff";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { allowancesOf } from "@/lib/scan/allowances";
+import { marksOfProject } from "@/lib/targets/labels";
 import { sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
@@ -42,6 +43,8 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
     ? await Promise.all([findingViews(db, { projectId: meta.scan.projectId, scanId: id }), scanSiteMap(db, id), scanExchanges(db, id, { limit: 0, offset: 0 })])
     : [[], [], { total: 0 }];
   const compared = ended ? await scanComparison(db, id) : null;
+  // The routes a person labelled, and which findings of this scan are at one or lead to one.
+  const reach = found.length > 0 ? (await marksOfProject(db, meta.scan.projectId)).marks : new Map();
   const identities = scan.config.identities ?? [];
   const egress = scan.summary?.egress;
   const tree = siteMapTree(
@@ -113,7 +116,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                 {scan.status === "done" ? `This scan observed nothing to report. It ran: ${tools.join(", ") || "no tool"}. The site map below shows what it looked at.` : "No findings were stored by this scan."}
               </p>
             ) : (
-              <FindingList findings={found} />
+              <FindingList findings={found.map((one) => ({ ...one, reaches: reach.get(one.id) ?? [] }))} />
             )}
           </Panel>
         ) : null}

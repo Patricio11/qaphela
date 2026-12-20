@@ -132,6 +132,40 @@ export function reachOf(finding: Placed, labels: readonly RouteLabel[], others: 
   return [...out, ...led];
 }
 
+/** What a list shows of one finding and one kind of label: that it is at such a route, or leads to one. */
+export interface ReachMark {
+  kind: LabelKind;
+  how: "at" | "leads";
+  /** For "leads": how sure the surest path is. */
+  state?: LinkState;
+}
+
+/**
+ * The reach of a finding as a list shows it: one mark for each kind of label. Being at a route says
+ * more than leading to one, and of several paths the surest counts. In the order of `LABEL_KINDS`.
+ */
+export function marksOf(reach: readonly Reach[]): ReachMark[] {
+  return LABEL_KINDS.flatMap((kind): ReachMark[] => {
+    const own = reach.filter((one) => one.label.kind === kind);
+    if (own.some((one) => one.how === "at")) return [{ kind, how: "at" }];
+    const surest = own.map((one) => one.state ?? "unproven").sort((a, b) => RANK[a] - RANK[b])[0];
+    return surest ? [{ kind, how: "leads", state: surest }] : [];
+  });
+}
+
+/** A mark in a word or three, and in a sentence for whoever asks what it means. */
+export function markWords(mark: ReachMark): { short: string; long: string } {
+  const word = LABEL_WORD[mark.kind];
+  if (mark.how === "at") return { short: word, long: `It is at a route that a person labelled ${word}.` };
+  if (mark.state === "proven") return { short: `Leads to ${word}`, long: `An attack path leads from it to a finding at a route that a person labelled ${word}. Every step of that path is proven.` };
+  return { short: `May lead to ${word}`, long: `An attack path leads from it to a finding at a route that a person labelled ${word}. A step of that path is not proven.` };
+}
+
+/** True when a finding with these marks is what the filter of a list asks for: a kind of label, or "any". */
+export function marksMatch(marks: readonly ReachMark[], wanted: string): boolean {
+  return wanted === "any" ? marks.length > 0 : marks.some((mark) => mark.kind === wanted);
+}
+
 const PATH_WORD: Record<LinkState, string> = {
   proven: "Every step of that path is proven.",
   supported: "A step of that path is supported and not proven: the two findings were verified, but the one was not seen being used for the other.",

@@ -159,10 +159,17 @@ login screen until Phase 11.
   file holds the words for "How it was found", "How it could be abused", "How to reproduce it safely" and "How to
   check the fix". A new tool needs a line in `HOW` there, and a new category a line in `ABUSE`. No label moves a
   severity. Migration 0022: run `npm run db:migrate`.
-- **Phase 5, five parts built 2026-12-20, waiting for review:** the specification of an API out of a page that shows
+- **Phase 5, five parts built 2026-12-20, approved 2026-12-20:** the specification of an API out of a page that shows
   one, the gaps of the normalisers, attack paths through a script and a session, a second method for SQL injection,
   and a retest of what `schemathesis` and the out-of-band probe reported. `docs/completed/PHASE_5_PROGRESS.md` has a
-  section for each. One decision in them needs a person: `sqlmap` and `dalfox` were weighed and left out.
+  section for each. `sqlmap` and `dalfox` were weighed and left out, and that was approved: do not add them.
+- **Phase 5, three more parts built 2026-12-20, waiting for review:** three more kinds of thing in attack paths
+  (being signed in, the source, an address), the tests of a link by the verification stage, and the labels in
+  the list of findings. And a run on the real targets, with what it showed: "Run on the real targets" in
+  `docs/completed/PHASE_5_PROGRESS.md`. Two things to know from it. The second method for SQL injection cannot
+  verify a parameter inside `LIKE '%...%'`, which is how most searches are written: a known limit, not built.
+  And the local copy of Callpay has a second target on Standard, signed out, which found nothing above medium
+  and no path: the next step there is reading with two test merchants.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.
@@ -325,6 +332,19 @@ login screen until Phase 11.
     (`declaredBy`, applied in `lib/scan/persist.ts` when a draft brings no facts of its own). A link through a
     script is proven only by `shown` on an observation: what a check saw being used, in one scan. A link into a
     session is at most supported. Only the names of cookies are kept, never a value.
+  - **Six kinds of thing join a path** (`FACT_KINDS`): identifier, script, session, role, source, address. A link
+    through a session or a role is never proven: no scan carries a session somewhere by itself. For a source or
+    an address, "supported" also means that the join was seen and the next finding has no second method, and
+    "proven" needs that finding verified too (`judgeSeen` in `lib/engine/paths.ts`). A path is rated by proven
+    links alone, so nothing unverified ever rates a path.
+  - **The tests of a link only read** (`lib/engine/link-tests.ts`, run by the verify step). A new one needs a
+    control where its sign is weak: the proxy keeps the text of an answer only when the answer is text, so of a
+    binary file only the status and the type arrive. A test stores an observation of its own rule and sets no
+    verification (`linkDraft`). `whatWouldProve` has a sentence for every kind: a new kind needs one.
+  - **An address is given only by the verification stage,** after it read the file in that scan, and only
+    where the crawl of a visitor did not reach it. `declaredBy` gives none.
+  - **The marks of labels in a list are worked out when the list is shown** (`marksOfProject`). Nothing of them
+    is stored, and no label moves a severity or an order.
   - **A check that proved a finding signed in keeps its "verified"** when a visitor's check saw the finding
     first in the same scan (`seenSignedOut` in `lib/scan/persist.ts`). The words stay those of the first check.
   - **The second method for SQL injection sends two constants and reads nothing** (`sqlAsks`, `judgeSql` in

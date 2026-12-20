@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RichText } from "@/components/ui/rich-text";
 import { cn } from "@/lib/cn";
+import { markWords } from "@/lib/engine/impact";
 import type { Severity } from "@/lib/engine/types";
 import { CATEGORY_WORD, type FindingView, locationText, STATUS_WORD } from "@/lib/findings/view";
 import { EvidenceBlock } from "./evidence-block";
@@ -71,6 +72,14 @@ function FindingRow({ finding, showTarget }: { finding: FindingView; showTarget:
                 Known to be exploited
               </span>
             ) : null}
+            {(finding.reaches ?? []).map((mark) => {
+              const words = markWords(mark);
+              return (
+                <span key={mark.kind} className="rounded-mark border border-ink px-1.5 text-[12px] font-medium whitespace-nowrap text-ink" title={words.long}>
+                  {words.short}
+                </span>
+              );
+            })}
             {finding.imported?.state === "not-imported" ? (
               <Tag>Not imported by the source</Tag>
             ) : null}

@@ -1,10 +1,11 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findingLinks, findings, observations, scans, scanSteps } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
 import { ranAs, type StepRan } from "@/lib/engine/diff";
 import { joinFindings, type Reported, type Said } from "@/lib/engine/paths";
 import type { Evidence } from "@/lib/engine/types";
+import { TOOL as VERIFIER } from "@/lib/engine/verify";
 
 /** What an observation declared, with what a page shows of it. */
 export type Declared = Said & { evidence: Evidence; ruleId: string };
@@ -28,6 +29,16 @@ export async function reportedFindings(db: Db, targetId: string): Promise<Report
     .where(and(eq(findings.targetId, targetId), isNotNull(observations.facts)));
   // The runs of this target in which a check that declares something ran. A finding is gone when a later
   // run looked for it and did not see it: the step of its reader ran to its end, and the reader was signed in.
+  // The findings that a visitor saw too, in the scan that saw each last. The verification stage always asks as a visitor, so it does not count.
+  const open = new Set(
+    (
+      await db
+        .selectDistinct({ findingId: observations.findingId })
+        .from(observations)
+        .innerJoin(findings, eq(findings.id, observations.findingId))
+        .where(and(eq(findings.targetId, targetId), eq(observations.scanId, findings.lastSeenScanId), isNull(observations.identity), ne(observations.tool, VERIFIER)))
+    ).map((row) => row.findingId),
+  );
   const tools = [...new Set(declared.map((one) => one.tool))];
   const steps =
     tools.length === 0
@@ -45,6 +56,7 @@ export async function reportedFindings(db: Db, targetId: string): Promise<Report
       id: row.id,
       verified: row.verification === "verified",
       scanId: row.scanId,
+      visitor: open.has(row.id),
       gone: own.some((one) => [...runs.values()].some((run) => run.at.getTime() > row.lastSeenAt.getTime() && ranAs(run.ran, one.tool, one.reader))),
       said: own.flatMap((one) => (one.facts ? [{ reader: one.reader, facts: one.facts, evidence: one.evidence, ruleId: one.ruleId }] : [])),
     };

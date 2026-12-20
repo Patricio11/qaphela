@@ -282,15 +282,15 @@ describe("an identifier that an answer hands out", () => {
 
     const handed = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier" && draft.location.value.includes("/api/board"));
     expect(handed.map(({ as, draft }) => `${as} ${draft.facts?.gives?.[0]?.value}`).sort()).toEqual([`alice ${PATHS_USERS.bob.locker}`, `bob ${PATHS_USERS.alice.locker}`]);
-    // The board is for every customer: nothing was needed to read it.
-    expect(handed.every(({ draft }) => draft.facts?.needs === undefined && !draft.description.includes("opened without a right"))).toBe(true);
+    // The board is for every customer: no record had to be opened to read it. A customer is signed in, and that is all it needed.
+    expect(handed.every(({ draft }) => JSON.stringify(draft.facts?.needs) === JSON.stringify([{ kind: "role", value: `${new URL(draft.location.value).origin} signed in` }]) && !draft.description.includes("opened without a right"))).toBe(true);
     // The key was a record of bob that alice opened by naming it. What it hands out, it hands to who had the key's identifier.
     const through = result.findings.find(({ draft, as }) => draft.ruleId === "access:identifier" && draft.location.value.includes("/api/keys/") && as === "alice")?.draft;
-    expect(through?.facts).toEqual({ gives: [{ kind: "identifier", value: PATHS_USERS.bob.locker, of: "lockers" }], needs: [{ kind: "identifier", value: PATHS_USERS.bob.key, of: "keys" }] });
+    expect(through?.facts).toEqual({ gives: [{ kind: "identifier", value: PATHS_USERS.bob.locker, of: "lockers" }], needs: [{ kind: "identifier", value: PATHS_USERS.bob.key, of: "keys" }, { kind: "role", value: `${new URL(through?.location.value ?? "").origin} signed in` }] });
     expect(through?.description).toContain("This answer is itself a record that alice (customer) opened without a right (another finding), so a reader has to name that record first.");
-    // Alice's own log hands her the locker of bob. Bob opened that log too, without a right, but alice needed nothing to read what is hers.
+    // Alice's own log hands her the locker of bob. Bob opened that log too, without a right, but alice needed nothing to read what is hers but to be signed in.
     const own = result.findings.filter(({ draft }) => draft.ruleId === "access:identifier" && draft.location.value.endsWith("/log"));
-    expect(own.map(({ as, draft }) => `${as} at ${new URL(draft.location.value).pathname.split("/")[2] === PATHS_USERS.alice.locker ? "alice" : "bob"}'s log, needs ${JSON.stringify(draft.facts?.needs)}`).sort()).toEqual(["alice at alice's log, needs undefined", "bob at bob's log, needs undefined"]);
+    expect(own.map(({ as, draft }) => `${as} at ${new URL(draft.location.value).pathname.split("/")[2] === PATHS_USERS.alice.locker ? "alice" : "bob"}'s log, needs ${(draft.facts?.needs ?? []).map((need) => need.kind).join("+")}`).sort()).toEqual(["alice at alice's log, needs role", "bob at bob's log, needs role"]);
     expect(own.every(({ draft }) => !draft.description.includes("opened without a right"))).toBe(true);
     const [{ draft } = { draft: undefined }] = handed.filter(({ as }) => as === "alice");
     expect(draft).toMatchObject({
@@ -315,10 +315,16 @@ describe("an identifier that an answer hands out", () => {
 
     // Every record that opened says what it needed.
     const opened = result.findings.filter(({ draft: one }) => one.ruleId === "access:object");
-    expect(opened.every(({ draft: one }) => one.facts?.needs?.length === 1 && one.facts.gives === undefined)).toBe(true);
+    // The identifier first. And being signed in, where the reader was: a visitor needs no session.
+    const signedIn = { kind: "role" };
+    for (const { draft: one } of opened) {
+      expect(one.facts?.gives).toBeUndefined();
+      expect(one.facts?.needs?.[0]?.kind).toBe("identifier");
+      expect(one.facts?.needs?.slice(1).map((need) => need.kind)).toEqual(one.severityReasons[0]?.endsWith("without signing in.") ? [] : [signedIn.kind]);
+    }
     expect(opened.map(({ draft: one }) => one.facts?.needs?.[0]?.of).sort()).toEqual(["keys", "keys", "lockers", "lockers", "lockers", "lockers", "shelves", "shelves"]);
     // A card is shared on purpose. Its identifier is nothing that a reader needs to get hold of.
-    expect(result.findings.filter(({ draft: one }) => one.ruleId === "access:field").map(({ draft: one }) => one.facts)).toEqual([undefined, undefined]);
+    for (const { draft: one } of result.findings.filter((found) => found.draft.ruleId === "access:field")) expect(one.facts?.needs?.some((need) => need.kind === "identifier") ?? false).toBe(false);
 
     const { all, route } = reported(result);
     const links = joinFindings(all);

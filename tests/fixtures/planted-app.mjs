@@ -18,8 +18,10 @@
  * It listens on loopback only and holds no data. Run alone: `node tests/fixtures/planted-app.mjs 4393`.
  */
 import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import path from "node:path";
 import tls from "node:tls";
 
 export const OFF_SCOPE_HOST = "off-scope.example";
@@ -52,7 +54,7 @@ export const PLANTED_USERS = { alice: "alice-Passw0rd-9f2", bob: "bob-Passw0rd-7
 
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title><script src="/app.js"></script></head><body>${body}</body></html>`;
 
-export function createPlantedApp(port, otherPort = port + 1) {
+export function createPlantedApp(port, otherPort = port + 1, { git = "" } = {}) {
   const planted = { logins: 0, failedLogins: 0, logouts: 0, deletes: 0, sessions: new Map(), tokens: new Map() };
   const csrf = randomBytes(8).toString("hex");
   const body = (req) =>
@@ -157,6 +159,15 @@ export function createPlantedApp(port, otherPort = port + 1) {
       if (id > 1000) return send(500, "text/plain", "TypeError: Cannot read properties of undefined (reading 'name')\n    at getItem (/srv/app/items.js:42:17)");
       if (id !== 1) return send(404, "application/json", JSON.stringify({ error: "No such item" }));
       return send(200, "application/json", JSON.stringify({ id: 1, name: "one" }));
+    }
+    // With `git`: the whole .git folder of a real repository is handed out, as a site does that was deployed by copying its checkout.
+    if (git && url.pathname.startsWith("/.git/")) {
+      const file = path.resolve(git, `.${url.pathname.slice("/.git".length)}`);
+      if (file.startsWith(path.resolve(git) + path.sep) && existsSync(file) && statSync(file).isFile()) {
+        res.writeHead(200, { "content-type": url.pathname.includes("/objects/") ? "application/octet-stream" : "text/plain" });
+        return res.end(readFileSync(file));
+      }
+      return send(404, "text/plain", "Not found");
     }
     // Planted: the repository config is reachable.
     if (url.pathname === "/.git/config") {

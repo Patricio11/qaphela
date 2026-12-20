@@ -1,7 +1,8 @@
 import type { Answer, Subject } from "./access";
 import { collectionOf, type Identifier, type IdKind, maskedBody, type ReadRequest } from "./access-parts";
 import { fingerprint } from "./fingerprint";
-import type { ObservationDraft } from "./types";
+import { roleAt } from "./path-facts";
+import type { Fact, ObservationDraft } from "./types";
 
 /** How a proven access problem is written down. Pure. Says what was shown, to whom, and what was not tested. */
 
@@ -85,6 +86,19 @@ export interface Leak {
   unlinked: boolean;
 }
 
+const signedInAt = (url: string): Fact | null => {
+  try {
+    return roleAt(new URL(url).origin);
+  } catch {
+    return null;
+  }
+};
+
+function leakFacts(...needs: (Fact | null)[]): { facts?: { needs: Fact[] } } {
+  const real = needs.filter((one): one is Fact => one !== null);
+  return real.length > 0 ? { facts: { needs: real } } : {};
+}
+
 export function leakDraft({ kind, request, owner, viewer, answer, markers, refusedAt, unlinked }: Leak): ObservationDraft {
   const masked = maskedBody(answer.body, markers);
   const id = request.ids.at(-1);
@@ -100,7 +114,8 @@ export function leakDraft({ kind, request, owner, viewer, answer, markers, refus
     confidence: "high",
     verification: "verified",
     // To open a record by its name, the name is what a reader needs.
-    ...(kind === "object" && id ? { facts: { needs: [{ kind: "identifier" as const, value: id.value, of: collectionOf(request.route) }] } } : {}),
+    // And when the reader was signed in, being signed in is needed too (`paths.ts` drops that where a visitor read it as well).
+    ...leakFacts(kind === "object" && id ? { kind: "identifier" as const, value: id.value, of: collectionOf(request.route) } : null, viewer.id === null ? null : signedInAt(request.url)),
     description: [
       `${owner.label}'s private text came back to ${reader(viewer)} at ${request.route}. ${KIND_TEXT[kind].what}`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",
@@ -138,6 +153,7 @@ export interface Handed {
 export function identifierDraft({ request, reader: asked, owner, id, opens, answer, through }: Handed): ObservationDraft {
   const masked = maskedBody(answer.body, [id.value]);
   const of = collectionOf(opens);
+  const needs = leakFacts(through ? { kind: "identifier" as const, value: through.value, of: collectionOf(request.route) } : null, asked.id === null ? null : signedInAt(request.url));
   return {
     tool: TOOL,
     ruleId: "access:identifier",
@@ -155,7 +171,8 @@ export function identifierDraft({ request, reader: asked, owner, id, opens, answ
     ],
     confidence: "high",
     verification: "verified",
-    facts: { gives: [{ kind: "identifier", value: id.value, of }], ...(through ? { needs: [{ kind: "identifier" as const, value: through.value, of: collectionOf(request.route) }] } : {}) },
+    // It gives the identifier. It needs the record it is in, where that had to be opened first, and being signed in, where the reader was.
+    facts: { gives: [{ kind: "identifier", value: id.value, of }], ...needs.facts },
     description: [
       `${request.route} returned to ${reader(asked)} the identifier of a record of ${owner.label}.`,
       masked.fields.length > 0 ? ` It was in: ${masked.fields.slice(0, 8).join(", ")}.` : "",

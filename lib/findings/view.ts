@@ -1,3 +1,4 @@
+import type { ReachMark } from "@/lib/engine/impact";
 import type { Category, Confidence, Evidence, FindingLocation, FindingStatus, ImportedUse, KnownExploited, Severity, Verification } from "@/lib/engine/types";
 
 /** A finding as the list shows it: plain JSON, with the latest evidence each tool gave. */
@@ -26,6 +27,8 @@ export interface FindingView {
   alsoReportedBy: string[];
   /** `identity`: the label of the identity the tool was signed in as, or null. */
   evidence: { tool: string; ruleId: string; evidence: Evidence; identity: string | null }[];
+  /** The routes that a person labelled and that it is at or leads to (`lib/engine/impact.ts`). Absent: the list does not show them. */
+  reaches?: ReachMark[];
 }
 
 /** The explorer's filter bar, as it arrives in the URL. Every field is optional and untrusted. */
@@ -36,6 +39,8 @@ export interface FindingFilters {
   status?: string;
   tool?: string;
   targetId?: string;
+  /** A kind of label, or "any": only the findings that are at such a route or lead to one. */
+  label?: string;
   q?: string;
   sort?: string;
 }

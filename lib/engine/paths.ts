@@ -28,6 +28,8 @@ export interface Reported<S extends Said = Said> {
   said: S[];
   /** A later scan ran the check that reported it, and did not see it again. It may be repaired. */
   gone?: boolean;
+  /** The scan that saw it last also saw it without signing in. Such a finding needs no session. */
+  visitor?: boolean;
 }
 
 export interface Link {
@@ -77,7 +79,64 @@ function judgeHeld(from: Reported, gave: Said, to: Reported, needed: Said, fact:
   return { state: "supported", about: `${said}. Both findings are verified${from.scanId === to.scanId ? "" : ", but not by the same scan"}. That a script in the page reads this cookie was not seen in a browser.` };
 }
 
+/** The sentence for a link whose finding the last scan that looked did not see again. */
+const closed = (said: string, from: Reported, to: Reported) => {
+  const which = from.gone && to.gone ? "either finding" : from.gone ? "the first finding" : "the second finding";
+  return { state: "unproven" as const, about: `${said}. The last scan that looked did not see ${which} again, so this path may be closed. It stays until the finding is closed or seen again.` };
+};
+
+/**
+ * A link through being signed in: a session that can be made up, or the cookie of a session that a
+ * script can read, leads to a finding that only somebody who was signed in saw. It is never proven:
+ * no check carries a session to the next finding, and none may without a person's yes.
+ */
+function judgeRole(from: Reported, gave: Said, to: Reported, needed: Said, fact: Fact): Pick<Link, "state" | "about"> {
+  const cookie = gave.facts.gives?.find((one) => one.kind === "session")?.of;
+  const how = cookie ? `The cookie ${cookie} holds a signed-in session of ${originIn(fact)}` : `Whoever makes up a session is signed in at ${originIn(fact)}`;
+  const said = `${how}, and the next finding was seen only by somebody who was signed in (${name(needed.reader)})`;
+  if (from.gone || to.gone) return closed(said, from, to);
+  if (!from.verified || !to.verified) {
+    const which = !from.verified && !to.verified ? "Neither finding is" : !from.verified ? "The first finding is not" : "The second finding is not";
+    return { state: "unproven", about: `${said}. ${which} verified, so this is a possibility and no more.` };
+  }
+  return { state: "supported", about: `${said}. Both findings are verified. No check used such a session at the next finding, so that the one opens the other was not seen.` };
+}
+
+/**
+ * A link whose join a second method can see for itself, while the finding it leads to may have no
+ * second method at all: a key in the source, a fault that the API test found.
+ *
+ *   source    the `.git` folder that the site hands out leads to what is in the source. Seen: the
+ *             verification stage compared a commit of the folder with the source (`shown`).
+ *   address   a specification that is handed out names the address of the next finding. Seen
+ *             always: only the stage declares it, after it read the file in that scan.
+ *
+ * Proven: the join was seen in one scan and both findings are verified. Supported: one of the two.
+ */
+function judgeSeen(from: Reported, to: Reported, fact: Fact): Pick<Link, "state" | "about"> {
+  const source = fact.kind === "source";
+  const said = source ? "The .git folder that the site hands out is a copy of its source, and the next finding is in the source that was scanned" : `The specification that the site hands out names ${fact.of ?? fact.value}, where the next finding is, and no page of the site leads there`;
+  if (from.gone || to.gone) return closed(said, from, to);
+  const once = from.scanId === to.scanId;
+  const seen = once && (source ? from.said.some((one) => (one.facts.shown ?? []).some((shown) => shown.kind === "source" && shown.value === fact.value)) : true);
+  const join = source
+    ? seen
+      ? "The repository that the site hands out holds a commit of the source that was scanned, and one of its objects was fetched, in one scan"
+      : `That the repository that is handed out is the source that was scanned was not shown${once ? "" : ": the two were not seen by the same scan"}`
+    : seen
+      ? "The file was read in the scan that found the next finding, and the scan knew the address from nowhere else"
+      : "The two were not seen by the same scan";
+  // A join that was seen was read from the site by the stage itself, so the first finding is so, whatever it says of itself.
+  if (!seen && !from.verified) return { state: "unproven", about: `${said}. The first finding is not verified, so this is a possibility and no more.` };
+  if (seen && to.verified) return { state: "proven", about: `${said}. ${join}. The next finding is verified.` };
+  if (seen) return { state: "supported", about: `${said}. ${join}. The next finding itself is not verified: no second method looked at it.` };
+  if (to.verified) return { state: "supported", about: `${said}. Both findings are verified. ${join}.` };
+  return { state: "unproven", about: `${said}. ${join}, and the next finding is not verified.` };
+}
+
 function judge(from: Reported, gave: Said, to: Reported, needed: Said, fact: Fact): Pick<Link, "state" | "about"> {
+  if (fact.kind === "role") return judgeRole(from, gave, to, needed, fact);
+  if (fact.kind === "source" || fact.kind === "address") return judgeSeen(from, to, fact);
   if (fact.kind !== "identifier") return judgeHeld(from, gave, to, needed, fact);
   const handed = `${capital(name(gave.reader))} was handed ${thing(fact)}`;
   if (from.gone || to.gone) {
@@ -113,6 +172,8 @@ export function witness<S extends Said>(from: Reported<S>, to: Reported<S>): (Pi
       for (const needed of inOrder(to.said)) {
         for (const need of needed.facts.needs ?? []) {
           if (!same(gain, need)) continue;
+          // What a visitor saw too needs no session.
+          if (need.kind === "role" && to.visitor) continue;
           const judged = judge(from, gave, to, needed, gain);
           if (!best || BEST[judged.state] < BEST[best.state]) best = { ...judged, fact: gain, gave, needed };
         }

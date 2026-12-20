@@ -98,8 +98,9 @@ test("a scan of the app, and a finding page that says how it was found, abused, 
   expect(shown).not.toMatch(/cookie|authorization|bearer/i);
 
   const check = region(page, "How to check the fix");
-  await expect(check).toContainText("A retest cannot run for this finding. This finding was seen signed in as");
-  await expect(check).toContainText("Where the scan did not look, the comparison says so, and nothing is shown to be fixed.");
+  // Since the second part of the retest, a finding that was seen signed in is retested signed in.
+  await expect(check).toContainText("After the fix, press \"Test this finding again\". It runs the step access that reported it, signed in as alice, bob, and says whether the finding was seen again.");
+  await expect(check).toContainText("A retest that does not see it says so only for what it asked.");
   await expect(check).toContainText("Qaphela changes no status by itself");
 });
 
@@ -177,6 +178,31 @@ test("a person labels the lockers, and each finding says whether it is there, le
   const card = await one("access:field", "/api/cards/{id}");
   await page.goto(`/findings/${card.id}`);
   await expect(reaches).toContainText("This finding is at no labelled route, and no path of findings leads from it to one. That says where it is. It does not say that it is harmless.");
+
+  // The list of findings says it too, in a mark beside each finding, and can be narrowed to what reaches a label.
+  await page.goto("/findings");
+  const listed = page.getByRole("listitem");
+  const lockerRow = listed.filter({ hasText: "/lockers/" }).filter({ hasText: "A record can be read by someone it does not belong to" }).filter({ hasNotText: "/log" });
+  await expect(lockerRow.getByText("Personal data", { exact: true }).first()).toBeVisible();
+  await expect(lockerRow.getByText("Personal data", { exact: true }).first()).toHaveAttribute("title", "It is at a route that a person labelled Personal data.");
+  const boardRow = listed.filter({ hasText: "/api/board" });
+  await expect(boardRow.getByText("Leads to Personal data", { exact: true })).toBeVisible();
+  await expect(listed.filter({ hasText: "/api/cards/" }).first()).toBeVisible();
+  await expect(listed.filter({ hasText: "/api/cards/" }).getByText(/Personal data/)).toHaveCount(0);
+  await page.screenshot({ path: "screenshots/phase-5/p5-impact-list.png", fullPage: true });
+  await page.goto("/findings?label=personal_data");
+  await expect(listed.filter({ hasText: "/api/board" })).toHaveCount(1);
+  await expect(listed.filter({ hasText: "/api/cards/" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Reaches" })).toContainText("Personal data");
+  // Nothing is at the Admin route, and "a labelled route" is the same list as the one label that has findings.
+  await page.goto("/findings?label=admin");
+  await expect(page.getByText("No finding matches these filters.")).toBeVisible();
+  await page.goto("/findings?label=any");
+  await expect(listed.filter({ hasText: "/api/board" })).toHaveCount(1);
+  await expect(listed.filter({ hasText: "/api/cards/" })).toHaveCount(0);
+  // A word that is no label filters nothing.
+  await page.goto("/findings?label=everything");
+  await expect(listed.filter({ hasText: "/api/cards/" }).first()).toBeVisible();
 
   // No label moved a severity.
   expect(await findings()).toEqual(before);

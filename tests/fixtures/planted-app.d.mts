@@ -14,5 +14,6 @@ export interface PlantedState {
   /** Bearer token to user. */
   tokens: Map<string, string>;
 }
-export function createPlantedApp(port: number, otherPort?: number): http.Server & { planted: PlantedState };
+/** `git`: the .git folder of a real repository, which is then handed out whole under /.git/. */
+export function createPlantedApp(port: number, otherPort?: number, options?: { git?: string }): http.Server & { planted: PlantedState };
 export function overTls(app: http.Server, secureContext: tls.SecureContext): net.Server;

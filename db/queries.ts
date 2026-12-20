@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull,
 import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import { trendCount } from "@/lib/findings/trend";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
+import { whatWouldProve } from "@/lib/engine/link-tests";
 import { witness } from "@/lib/engine/paths";
 import { seenCounts } from "@/lib/scan/counts";
 import { type Declared, reportedFindings } from "@/lib/scan/paths";
@@ -442,7 +443,8 @@ export async function attackPaths(db: Db, projectId: string) {
     links: links.map((link) => {
       const [from, to] = [reported.find((one) => one.id === link.fromId), reported.find((one) => one.id === link.toId)];
       const pair = from && to ? witness(from, to) : null;
-      return { ...link, gave: shown(pair?.gave), needed: shown(pair?.needed) };
+      // What would prove a link that is not proven: a test that the verification stage runs, or that none exists.
+      return { ...link, gave: shown(pair?.gave), needed: shown(pair?.needed), test: pair ? whatWouldProve(pair.fact.kind, link.state) : null };
     }),
     steps: found,
   };

@@ -1259,7 +1259,7 @@ The owner asked which of the limits of this part could be taken away. Three coul
   there was not run.
 - **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.
 
-## API documentation pages (built 2026-12-20, waiting for review)
+## API documentation pages (built 2026-12-20, approved 2026-12-20)
 
 On Juice Shop the API test was skipped: its specification is not a file of its own, it stands in a script of
 the page `/api-docs`. This part reads it out of such a page.
@@ -1309,7 +1309,7 @@ the page `/api-docs`. This part reads it out of such a page.
 - **Not run on Juice Shop again.** The fixture has the same shape as its page. A scan of Juice Shop itself was
   not run in this part.
 
-## One normaliser per tool: the gaps (built 2026-12-20, waiting for review)
+## One normaliser per tool: the gaps (built 2026-12-20, approved 2026-12-20)
 
 Every tool had its normaliser, its fixture and its test. This part looked at what the stored scans hold for what
 the normalisers said badly, and closed what it found.
@@ -1343,7 +1343,7 @@ the normalisers said badly, and closed what it found.
 - **It closes what the stored scans showed.** A check of a tool that no stored scan holds may still be said
   badly. The stored scans are of the fixtures, Juice Shop and crAPI.
 
-## Wider attack paths: a script and a session (built 2026-12-20, waiting for review)
+## Wider attack paths: a script and a session (built 2026-12-20, approved 2026-12-20)
 
 A path could be joined through one kind of thing, the identifier of a record. This part adds two: a script that
 runs in a page of an origin, and a session of an origin that stands in a cookie.
@@ -1393,11 +1393,11 @@ runs in a page of an origin, and a session of an origin that stands in a cookie.
   that it looked.
 - **nuclei's findings declare nothing yet.** The table has ZAP's rules and our own.
 
-## The rest of the verification stage: SQL injection (built 2026-12-20, waiting for review)
+## The rest of the verification stage: SQL injection (built 2026-12-20, approved 2026-12-20)
 
 ### What was decided
 
-- **`sqlmap` and `dalfox` were weighed and left out. This needs the review of a person.** The roadmap named
+- **`sqlmap` and `dalfox` were weighed and left out. Approved 2026-12-20.** The roadmap named
   both. `sqlmap`, also at its lowest settings, sends many requests of many kinds, among them ones that wait and
   ones that join tables, and its answer is a log to be parsed. The question here is narrow: does the database
   work out what stands in the parameter. Two constants answer it, with six to ten requests, no new image, and
@@ -1444,11 +1444,11 @@ runs in a page of an origin, and a session of an origin that stands in a cookie.
 - **An injection that shows only by an error or by a delay** is not verified. It stays "not verified".
 - **A parameter in a form that is sent with POST, in a header or in a cookie** is left.
 - **A page that changes with every request** cannot be judged, and the step says so.
-- **A database that needs another form of condition** (a value in double quotes, inside brackets) is not
-  verified. More forms mean more requests, and were left until a real target needs them.
+- **A database that needs another form of condition** (a value in double quotes, inside brackets, or inside
+  `LIKE '%...%'` as a search has it) is not verified. See "Run on the real targets" for the last one. More forms mean more requests, and were left until a real target needs them.
 - **Proven on SQLite only.** Not run on Juice Shop, crAPI or the local copy of Callpay.
 
-## Retest, third part: the API test and the out-of-band probe (built 2026-12-20, waiting for review)
+## Retest, third part: the API test and the out-of-band probe (built 2026-12-20, approved 2026-12-20)
 
 ### What was decided
 
@@ -1484,3 +1484,218 @@ runs in a page of an origin, and a session of an origin that stands in a cookie.
 - The whole unit suite, with `npm run check`. `tests/e2e/phase5-paths.spec.ts` was run again after the change
   in `persist.ts`: 5 passed, 23.5 minutes.
 - Not run again: the other end-to-end files of Phases 1 to 5.
+
+## Attack paths: being signed in, the source, and an address (built 2026-12-20, waiting for review)
+
+A path could be joined through three kinds of thing. This part adds three, and with them findings that were
+alone before: a key in the source, a fault of the API, a record that only opens signed in.
+
+### What was decided
+
+- **Being signed in (`role`).** A session that anybody can make up gives it. So does the cookie of the session
+  where scripts can read it, which itself needs a script in a page. A record that the access check saw opened
+  by somebody who was signed in needs it. What a visitor saw too needs no session, and is not joined. The value
+  is "signed in at this origin", never a named person: whose account an attacker gets depends on whose
+  session it is.
+- **Such a link is never proven.** No check carries a session to the next finding, and none may without a
+  person's yes for the scan. It is supported when both findings are verified, and the page says that no test of
+  it exists.
+- **The source (`source`).** A `.git` folder that the site hands out gives the source. A key that gitleaks
+  found in a file of the source needs it. A key in a script that the site sends to every browser needs nothing,
+  so it is not joined.
+- **An address (`address`).** A specification that is handed out names addresses. A fault that the API test
+  found needs its own address, because that tool knows no address but the ones the specification names. Only
+  the verification stage gives an address, after it read the file itself in that scan, and only one that the
+  crawl of a visitor did not reach by the pages of the site. So the join is always something that was seen.
+- **"Supported" now has two forms.** For the three older kinds it is as it was: both findings verified, the
+  join not seen. For the source and an address the join can be seen while the finding it leads to has no second
+  method at all: nothing tests a key of gitleaks or a fault of schemathesis again. There the link is supported
+  when the join was seen, and proven only when the next finding is verified too. A path is still rated by its
+  proven links alone, so no path is rated by a finding that nothing verified.
+- **A secret that opens something is not a kind.** No check uses a key it found, and none should. The key is
+  the end of its path.
+
+### What was built
+
+- `lib/engine/types.ts`: the kinds `role`, `source` and `address`.
+- `lib/engine/path-facts.ts`: `roleAt`, `SOURCE`, `HANDS_OUT_THE_SOURCE`, `addressAt`, `sessionCookieGives`, and
+  three more lines in `declaredBy`.
+- `lib/engine/session-findings.ts` and `lib/engine/access-findings.ts`: the session check and the access check
+  declare the new facts with their findings.
+- `lib/engine/paths.ts`: `judgeRole`, `judgeSeen`, and `visitor` on a finding. `lib/scan/paths.ts` reads which
+  findings a visitor saw too.
+
+### How it was proven
+
+- `tests/unit/path-kinds.test.ts`, 20 tests, with the existing tests of paths. Among them: a script, the cookie
+  it reads and the record that the session opens stand in one path of three steps.
+- `tests/e2e/phase5-paths-kinds.spec.ts`, 4.9 minutes, through the interface with the worker and Docker. See
+  the next section: the links through the source and through an address, with their tests.
+- The link through being signed in is proven in the unit tests and on crAPI. See "Run on the real targets".
+
+### What it still cannot do
+
+- **A link through being signed in is declared by the access check alone.** A finding of a scanner that was
+  only seen signed in declares nothing: that a visitor did not see it may mean that the visitor's crawl did not
+  get there.
+- **nuclei's findings still declare little:** only its rule for the `.git` folder.
+- **A reachable address inside a network** (what a server fetches for an attacker) is not a kind.
+
+## A missing link is tested by the verification stage (built 2026-12-20, waiting for review)
+
+The roadmap: "a missing link can be sent back to verification as a test, inside the same scope and profile".
+
+### What was decided
+
+- **A link is tested where a test that only reads can show the join.** Three such tests exist now. The first
+  was built with the wider paths: a page whose script ran is loaded once more, and the script says which
+  cookies it reads. Two are new.
+- **The source.** When a scan sees a `.git` folder that is handed out and something in the source, the stage
+  asks the folder which commit it is at (`HEAD`, the file of its branch, or the packed list), looks for that
+  commit in the source folder of the project, and fetches the object of the commit. Shown: the commit is in
+  the source and the object came back. Five reads at most, as a visitor.
+- **A control.** The proxy keeps the text of an answer only when the answer is text, so of an object only the
+  status and the type arrive. That is a weak sign. So an object that cannot exist is asked for as well, and
+  the test counts only when that one is refused.
+- **An address.** The second fetch of a specification now also reads the addresses it names, and keeps the
+  ones where this scan found something and that no page leads to.
+- **What is kept.** Seven characters of the commit, as a person writes one. Nothing of an object, and nothing
+  of the specification but the paths where a finding is.
+- **The test is no verdict on the finding.** It is an observation of the stage under a rule of its own
+  (`verifier:same-source`) and sets no verification.
+- **No test for a session.** It would mean using a session where it was not made. The page says so for such a
+  link, and says for every other link that is not proven which test would prove it (`whatWouldProve`).
+- **The identifier needs no new test.** The access check already asks as every reader, so a reader who can
+  open the record is seen doing it.
+
+### What was built
+
+- `lib/engine/link-tests.ts` (new, pure): `gitFolderOf`, `headOf`, `hashIn`, `packedHash`, `looksLikeObject`,
+  `judgeSource`, `addressesNamed`, `names`, `addressesGiven`, `whatWouldProve`.
+- `lib/scan/source-commit.ts` (new): looks for a commit in the files of a repository, without running git.
+- `lib/scan/tools/verify.ts`: the two tests. The step now also runs when it has a link to test and no finding.
+- `lib/engine/verify.ts`: `linkDraft`. `db/queries.ts` and `components/findings/attack-path.tsx`: the
+  sentence under a link.
+
+### How it was proven
+
+- `tests/unit/path-kinds.test.ts`: the files of a repository, a commit by its object, by a branch, by the
+  packed list and by the log, the control, the patterns of a specification.
+- `tests/e2e/phase5-paths-kinds.spec.ts`: the planted app hands out the whole `.git` folder of a repository
+  that is the source folder of the project, with a payment key in a file. The stage showed the same commit and
+  fetched its object, and the app refused the made-up one. The folder leads to the key and the specification
+  to the fault at `/api/items/{id}`, both supported, with the sentences that say which half is missing. Nothing
+  else was joined, the key is in nothing the scan stored, and nothing went to another host. The first run
+  showed that the proxy keeps no binary answer, which is why the control was added.
+
+### What it still cannot do
+
+- **Packed objects.** A repository that was cloned keeps its objects in packs, and the object of its commit
+  is then not a file of its own. The test says "not shown" and why. Reading a pack was left.
+- **A commit that the scanned copy holds only in a pack** and that no branch is at is not found.
+- **YAML.** A specification in YAML is not read for its addresses.
+- **A test is run in the scan that sees both findings.** A link between findings of two scans is not tested
+  until one scan sees both.
+
+## Labels in the list of findings (built 2026-12-20, waiting for review)
+
+### What was decided
+
+- **A mark beside the finding, in words.** "Payments" when the finding is at a route that a person labelled so.
+  "Leads to Payments" when an attack path leads from it to such a finding and every step is proven. "May lead
+  to Payments" when a step is not. One mark for each kind of label, and being at a route goes before leading
+  to one.
+- **A filter, "Reaches".** A kind of label, or any labelled route. It is shown only when the project has a
+  label.
+- **Worked out when the list is shown,** as on the page of a finding. Nothing is stored, so a label that is
+  added or removed holds for every finding at once. No label moves a severity or the order of the list.
+
+### What was built
+
+- `lib/engine/impact.ts`: `marksOf`, `markWords`, `marksMatch`. `lib/targets/labels.ts`: `marksOfProject`.
+- The list of findings and the page of a scan show the marks (`components/findings/finding-list.tsx`), and the
+  filter bar has the filter.
+
+### How it was proven
+
+- `tests/unit/impact.test.ts`, 3 more tests.
+- `tests/e2e/phase5-impact.spec.ts`, 2 tests, 6.6 minutes: in the list the locker has "Personal data", the
+  board that hands out its identifier has "Leads to Personal data", and the card has neither. The filter by
+  Personal data and by any label shows the first two and not the card, the filter by Admin shows nothing, and a
+  word that is no label filters nothing. One older assertion of this file was stale since the second part of
+  the retest (a finding seen signed in can be retested) and was brought up to date.
+
+### What it still cannot do
+
+- **Not in a report.** There is no report yet (Phase 9).
+- **The filter is applied after the list is read,** which shows 500 findings at most. In a project with more,
+  a finding that reaches a label can be past the 500 and not shown.
+- **No sort by what a finding reaches.**
+
+## Run on the real targets (2026-12-20, waiting for review)
+
+Everything of this day was proven on small fixtures. This is what three applications that nobody here wrote for
+the purpose showed. Each ran through the interface, with the worker and Docker.
+
+### crAPI, Standard, signed in as two customers
+
+`tests/e2e/crapi.spec.ts`, 3 passed, 15.1 minutes.
+
+- **The link through being signed in stands on a real application.** The session check found that a made-up
+  session is accepted. The access check found a vehicle location and a mechanic report that open for another
+  customer. Both are joined to the made-up session, as supported: "No check used such a session at the next
+  finding, so that the one opens the other was not seen."
+- **What a visitor can open is left out, rightly.** An order opens without signing in. It needs no session and
+  is joined to none.
+- **The older proven path is still there:** the forum hands out the identifier of a vehicle, and the same
+  reader used it for the location.
+- **It showed something to add.** The forum itself answers only somebody who is signed in, so the finding that
+  it hands out an identifier needs a session too. `identifierDraft` now says so, which makes a path of three
+  steps: a made-up session, the forum, the location. That was added after the run. It is in the unit tests and
+  was not run on crAPI again.
+- The verification stage had nothing to test: no scanner reported a file, a script or an injection there.
+
+### Juice Shop, Deep, signed in as two customers
+
+`tests/e2e/juice-shop.spec.ts`, 2 passed, 23.1 minutes.
+
+- **The specification was found in the page.** The API test read `/api-docs/` and found the specification that
+  the page carries. It has no operation that is read with GET, so the step was skipped and said so. On
+  2026-12-15 it was skipped because no specification was found at all.
+- **A made-up session is accepted, and nothing is joined to it.** The access check compared 14 routes across
+  both customers and a visitor and found no record that opens for the wrong reader. So there is no path, and
+  the page says that there is none.
+- **The second method for SQL injection was not tried.** ZAP's active scan reported no injection in this scan.
+  It reported one on this application in an earlier scan without a sign-in. Where the scanner does not report,
+  the stage has nothing to test again: it finds nothing by itself.
+- The stage verified one finding: the Prometheus metrics, by a second fetch.
+
+### The local copy of Callpay, Standard, signed out
+
+A new target in the project of the local copy, beside the Recon one, so the Recon history stays as it was. One
+scan, 2.9 minutes. Reads only: the proxy allowed GET, HEAD and OPTIONS to `agent.callpay.lh:443` and nothing
+else.
+
+- 26 findings: 4 medium, 7 low, 15 info, from the header checks, ZAP's passive scan, testssl, nuclei and httpx.
+  Nothing high.
+- **No path, and nothing verified.** Signed out, the application shows a sign-in page and little more: 21
+  addresses, no API route, no specification. Nothing gives what another finding needs, and the stage had
+  nothing to test.
+- The crawl left 5 addresses alone that look like they sign out or change something.
+- **What this says:** everything this phase built about access, sessions and paths needs a sign-in to show
+  anything here. The next step for this target is the one that was planned: reading with two test merchants.
+
+### Limits that these runs showed
+
+- **A parameter inside `LIKE '%...%'` is not verified by the two conditions.** A search usually puts its value
+  between two percent signs. The condition is then followed by the closing `%'`, so it compares `'1'` with
+  `'1%'`, which is never equal, and the true and the false form give the same page. The answer is "could not
+  tell", which is honest and useless there. Juice Shop's search is of this kind. A form of the condition for
+  it was thought through and not built: it is left as a known limit.
+- **The stage depends on the scanner.** It tests what was reported. An injection that ZAP does not report is
+  not looked for.
+- **A link through being signed in is supported at best,** on every target, by design.
+- **crAPI was not run again** after the change to `identifierDraft`.
+- **The other end-to-end files of Phases 1 to 5 were not run again**, beside `phase5-paths-kinds`,
+  `phase5-impact`, `crapi` and `juice-shop`. `phase5-paths.spec.ts` was not run after the new facts of the
+  access check: its fixture has no session finding, so no new link is expected there, and that was not shown.

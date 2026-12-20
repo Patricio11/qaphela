@@ -61,7 +61,7 @@ export const LINK_STATES = ["proven", "supported", "unproven"] as const;
 export type LinkState = (typeof LINK_STATES)[number];
 
 /** What an attacker can hold. Only what a check can compare exactly is in the list. */
-export const FACT_KINDS = ["identifier", "script", "session"] as const;
+export const FACT_KINDS = ["identifier", "script", "session", "role", "source", "address"] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 
 /** One thing a finding gives an attacker, or needs from one. */

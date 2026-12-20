@@ -1,5 +1,5 @@
 import { cookieDrafts, toDraft } from "./header-checks";
-import { sessionNeeds } from "./path-facts";
+import { roleAt, sessionCookieGives, sessionNeeds } from "./path-facts";
 import type { ObservationDraft } from "./types";
 
 /**
@@ -118,7 +118,13 @@ export function sessionDrafts(facts: CheckedSession, who: { label: string; check
   }
   // For attack paths: a session that does not end at sign-out is worth more to whoever holds its cookie.
   const held = sessionNeeds(check.origin, facts.cookies.filter((one) => one.needed).map((one) => one.name));
-  return out.map((draft) => (draft.ruleId === "session:logout" && held ? { ...draft, facts: held } : draft));
+  return out.map((draft) => {
+    if (draft.ruleId === "session:logout" && held) return { ...draft, facts: held };
+    // Whoever makes up a session is signed in. The cookie of the session, read by a script, is a session too.
+    if (draft.ruleId === "session:forged") return { ...draft, facts: { gives: [roleAt(check.origin)] } };
+    const cookie = draft.ruleId === "session:cookie-httponly" && draft.location.kind === "url" ? sessionCookieGives(check.origin, draft.location.param ?? "") : undefined;
+    return cookie ? { ...draft, facts: cookie } : draft;
+  });
 }
 
 /** What the test of the second sign-in step found, as the proxy says it. */

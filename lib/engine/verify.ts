@@ -451,6 +451,22 @@ export type Stored = Pick<ObservationDraft, "fingerprint" | "title" | "category"
  * could not tell, the finding says "not verified" again: a verdict of an earlier scan is not carried
  * past a test that could not repeat it.
  */
+/**
+ * What the test of a link of an attack path saw (`link-tests.ts`), as an observation of the stage on
+ * the finding the link starts at. It is no verdict on the finding: it sets no verification.
+ */
+export function linkDraft(stored: Stored, test: "same-source", seen: { reason: string; evidence: string[]; facts?: Facts }): ObservationDraft {
+  return {
+    ...stored,
+    tool: TOOL,
+    ruleId: `${TOOL}:${test}`,
+    toolSeverity: null,
+    evidence: { kind: "text", text: [seen.reason, "", ...seen.evidence].join("\n") },
+    seenAs: null,
+    ...(seen.facts ? { facts: seen.facts } : {}),
+  };
+}
+
 export function verdictDraft(stored: Stored, probe: Probe, verdict: Verdict, facts?: Facts): ObservationDraft {
   return {
     ...stored,

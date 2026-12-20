@@ -3,7 +3,7 @@ import type { Db } from "@/db/client";
 import { findingLinks, findings, routeLabels, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { LABEL_KINDS, type LabelKind, labelRouteProblem, labelsAt, NOTE_MAX, type Placed, type Reach, reachOf, type RouteLabel, type Step, tidyRoute } from "@/lib/engine/impact";
+import { LABEL_KINDS, type LabelKind, labelRouteProblem, labelsAt, marksOf, NOTE_MAX, type Placed, type Reach, type ReachMark, reachOf, type RouteLabel, type Step, tidyRoute } from "@/lib/engine/impact";
 
 /**
  * The labels a person gave the routes of a target, and which findings reach them (ROADMAP, Phase 5,
@@ -59,6 +59,24 @@ export async function reachOfFinding(db: Db, finding: Placed & { targetId: strin
   if (labels.length === 0) return { labels, reach: [] };
   const { placed, steps } = await placedOf(db, finding.targetId);
   return { labels, reach: reachOf(finding, labels, placed, steps) };
+}
+
+/**
+ * For a list of findings: of every finding of the project that reaches a labelled route, its marks. A
+ * project without a label costs one query. Worked out when the list is shown, as on the page of a finding.
+ */
+export async function marksOfProject(db: Db, projectId: string): Promise<{ marks: Map<string, ReachMark[]>; kinds: LabelKind[] }> {
+  const all = await db.select().from(routeLabels).where(eq(routeLabels.projectId, projectId));
+  const marks = new Map<string, ReachMark[]>();
+  for (const targetId of new Set(all.map((label) => label.targetId))) {
+    const labels = all.filter((label) => label.targetId === targetId);
+    const { placed, steps } = await placedOf(db, targetId);
+    for (const finding of placed) {
+      const own = marksOf(reachOf(finding, labels, placed, steps));
+      if (own.length > 0) marks.set(finding.id, own);
+    }
+  }
+  return { marks, kinds: LABEL_KINDS.filter((kind) => all.some((label) => label.kind === kind)) };
 }
 
 /** For the page of a target: of each label, how many findings are at its route and how many more lead to it. */

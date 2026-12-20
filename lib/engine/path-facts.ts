@@ -3,12 +3,19 @@
  * attacker and need from one, for attack paths (`paths.ts`). Pure.
  *
  * A table that a person wrote, as in `same-weakness.ts`: a rule that is not in it declares nothing,
- * and its finding stands in no path. Two kinds of thing are declared here.
+ * and its finding stands in no path. Five kinds of thing are declared here.
  *
  *   script    a script of the attacker's runs in the pages of an origin. The value is the origin:
  *             a script that runs in one page of it can read what every page of it can.
  *   session   a cookie that holds a session, by the origin and the name of the cookie. Never its
  *             value: no check keeps one.
+ *
+ *   role      being signed in at an origin, as anybody. Never as a named person: which account an
+ *             attacker gets depends on whose session it is.
+ *   source    the source of the target, as the folder that was given to the scan. A `.git` folder
+ *             that the site hands out gives it, and a key that was found in the source needs it.
+ *   address   an address of the site that no page of it leads to. A specification that is handed out
+ *             names it. Only the verification stage gives one, after it read the file itself.
  *
  * A finding of a script in a page gives "script". A cookie that scripts can read needs "script" and
  * gives "session". A session that does not end needs "session" (`sessionNeeds`, for the session
@@ -41,10 +48,34 @@ export function originOf(location: FindingLocation): string | null {
 export const scriptAt = (origin: string): Fact => ({ kind: "script", value: origin });
 export const sessionIn = (origin: string, cookie: string): Fact => ({ kind: "session", value: `${origin} ${cookie}`, of: cookie });
 
+/** Being signed in at an origin. */
+export const roleAt = (origin: string): Fact => ({ kind: "role", value: `${origin} signed in` });
+
+/** The source of the target. Paths are worked out for one target at a time, so it needs no name. */
+export const SOURCE: Fact = { kind: "source", value: "the source of the target" };
+
+/** Rules that say: the `.git` folder of the site can be downloaded. The address has to be in such a folder. */
+export const HANDS_OUT_THE_SOURCE = ["config:git-folder", "zap:40035", "nuclei:git-config"];
+
+/** The address of a finding without its query: what a file that names addresses can name. Null: it is at no address. */
+export function addressAt(location: FindingLocation): Fact | null {
+  if (originOf(location) === null) return null;
+  const url = new URL(location.value);
+  return { kind: "address", value: `${url.origin}${url.pathname}`, of: url.pathname };
+}
+
 /** What a finding of this rule at this place declares. Undefined: nothing. */
 export function declaredBy(ruleId: string, location: FindingLocation): Facts | undefined {
+  // A key in a file of the source: whoever has the source has the key. A key in a script that the site sends needs nothing.
+  if (ruleId.startsWith("gitleaks:")) return location.kind === "file" ? { needs: [SOURCE] } : undefined;
   const origin = originOf(location);
   if (origin === null) return undefined;
+  if (HANDS_OUT_THE_SOURCE.some((rule) => ruleIs(ruleId, rule))) return /\/\.git\//.test(new URL(location.value).pathname) ? { gives: [SOURCE] } : undefined;
+  // The API test knows no address but the ones the specification names.
+  if (ruleId.startsWith("schemathesis:")) {
+    const at = addressAt(location);
+    return at ? { needs: [at] } : undefined;
+  }
   if (RUNS_A_SCRIPT.some((rule) => ruleIs(ruleId, rule))) return { gives: [scriptAt(origin)] };
   if (COOKIE_SCRIPTS_READ.some((rule) => ruleIs(ruleId, rule))) {
     const cookie = location.kind === "url" ? (location.param ?? "") : "";
@@ -52,6 +83,15 @@ export function declaredBy(ruleId: string, location: FindingLocation): Facts | u
     return cookie === "" ? undefined : { needs: [scriptAt(origin)], gives: [sessionIn(origin, cookie)] };
   }
   return undefined;
+}
+
+/**
+ * What the cookie that holds the session declares, when scripts can read it: it needs a script in a
+ * page, and gives the session and with it being signed in. Only the session check says this, because
+ * it alone knows which cookie the session is in.
+ */
+export function sessionCookieGives(origin: string, cookie: string): Facts | undefined {
+  return cookie === "" ? undefined : { needs: [scriptAt(origin)], gives: [sessionIn(origin, cookie), roleAt(origin)] };
 }
 
 /** What a finding about a session that does not end needs: one of the cookies that hold the session. */

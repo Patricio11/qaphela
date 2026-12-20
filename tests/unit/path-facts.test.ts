@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cookieProbeUrl, cookiesRead, COOKIE_SCRIPTS_READ, declaredBy, MOST_COOKIES, originOf, RUNS_A_SCRIPT, scriptAt, sessionIn, sessionNeeds } from "@/lib/engine/path-facts";
+import { cookieProbeUrl, cookiesRead, COOKIE_SCRIPTS_READ, declaredBy, MOST_COOKIES, originOf, roleAt, RUNS_A_SCRIPT, scriptAt, sessionIn, sessionNeeds } from "@/lib/engine/path-facts";
 import { joinFindings, pathsOf, ratePath, type Reported } from "@/lib/engine/paths";
 import { type CheckedSession, sessionDrafts } from "@/lib/engine/session-findings";
 import type { FindingLocation, Severity } from "@/lib/engine/types";
@@ -32,7 +32,9 @@ describe("what a finding of a scanner gives and needs, by a table", () => {
     const checked: CheckedSession = { cookies: [{ name: "sid", attributes: ["Path=/"], needed: true }, { name: "theme", attributes: [], needed: false }], credentials: [], fixation: null, logout: { path: "/logout", method: "GET", status: 302, ended: false } };
     const drafts = sessionDrafts(checked, { label: "alice", checkUrl: `${ORIGIN}/account`, loginUrl: `${ORIGIN}/login` });
     expect(drafts.find((one) => one.ruleId === "session:logout")?.facts).toEqual({ needs: [{ kind: "session", value: `${ORIGIN} sid`, of: "sid" }] });
-    expect(drafts.filter((one) => one.ruleId !== "session:logout").every((one) => one.facts === undefined)).toBe(true);
+    // The cookie of the session, which scripts can read: it needs a script, and gives the session and being signed in.
+    expect(drafts.find((one) => one.ruleId === "session:cookie-httponly")?.facts).toEqual({ needs: [scriptAt(ORIGIN)], gives: [sessionIn(ORIGIN, "sid"), roleAt(ORIGIN)] });
+    expect(drafts.filter((one) => !["session:logout", "session:cookie-httponly"].includes(one.ruleId)).every((one) => one.facts === undefined)).toBe(true);
     // A session in a header: no cookie holds it, so nothing is declared.
     const token = sessionDrafts({ ...checked, cookies: [] }, { label: "alice", checkUrl: `${ORIGIN}/account`, loginUrl: `${ORIGIN}/login` });
     expect(token.find((one) => one.ruleId === "session:logout")?.facts).toBeUndefined();

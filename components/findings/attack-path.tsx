@@ -92,6 +92,7 @@ export function AttackPath({ path, steps: all, number }: { path: Path<Joined>; s
                 {link ? (
                   <p className="break-words border-l-2 border-rule pl-3 text-ink">
                     <span className="font-medium">Leads to step {index + 2}: {STATE_WORD[link.state].toLowerCase()}.</span> {link.about}
+                    {link.test ? <span className="mt-1 block text-ink-2">{link.test}</span> : null}
                   </p>
                 ) : null}
               </li>

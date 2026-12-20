@@ -6,6 +6,7 @@ import { type FormEvent, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { LABEL_WORD, type LabelKind } from "@/lib/engine/impact";
 import { type Category, FINDING_STATUSES, SEVERITIES } from "@/lib/engine/types";
 import { CATEGORY_WORD, FINDING_SORTS, type FindingFilters, STATUS_WORD } from "@/lib/findings/view";
 import { severityWord } from "./severity";
@@ -16,6 +17,8 @@ export interface FilterFacets {
   tools: string[];
   targets: { id: string; name: string }[];
   categories: Category[];
+  /** The kinds of label that a person gave a route of this project. None: the filter by them is not shown. */
+  labels?: LabelKind[];
 }
 
 /**
@@ -74,6 +77,14 @@ export function FindingFilterBar({ filters, facets }: { filters: FindingFilters;
           onValueChange={set("targetId")}
           options={[{ value: ANY, label: "Any" }, ...facets.targets.map((t) => ({ value: t.id, label: t.name }))]}
         />
+        {facets.labels && facets.labels.length > 0 ? (
+          <Select
+            label="Reaches"
+            value={filters.label ?? ANY}
+            onValueChange={set("label")}
+            options={[{ value: ANY, label: "Any or nothing" }, { value: "any", label: "A labelled route" }, ...facets.labels.map((kind) => ({ value: kind, label: LABEL_WORD[kind] }))]}
+          />
+        ) : null}
         <Select label="Sort" value={filters.sort ?? "severity"} onValueChange={set("sort")} options={FINDING_SORTS.map((s) => ({ value: s.value, label: s.label }))} />
       </div>
       {active ? (

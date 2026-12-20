@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ABUSE, abuseLines, checkFixLines, foundLines, labelRouteProblem, labelsAt, MOST_LINKS, onRoute, pathOfLocation, type Placed, reachOf, readRequest, reproduce, type RouteLabel, sayNoReach, sayReach, type Step, tidyRoute } from "@/lib/engine/impact";
+import { ABUSE, abuseLines, checkFixLines, foundLines, labelRouteProblem, labelsAt, marksMatch, marksOf, markWords, MOST_LINKS, onRoute, pathOfLocation, type Placed, reachOf, readRequest, reproduce, type RouteLabel, sayNoReach, sayReach, type Step, tidyRoute } from "@/lib/engine/impact";
 import { CATEGORIES, type Evidence, type FindingLocation } from "@/lib/engine/types";
 
 /** Impact on the finding page (ROADMAP, Phase 5): the labels of a person, the trace to them, and the words that no tool supplies. */
@@ -54,6 +54,37 @@ describe("a route that a person labels", () => {
   });
   it("says nothing about a finding of a file, a package or a host", () => {
     expect(labelsAt({ kind: "file", value: "/admin/index.php" }, [label("admin", "/admin")])).toEqual([]);
+  });
+});
+
+describe("what a list shows of what a finding reaches", () => {
+  const [pay, admin, people] = [label("payments", "/checkout"), label("admin", "/admin"), label("personal_data", "/api/users/{id}")];
+  const leads = (to: RouteLabel, state: Step["state"]) => ({ label: to, how: "leads" as const, to: finding("z", "/x"), steps: 1, state });
+
+  it("one mark for each kind of label: at a route before leading to one, and of several paths the surest", () => {
+    expect(marksOf([])).toEqual([]);
+    expect(marksOf([leads(pay, "unproven"), { label: pay, how: "at" }, leads(pay, "proven")])).toEqual([{ kind: "payments", how: "at" }]);
+    expect(marksOf([leads(admin, "unproven"), leads(admin, "supported"), leads(people, "proven"), leads(pay, "unproven")])).toEqual([
+      { kind: "payments", how: "leads", state: "unproven" },
+      { kind: "personal_data", how: "leads", state: "proven" },
+      { kind: "admin", how: "leads", state: "supported" },
+    ]);
+  });
+
+  it("the words never say more than the path does", () => {
+    expect(markWords({ kind: "payments", how: "at" })).toEqual({ short: "Payments", long: "It is at a route that a person labelled Payments." });
+    expect(markWords({ kind: "admin", how: "leads", state: "proven" }).short).toBe("Leads to Admin");
+    for (const state of ["supported", "unproven"] as const) {
+      expect(markWords({ kind: "admin", how: "leads", state })).toEqual({ short: "May lead to Admin", long: "An attack path leads from it to a finding at a route that a person labelled Admin. A step of that path is not proven." });
+    }
+  });
+
+  it("the filter asks for a kind of label, or for any", () => {
+    const marks = marksOf([{ label: pay, how: "at" }]);
+    expect(marksMatch(marks, "payments")).toBe(true);
+    expect(marksMatch(marks, "admin")).toBe(false);
+    expect(marksMatch(marks, "any")).toBe(true);
+    expect(marksMatch([], "any")).toBe(false);
   });
 });
 
