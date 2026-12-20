@@ -770,9 +770,20 @@ inventory for Laravel, the other items of 3F, then 3E.
       observation with the file, the line and the code snippet as evidence. Semgrep's own rulepacks
       are left out: their licence allows internal use only, not offering them as a service, which
       Part B would do. Any third-party rule needs its licence checked and recorded.
+      *(Built 2026-12-20, waiting for review. Opengrep 2.1.0 by checksum, in an image of our own, with
+      fourteen rules of our own: a value from a request that is run, opened, shown or sent on, in
+      JavaScript, TypeScript and PHP. A finding says what the code does, with medium confidence, and
+      never that it can be used. The planted source has every mistake once and the safe way beside it:
+      14 found, nothing in the safe files. `docs/completed/PHASE_4_PROGRESS.md`.)*
 - [ ] **Correlation through the route inventory** (the inventory itself is built in Phase 3B): a
       SAST observation in a file that serves a route, and a DAST observation on that route in a
       matching category, are linked as one finding with both evidences and a higher confidence.
+      *(Built 2026-12-20, waiting for review. A pair is joined when the file of the source finding
+      serves a route, the address of the other finding belongs to that route, and both name the same
+      CWE. The same CWE and not the category: two tools file one CWE under two categories. The finding
+      of the running target stays in front, the source finding is shown under it with its code, and
+      the pair reads as High confidence, worked out when it is read. Only where the inventory knows
+      the file of a route. `docs/completed/PHASE_4_PROGRESS.md`.)*
 - [ ] **A deliberately vulnerable repo** (a small checked-in app with known planted SAST bugs and a
       planted leaked key in history) is the known-answer target: the scan must find each.
 

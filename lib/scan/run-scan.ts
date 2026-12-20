@@ -30,6 +30,7 @@ import { seenCounts } from "./counts";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
 import { linkPaths } from "./paths";
+import { linkSourceToRunning } from "./correlate";
 import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
@@ -555,6 +556,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await storeSiteMap(db, scanId, projectId, state.siteMap);
       // Also after a scan that failed or was stopped: what it stored is in the list all the same.
       await linkSameWeakness(db, clock, { projectId, targetId });
+      // After the links of one weakness: a source finding goes behind the finding that is in front.
+      await linkSourceToRunning(db, clock, { projectId, targetId }, state.source?.routes);
       await linkPaths(db, clock, { projectId, targetId });
       summary = { ...summary, ...(await countStored(db, scanId)), urls: state.siteMap.length };
       // After the findings were joined: the counts as they are now, which no later rating changes.

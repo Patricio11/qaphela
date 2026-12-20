@@ -112,7 +112,7 @@ export async function scanComparison(db: Db, scanId: string, withId?: string): P
   const compared: Compared = compareScans(now, earlier, firstSeenIn, places);
 
   // Left out: a finding behind another of the same weakness, when the scan that saw it saw the one in front too.
-  const links = ids.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(eq(findingLinks.kind, "duplicates"), inArray(findingLinks.findingId, ids)));
+  const links = ids.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(inArray(findingLinks.kind, ["duplicates", "correlates"]), inArray(findingLinks.findingId, ids)));
   const sawNow = new Set(now.sightings.map((one) => one.findingId));
   // For a finding this scan did not see: the scan that saw it last.
   const sawThen = (id: string) => new Set(earlier.find((one) => one.sightings.some((sighting) => sighting.findingId === id))?.sightings.map((sighting) => sighting.findingId) ?? []);

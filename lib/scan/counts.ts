@@ -19,7 +19,7 @@ export const noneSeen = (): SeenBySeverity => ({ info: 0, low: 0, medium: 0, hig
 export async function seenCounts(db: Db, scanIds: string[]): Promise<Map<string, SeenBySeverity>> {
   const counts = new Map<string, SeenBySeverity>(scanIds.map((id) => [id, noneSeen()]));
   if (scanIds.length === 0) return counts;
-  const behind = sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} = 'duplicates' and ${findingLinks.relatedFindingId} in (select o2.finding_id from observations o2 where o2.scan_id = ${observations.scanId}))`;
+  const behind = sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} in ('duplicates', 'correlates') and ${findingLinks.relatedFindingId} in (select o2.finding_id from observations o2 where o2.scan_id = ${observations.scanId}))`;
   const rows = await db
     .select({ scanId: observations.scanId, severity: findings.severity, n: sql<number>`count(distinct ${findings.id})::int` })
     .from(observations)

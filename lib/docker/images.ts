@@ -113,6 +113,14 @@ export const IMAGES = {
     context: "nuclei",
     purpose: "DAST: known CVEs, misconfigurations and exposures, from a pinned template set",
   } satisfies LocalImage as LocalImage,
+  opengrep: {
+    kind: "local",
+    key: "opengrep",
+    // Opengrep v2.1.0 by checksum, with our own rules baked in (see its Dockerfile). `r1`: the first set of rules.
+    ref: "qaphela/opengrep:2.1.0-r1",
+    context: "opengrep",
+    purpose: "SAST: the source read with Qaphela's own rules for JavaScript, TypeScript and PHP",
+  } satisfies LocalImage as LocalImage,
   oob: {
     kind: "local",
     key: "oob",

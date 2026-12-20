@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
-import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
+import { CATEGORIES, type Category, FINDING_STATUSES, type FindingStatus, type LinkKind, SEVERITIES, type Severity, type SiteMapEntry } from "@/lib/engine/types";
 import { trendCount } from "@/lib/findings/trend";
 import type { FindingFilters, FindingView } from "@/lib/findings/view";
 import { whatWouldProve } from "@/lib/engine/link-tests";
@@ -13,13 +13,16 @@ import { type ScanSummary, accessRoutes, accessRules, exchanges, findingLinks, f
 export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
 
 /**
- * True for a finding that stands behind another one of the same weakness (`lib/engine/same-weakness.ts`).
+ * True for a finding that stands behind another one of the same weakness (`lib/engine/same-weakness.ts`), or behind
+ * the finding of the running target whose code it is (`lib/engine/correlate.ts`).
  * It is shown under that one and not counted by itself. `inScan`: only when the one in front was seen
  * by that scan too, so the page of an older scan never loses a weakness to a finding it did not make.
  */
+const BEHIND: LinkKind[] = ["duplicates", "correlates"];
+
 function standsBehind(inScan?: string): SQL {
   const seen = inScan ? sql` and ${findingLinks.relatedFindingId} in (select ${observations.findingId} from ${observations} where ${observations.scanId} = ${inScan})` : sql``;
-  return sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} = 'duplicates'${seen})`;
+  return sql`exists (select 1 from ${findingLinks} where ${findingLinks.findingId} = ${findings.id} and ${findingLinks.kind} in ('duplicates', 'correlates')${seen})`;
 }
 
 const emptyCounts = () => Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
@@ -198,7 +201,7 @@ function filterConditions(filters: FindingFilters | undefined): (SQL | undefined
     filters.targetId && UUID.test(filters.targetId) ? eq(findings.targetId, filters.targetId) : undefined,
     // A tool also counts for the finding that its own finding stands behind: the weakness is one line, and that tool reported it.
     filters.tool
-      ? sql`(${findings.id} in (select ${observations.findingId} from ${observations} where ${observations.tool} = ${filters.tool}) or ${findings.id} in (select ${findingLinks.relatedFindingId} from ${findingLinks} inner join ${observations} on ${observations.findingId} = ${findingLinks.findingId} where ${findingLinks.kind} = 'duplicates' and ${observations.tool} = ${filters.tool}))`
+      ? sql`(${findings.id} in (select ${observations.findingId} from ${observations} where ${observations.tool} = ${filters.tool}) or ${findings.id} in (select ${findingLinks.relatedFindingId} from ${findingLinks} inner join ${observations} on ${observations.findingId} = ${findingLinks.findingId} where ${findingLinks.kind} in ('duplicates', 'correlates') and ${observations.tool} = ${filters.tool}))`
       : undefined,
     like
       ? or(ilike(findings.title, like), ilike(findings.description, like), ilike(sql`${findings.location}->>'value'`, like), ilike(sql`coalesce(${findings.cwe}, '')`, like))
@@ -282,7 +285,8 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     cwe: finding.cwe,
     severity: finding.severity,
     severityReasons: finding.severityReasons,
-    confidence: finding.confidence,
+    // Read in the source and seen on the running target: each says what the other could not (`lib/engine/correlate.ts`).
+    confidence: behind.some((b) => b.leaderId === finding.id && b.kind === "correlates") ? "high" : finding.confidence,
     verification: finding.verification,
     location: finding.location,
     description: finding.description,
@@ -301,14 +305,14 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
 /** The findings that stand behind these, each with the tools that reported it. With `scanId`: only those that scan saw. */
 async function sameWeaknessBehind(db: Db, leaderIds: string[], scanId?: string) {
   const rows = await db
-    .selectDistinct({ leaderId: findingLinks.relatedFindingId, id: findingLinks.findingId, about: findingLinks.about, tool: observations.tool })
+    .selectDistinct({ leaderId: findingLinks.relatedFindingId, id: findingLinks.findingId, about: findingLinks.about, kind: findingLinks.kind, tool: observations.tool })
     .from(findingLinks)
     .innerJoin(observations, eq(observations.findingId, findingLinks.findingId))
-    .where(and(eq(findingLinks.kind, "duplicates"), inArray(findingLinks.relatedFindingId, leaderIds), scanId ? eq(observations.scanId, scanId) : undefined));
-  const out = new Map<string, { leaderId: string; id: string; about: string | null; tools: string[] }>();
+    .where(and(inArray(findingLinks.kind, BEHIND), inArray(findingLinks.relatedFindingId, leaderIds), scanId ? eq(observations.scanId, scanId) : undefined));
+  const out = new Map<string, { leaderId: string; id: string; about: string | null; kind: LinkKind; tools: string[] }>();
   for (const row of rows) {
     const key = `${row.leaderId} ${row.id}`;
-    const one = out.get(key) ?? { leaderId: row.leaderId, id: row.id, about: row.about, tools: [] };
+    const one = out.get(key) ?? { leaderId: row.leaderId, id: row.id, about: row.about, kind: row.kind, tools: [] };
     one.tools.push(row.tool);
     out.set(key, one);
   }
@@ -365,10 +369,10 @@ export async function findingDetail(db: Db, findingId: string) {
     db.select({ scans: sql<number>`count(distinct ${observations.scanId})::int` }).from(observations).where(eq(observations.findingId, findingId)),
     sameWeaknessBehind(db, [findingId]),
     db
-      .select({ id: findings.id, title: findings.title, about: findingLinks.about })
+      .select({ id: findings.id, title: findings.title, about: findingLinks.about, kind: findingLinks.kind })
       .from(findingLinks)
       .innerJoin(findings, eq(findings.id, findingLinks.relatedFindingId))
-      .where(and(eq(findingLinks.kind, "duplicates"), eq(findingLinks.findingId, findingId)))
+      .where(and(inArray(findingLinks.kind, BEHIND), eq(findingLinks.findingId, findingId)))
       .orderBy(asc(findings.createdAt)),
     db
       .select({ id: findings.id, title: findings.title, severity: findings.severity, location: findings.location, about: findingLinks.about, state: findingLinks.state })
@@ -405,6 +409,7 @@ export async function findingDetail(db: Db, findingId: string) {
     sameWeakness: others.map((other) => ({
       ...other,
       about: behind.find((b) => b.id === other.id)?.about ?? null,
+      kind: behind.find((b) => b.id === other.id)?.kind ?? ("duplicates" as LinkKind),
       tools: [...new Set(behind.find((b) => b.id === other.id)?.tools ?? [])].sort(),
       evidence: otherEvidence.filter((e) => e.findingId === other.id),
     })),

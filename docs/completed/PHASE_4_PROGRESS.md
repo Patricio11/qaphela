@@ -497,3 +497,103 @@ This was the last open item of 4A.
   - A phone number that only a tool saw, in an answer longer than what the proxy keeps of one, is not known to
     the scan.
 - **The severities and CWE-200 are my own mapping.**
+
+## 4B: Opengrep with our own rules (built 2026-12-20, waiting for review)
+
+### What was decided
+
+- **The engine is Opengrep 2.1.0, as its release binary, pinned by checksum.** Opengrep publishes no image, so
+  the image is ours (`scanner-images/opengrep`), on the base that the out-of-band listener already uses. Not
+  the newest release: 2.2.0 was four days old.
+- **The rules are ours, and are in the image.** Fourteen rules, seven for JavaScript and TypeScript and seven
+  for PHP. No rulepack of Semgrep or of anybody else is shipped, and no rule is fetched: the container has no
+  network.
+- **One kind of rule: a value from a request reaches a place where it is run, opened, shown or sent on.** A
+  query, a shell command, code, a file that is read, an address that the server fetches, an address that the
+  visitor is sent on to, HTML, and for PHP `unserialize`. A rule follows the value inside one file.
+- **A finding says what the code does, never that it can be used.** Confidence medium, never verified. High
+  when the value is run (a query, a command, code), Medium otherwise. That rating is mine.
+- **Nothing is guessed for a rule that does not say it.** The category, the CWE, the words and the fix come
+  from the rule. A test holds every rule to naming them, and to having a planted mistake that it must find.
+- **The step stands with the other steps that read the source,** on Standard and Deep. It sends nothing, runs
+  when the request budget is used up, and a retest of its finding reads the source alone.
+- **The source's own `.semgrepignore` and a `nosemgrep` comment are followed,** as gitleaks follows the
+  source's own ignore file. The step says so.
+
+### What was built
+
+- `scanner-images/opengrep/Dockerfile` and `rules/javascript.yaml`, `rules/php.yaml`. Image
+  `qaphela/opengrep:2.1.0-r1`: build it with `npm run images:build` before the first scan.
+- `lib/runners/opengrep.ts`: the command and the reading of the report. Only a rule of our own and a path
+  inside the source folder are taken.
+- `lib/engine/normalisers/opengrep.ts`: one finding for one rule on one piece of code in one file. The
+  fingerprint is made of the code without its spaces, so the finding stays the same one when the code moves.
+- `lib/scan/tools/sast.ts`, and the step `opengrep` in `lib/scan/plan.ts`, `lib/scan/budget.ts`,
+  `lib/engine/retest.ts` and the words of the finding page (`lib/engine/impact.ts`).
+- `tests/fixtures/sast-repo.mjs`: the planted source. Every mistake once, beside it the same code written the
+  safe way, and a copy of two mistakes in `node_modules` and `vendor`.
+
+### How it was proven
+
+- `tests/unit/opengrep.test.ts`, 11 tests, on a real report of Opengrep over the planted source
+  (`tests/fixtures/opengrep.json`): all 14 planted mistakes at their lines, nothing in the 14 safe files.
+- `tests/e2e/phase4b-opengrep.spec.ts`, 2 tests, with the worker: a Standard scan finds the 14 and nothing in
+  other people's code, the page of a finding shows the code, how it was found and the fix. A retest runs the
+  proxy and the step alone and sends nothing. After the file is written the safe way it says "looked for and
+  not seen".
+- The image ran as the scan runs it: no network, user nobody, read-only, all capabilities dropped.
+
+### What it still cannot do
+
+- **Fourteen rules are a beginning.** A mistake that no rule describes is not found, and a framework's own
+  ways of reading a request (Laravel's validated input, a Next.js server action) are mostly not known to them.
+- **One file.** A value that comes from a request in one file and is used in another is not followed.
+- **The names are guessed from habit.** A JavaScript rule knows the request as `req`, `request` or `ctx`, and
+  a database by a handful of names.
+- **No safe twin proves a rule quiet on real code.** False positives were measured on the planted source
+  only. No real application was read yet.
+- **The rules were written from what I know of the language,** not from a list that somebody reviewed.
+
+## 4B: correlation through the route inventory (built 2026-12-20, waiting for review)
+
+### What was decided
+
+- **A pair is joined only when three things hold.** The file of the source finding is the file that serves a
+  route. The address of the other finding belongs to that route. Both name the same CWE. Nothing is worked out
+  from titles, and the category alone joins nothing: two tools file one CWE under two categories.
+- **The finding of the running target stays in front.** It was seen to happen. The source finding stands
+  behind it and is shown under it, with its code as the second evidence, the way one weakness of several tools
+  is shown. Nothing is deleted and no severity moves.
+- **The confidence of the pair is High, and it is not stored.** It is worked out when the finding is read, so
+  it goes back by itself when the link goes. The page says why.
+- **The links are worked out again after every scan,** from every finding of the target and the routes as
+  that scan read them. A finding never goes behind one that was seen less lately.
+- **Only the source rules are read as the code of a route.** A package and a secret are about no route.
+
+### What was built
+
+- `lib/engine/correlate.ts`, pure, and `lib/scan/correlate.ts`, which writes links of the kind `correlates`
+  after the links of one weakness. Where the finding of the running target itself stands behind another, the
+  source finding goes behind that one.
+- The list, the counts, the comparison of scans and the page of a finding read `correlates` as they read
+  `duplicates` (`db/queries.ts`, `lib/scan/counts.ts`, `lib/scan/diff.ts`). No migration: the kind was in the
+  schema.
+
+### How it was proven
+
+- `tests/unit/correlate.test.ts`, 6 tests: the pair, a route with a parameter, and everything less that must
+  not join.
+- `tests/e2e/phase4b-correlate.spec.ts`, with the worker, Deep, on the shop with two injections and a source
+  in the form of a Next.js app: the code of `/products` goes behind what ZAP found at `/products`. The finding
+  at `/item`, whose code is safe, and the mistake in a file that serves no route stay alone. The list shows
+  the pair once, and the page in front shows the code and says "High".
+- `phase5-same-weakness.spec.ts` was run again: 3 passed.
+
+### What it still cannot do
+
+- **Only where the inventory knows the file of a route:** the `app/` and `pages/` trees of Next.js, and what
+  the inventories of Laravel and Yii name as the file. An Express app has no inventory, so nothing is joined.
+- **Only the file that is the route.** A mistake in a file that the route imports is not joined.
+- **A route that takes any number of parts is left out.**
+- **Run on one made-up pair.** No real application has shown a pair yet.
+- **The third item of 4B is not built:** one checked-in vulnerable repository with every planted answer.

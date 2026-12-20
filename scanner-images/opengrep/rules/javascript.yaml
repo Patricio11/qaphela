@@ -1,0 +1,237 @@
+# Qaphela's own rules for JavaScript and TypeScript. Written for this project, 2026-12-20.
+#
+# Each rule looks for one plain mistake: something that a request supplies reaches a place where it is
+# run, opened or sent on. A rule follows the value inside one file only. It says where the code is, and
+# never that the flaw can be used: that is for a person, or for a check that asks the running target.
+#
+# metadata.category is one of Qaphela's categories, and metadata.cwe the weakness as MITRE numbers it.
+rules:
+  - id: js-sql-from-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A value from the request is built into the text of a database query.
+    metadata:
+      category: injection
+      cwe: CWE-89
+      fix: Pass the value as a parameter of the query (a placeholder), and never as a part of its text.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.execute($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+              - pattern: $DB.all($SQL, ...)
+              - pattern: $DB.get($SQL, ...)
+              - pattern: $DB.run($SQL, ...)
+              - pattern: $DB.exec($SQL, ...)
+              - pattern: $DB.$queryRawUnsafe($SQL, ...)
+              - pattern: $DB.$executeRawUnsafe($SQL, ...)
+          - focus-metavariable: $SQL
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(db|database|pool|conn|connection|client|knex|sequelize|prisma|sql|mysql|pg|sqlite)$
+
+  - id: js-command-from-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A value from the request is built into a command that a shell runs.
+    metadata:
+      category: injection
+      cwe: CWE-78
+      fix: Call the program with a list of arguments (execFile or spawn without a shell), and check the value against a list of what is allowed.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: $CP.exec($CMD, ...)
+              - pattern: $CP.execSync($CMD, ...)
+              - pattern: 'spawn($CMD, ..., {..., shell: true, ...})'
+              - pattern: '$CP.spawn($CMD, ..., {..., shell: true, ...})'
+          - focus-metavariable: $CMD
+
+  - id: js-code-from-request
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A value from the request is run as code.
+    metadata:
+      category: injection
+      cwe: CWE-95
+      fix: Do not run text as code. Read the value as data (JSON.parse, a number, one of a list of names).
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: vm.runInNewContext(...)
+          - pattern: vm.runInThisContext(...)
+          - pattern: setTimeout("...", ...)
+
+  - id: js-file-from-request
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A value from the request names the file that is read or sent.
+    metadata:
+      category: access_control
+      cwe: CWE-22
+      fix: Resolve the path and check that it is still inside the folder that may be read, or take the name from a list.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.readFile($FILE, ...)
+              - pattern: fs.readFileSync($FILE, ...)
+              - pattern: fs.createReadStream($FILE, ...)
+              - pattern: fs.promises.readFile($FILE, ...)
+              - pattern: readFile($FILE, ...)
+              - pattern: readFileSync($FILE, ...)
+              - pattern: createReadStream($FILE, ...)
+              - pattern: $RES.sendFile($FILE, ...)
+              - pattern: $RES.download($FILE, ...)
+          - focus-metavariable: $FILE
+
+  - id: js-fetch-from-request
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A value from the request is the address that the server itself fetches.
+    metadata:
+      category: ssrf
+      cwe: CWE-918
+      fix: Take the address from a list of what the server may fetch, and refuse private and local addresses after the name is resolved.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios.get($URL, ...)
+              - pattern: axios.post($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.request($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: js-redirect-from-request
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A value from the request is the address that the visitor is sent on to.
+    metadata:
+      category: other
+      cwe: CWE-601
+      fix: Send on only to a path of this site, or to an address from a list.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($TO)
+              - pattern: $RES.redirect($CODE, $TO)
+              - pattern: NextResponse.redirect($TO, ...)
+              - pattern: Response.redirect($TO, ...)
+          - focus-metavariable: $TO
+
+  - id: js-html-from-request
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A value from the request is written into the page as HTML.
+    metadata:
+      category: xss
+      cwe: CWE-79
+      fix: Write the value as text, so that the browser shows it and does not read it as HTML.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+              - pattern: $REQ.body
+              - pattern: $REQ.nextUrl.searchParams
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx)$
+    pattern-sanitizers:
+      - pattern: encodeURIComponent(...)
+      - pattern: escape(...)
+      - pattern: escapeHtml(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($HTML)
+              - pattern: $RES.write($HTML)
+              - pattern: $RES.end($HTML)
+          - focus-metavariable: $HTML
+          - pattern-not: $RES.send({...})
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|response|reply)$

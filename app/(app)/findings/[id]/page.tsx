@@ -58,6 +58,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const abuse = abuseLines(finding, sightings, reach.length);
   const again = reproduce(finding, detail.evidence);
   const checkFix = checkFixLines(retestPlan ?? null, finding);
+  const inSourceToo = detail.sameWeakness.some((other) => other.kind === "correlates");
   const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
   const looked = alsoLooked(
     { ...finding, severity: finding.baseSeverity ?? finding.severity, reasons: finding.baseSeverityReasons ?? finding.severityReasons },
@@ -81,7 +82,9 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
           <p className="font-mono text-[13px] break-all text-ink-2">{locationText(finding.location)}</p>
           {detail.inFront.length > 0 ? (
             <p className="break-words text-ink-2">
-              Another finding says the same weakness{detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""} more exactly, so the list shows that one and this one under it:{" "}
+              {detail.inFront[0]?.kind === "correlates"
+                ? `The running target showed this mistake at an address that this file serves${detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""}, so the list shows that finding and this one under it:`
+                : `Another finding says the same weakness${detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""} more exactly, so the list shows that one and this one under it:`}{" "}
               {detail.inFront.map((front, index) => (
                 <span key={front.id}>
                   {index > 0 ? ", " : ""}
@@ -189,6 +192,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                       <p className="text-[13px] text-ink-2">
                         From <span className="font-mono">{other.tools.join(", ")}</span>, which rates it <span className="capitalize">{other.severity}</span>
                         {other.about ? `. The same because both are about ${other.about}.` : "."}
+                        {other.kind === "correlates" ? " It was read in the source, and this finding was seen on the running target: each says what the other could not." : ""}
                       </p>
                       {other.evidence.map((item) => (
                         <EvidenceBlock key={`${item.tool}:${item.ruleId}`} evidence={item.evidence} source={item.ruleId} />
@@ -361,7 +365,9 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                   </>
                 ) : null}
                 <dt className="text-ink-3">Confidence</dt>
-                <dd className="capitalize">{finding.confidence}</dd>
+                <dd>
+                  {inSourceToo ? "High. The source rules found the code of this mistake in the file that serves this address, so two methods that share nothing say the same." : <span className="capitalize">{finding.confidence}</span>}
+                </dd>
                 <dt className="text-ink-3">Verification</dt>
                 <dd>{VERIFICATION_WORD[finding.verification]}</dd>
                 <dt className="text-ink-3">Reported by</dt>

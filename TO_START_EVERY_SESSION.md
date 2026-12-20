@@ -236,7 +236,18 @@ login screen until Phase 11.
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
   and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
-  4B comes next: correlation through the route inventory first.
+  4B is being built on the branch `phase-4b` (`docs/completed/PHASE_4_PROGRESS.md`).
+- **Phase 4B, two parts built 2026-12-20, waiting for review.** Opengrep with our own rules
+  (`scanner-images/opengrep`, step `opengrep`), and the correlation through the route inventory
+  (`lib/engine/correlate.ts`, links of the kind `correlates`). Not built: the one checked-in vulnerable
+  repository. To know before changing it:
+  - The image is ours: run `npm run images:build` after a change to a rule, and raise the `r` number of its tag.
+  - Every rule names a category of ours, a CWE, a fix and a severity, and has a planted mistake with a safe twin
+    in `tests/fixtures/sast-repo.mjs`. A test fails otherwise. No rule of a third party without its licence
+    checked and recorded in the Dockerfile.
+  - A source finding is never called verified, and never says that the code can be used.
+  - A pair is joined by the route's file and the same CWE, and by nothing else. The confidence of a pair is
+    worked out when it is read and is stored nowhere.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
   the verification stage, both parts of attack paths, risk scoring, and the comparison of a scan with the
   scans before it with the Dashboard and its limits (places, scans that did not finish, a scan of one's
