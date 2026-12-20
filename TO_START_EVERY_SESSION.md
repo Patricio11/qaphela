@@ -239,7 +239,12 @@ login screen until Phase 11.
   4B was built on the branch `phase-4b` (`docs/completed/PHASE_4_COMPLETE.md`).
 - **Phase 6 has begun on the branch `phase-6`** (`docs/completed/PHASE_6_PROGRESS.md`). Built and approved
   2026-12-20: the stack detector (`lib/engine/stack.ts`) and the source rules of the Next.js and Laravel packs
-  (`scanner-images/opengrep/packs`). Not built: the live checks of both packs, and 6B. To know before changing it:
+  (`scanner-images/opengrep/packs`). Built and approved 2026-12-20: the live checks of both packs
+  (`lib/runners/framework.ts`, run by the step `config`). Not built: middleware that does not cover a route, and 6B.
+  To know before changing it:
+  - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
+    what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.
+  - The packs of a scan come from `packsFor` in `lib/scan/stack.ts`, once for the scan.
   - A new rule of a pack goes into its file, into `PACK_RULES` in `lib/runners/opengrep.ts`, and gets a planted
     mistake with a safe twin in `tests/fixtures/pack-repo.mjs`. Then build the image and raise its `r` number.
   - A rule of a pack names `rated`, and `confidence: low` where it only sees that something is missing.

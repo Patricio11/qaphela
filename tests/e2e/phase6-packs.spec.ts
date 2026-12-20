@@ -100,11 +100,11 @@ test("a Next.js source gets the rules for Next.js, picked by the source alone, a
   });
 
   // The scan records which pack ran and why. The Laravel pack did not run.
-  expect(await packsOf(scanId)).toEqual([{ pack: "nextjs", label: "Next.js", why: ["package.json names the package next."], rules: 5, found: 5 }]);
+  expect(await packsOf(scanId)).toEqual([{ pack: "nextjs", label: "Next.js", why: ["package.json names the package next."], rules: 5, found: 5, live: { checks: 1, found: 0 } }]);
   const step = (await query<{ summary: string }>("select summary from scan_steps where scan_id = $1 and tool = 'opengrep'", [scanId]))[0];
   expect(step?.summary).toContain("with Qaphela's own rules for JavaScript, TypeScript and PHP, and with the rules for Next.js: 5 places found.");
   await page.goto(`/scans/${scanId}`);
-  await expect(page.getByRole("list", { name: "Framework checks that ran" }).getByRole("listitem")).toHaveText(["The 5 rules for Next.js read the source and reported 5 places. They ran because: package.json names the package next."]);
+  await expect(page.getByRole("list", { name: "Framework checks that ran" }).getByRole("listitem")).toHaveText(["The 5 rules for Next.js read the source and reported 5 places. The 1 check for Next.js asked the running target, and none found what they look for. They ran because: package.json names the package next."]);
   await page.screenshot({ path: "screenshots/phase-6/p6-packs-scan.png", fullPage: true });
 
   // The page of a finding shows the code, says that the rule is of a pack, and what the rule cannot see.

@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findingLinks, findings, observations, scans } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
-import { correlate, SOURCE_RULE_TOOLS, type Weakness } from "@/lib/engine/correlate";
+import { correlate, correlateSettings, type Ruled, SOURCE_RULE_TOOLS } from "@/lib/engine/correlate";
 import type { SourceRoute } from "@/lib/engine/routes";
 
 /**
@@ -19,7 +19,7 @@ import type { SourceRoute } from "@/lib/engine/routes";
 export async function linkSourceToRunning(db: Db, clock: Clock, target: { projectId: string; targetId: string }, routes: readonly SourceRoute[] | undefined): Promise<number> {
   if (!routes) return 0;
   const rows = await db
-    .select({ id: findings.id, location: findings.location, cwe: findings.cwe, lastSeenAt: scans.queuedAt })
+    .select({ id: findings.id, location: findings.location, cwe: findings.cwe, severity: findings.severity, lastSeenAt: scans.queuedAt })
     .from(findings)
     .innerJoin(scans, eq(scans.id, findings.lastSeenScanId))
     .where(eq(findings.targetId, target.targetId));
@@ -28,12 +28,13 @@ export async function linkSourceToRunning(db: Db, clock: Clock, target: { projec
   const fromSource = new Set(
     (await db.selectDistinct({ findingId: observations.findingId }).from(observations).where(and(inArray(observations.findingId, ids), inArray(observations.tool, SOURCE_RULE_TOOLS)))).map((row) => row.findingId),
   );
-  const all: Weakness[] = rows.map((row) => ({ ...row, lastSeenAt: row.lastSeenAt.getTime() }));
-  const pairs = correlate(
-    all.filter((one) => fromSource.has(one.id)),
-    all.filter((one) => !fromSource.has(one.id) && one.location.kind === "url"),
-    routes,
-  );
+  const rules = new Map<string, string[]>();
+  for (const row of await db.selectDistinct({ findingId: observations.findingId, ruleId: observations.ruleId }).from(observations).where(inArray(observations.findingId, ids))) rules.set(row.findingId, [...(rules.get(row.findingId) ?? []), row.ruleId]);
+  const all: Ruled[] = rows.map((row) => ({ ...row, lastSeenAt: row.lastSeenAt.getTime(), rules: rules.get(row.id) ?? [] }));
+  const source = all.filter((one) => fromSource.has(one.id));
+  const running = all.filter((one) => !fromSource.has(one.id) && one.location.kind === "url");
+  // The code of a route, and a setting of the whole application.
+  const pairs = [...correlate(source, running, routes), ...correlateSettings(source, running)];
   // The finding in front of the running one, where it has one.
   const fronts = pairs.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(eq(findingLinks.kind, "duplicates"), inArray(findingLinks.findingId, pairs.map((pair) => pair.runningId))));
   const links = new Map<string, { findingId: string; relatedFindingId: string; about: string }>();

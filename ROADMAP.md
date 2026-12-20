@@ -1120,26 +1120,31 @@ two unrelated findings on the same target are not joined.
       telemetry endpoints. Built as Opengrep rules plus targeted live checks.
       *(Partly built, and that part approved 2026-12-20: five source rules. A secret under a `NEXT_PUBLIC_`
       name, HTML without a cleaner, a fetch of an address from the request, and a server action or a
-      route handler that writes without a check of the caller. Not built: the live checks, and
-      middleware that does not cover a route. Source maps are found since 4A.
+      route handler that writes without a check of the caller. Approved the same day:
+      one live check, for a development server. Left out on purpose: calling a server action,
+      which is no read. Not built: middleware that does not cover a route. Source maps are found
+      since 4A.
       `docs/completed/PHASE_6_PROGRESS.md`.)*
-- [ ] **Laravel and PHP pack:** `APP_DEBUG=true` in production, exposed `.env`, mass-assignment on
+- [x] **Laravel and PHP pack:** `APP_DEBUG=true` in production, exposed `.env`, mass-assignment on
       models, `DB::raw` and raw query concatenation, Blade `{!! !!}` unescaped output, missing CSRF
       middleware, default or published `APP_KEY`, storage and vendor directories served, Telescope
       or Horizon exposed. Opengrep PHP rules plus live checks.
-      *(Partly built, and that part approved 2026-12-20: six source rules. An empty `$guarded`, a whole
+      *(Built and approved 2026-12-20: six source rules. An empty `$guarded`, a whole
       request handed to a model, a raw query joined from a variable, an unescaped Blade value, CSRF
-      switched off for a group of addresses, and debug on where nothing is set. Not built: the live
-      checks. Left out on purpose: a rule for `APP_KEY`, which would show the key, so the step for
+      switched off for a group of addresses, and debug on where nothing is set. Also
+      five live checks, for debug mode, Telescope, Horizon, the log and the vendor
+      folder, each one read that counts only by the form of its answer. Left out on purpose: a rule for `APP_KEY`, which would show the key, so the step for
       secrets has it. An exposed `.env` is found since 4A. `docs/completed/PHASE_6_PROGRESS.md`.)*
 - [x] **A stack detector** picks the right packs from what httpx and the repo say, and the scan
       records which packs ran.
       *(Built and approved 2026-12-20. `lib/engine/stack.ts`: one sign of the source or of the
       running target picks a pack, every sign is said, and the scan page shows which packs ran, why,
       and what they reported. `docs/completed/PHASE_6_PROGRESS.md`.)*
-- [ ] Each pack has planted cases in the known-answer repos and a test per rule.
-      *(Built for the source rules, and approved 2026-12-20. The box waits for the live checks: `tests/fixtures/pack-repo.mjs`,
-      every mistake once with the safe way beside it, and a test that fails for a rule without one.)*
+- [x] Each pack has planted cases in the known-answer repos and a test per rule.
+      *(Built for the source rules, and approved 2026-12-20. The source rules: `tests/fixtures/pack-repo.mjs`,
+      every mistake once with the safe way beside it, and a test that fails for a rule without one.
+      The live checks, approved the same day: `tests/fixtures/framework-app.mjs`, a
+      careless copy, a copy set up for others, and one that answers every address with its front page.)*
 
 **Done when:** a Next.js target and a Laravel target each get their framework-specific findings
 with evidence, the stack detector picks the right packs, and every rule fires on its planted case

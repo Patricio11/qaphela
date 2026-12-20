@@ -1,5 +1,5 @@
 import { matchesTemplate, type SourceRoute } from "./routes";
-import type { FindingLocation } from "./types";
+import type { FindingLocation, Severity } from "./types";
 
 /**
  * A mistake that was read in the source, and the same mistake as the running target showed it. Pure.
@@ -30,6 +30,8 @@ export interface Weakness {
   lastSeenAt: number;
 }
 
+const normal = (file: string) => file.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+
 export interface Correlated {
   /** The finding from the source, which goes behind. */
   sourceId: string;
@@ -39,6 +41,35 @@ export interface Correlated {
   file: string;
   /** For the page, after "both are about". */
   about: string;
+}
+
+/**
+ * A setting that a rule read in the source, and the same setting as the running target was seen to run
+ * with. A table that a person wrote: a pair is joined only when both rules stand in one line of it.
+ * No route is needed: a setting is of the whole application.
+ */
+export const SAME_SETTING: readonly { source: string; running: string; what: string }[] = [{ source: "opengrep:laravel-debug-on-by-default", running: "config:laravel-debug", what: "the debug mode of Laravel" }];
+
+/** The same as a `Weakness`, with the rules that reported it and how it is rated. */
+export type Ruled = Weakness & { rules: readonly string[]; severity: Severity };
+const RANK: Record<Severity, number> = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
+
+export function correlateSettings(source: readonly Ruled[], running: readonly Ruled[]): Correlated[] {
+  const out: Correlated[] = [];
+  for (const line of SAME_SETTING) {
+    for (const inSource of source) {
+      if (inSource.location.kind !== "file" || !inSource.rules.includes(line.source)) continue;
+      const file = normal(inSource.location.value);
+      for (const seen of running) {
+        // As for the code of a route: never behind a finding that was seen less lately.
+        if (!seen.rules.includes(line.running) || seen.lastSeenAt < inSource.lastSeenAt) continue;
+        // Nor behind one that is rated lower: on a local address the running finding is Info, and what the source says still counts for the next server.
+        if (RANK[seen.severity] < RANK[inSource.severity]) continue;
+        out.push({ sourceId: inSource.id, runningId: seen.id, route: "", file, about: `${line.what}, which ${file} sets` });
+      }
+    }
+  }
+  return out;
 }
 
 /** The path of an address with its query, as the templates of the routes are compared. Null: not an address. */
@@ -51,8 +82,6 @@ function addressOf(location: FindingLocation): string | null {
     return null;
   }
 }
-
-const normal = (file: string) => file.replace(/\\/g, "/").replace(/^\.?\/+/, "");
 
 /**
  * `source`: findings of the source rules. `running`: findings at an address. `routes`: the inventory.

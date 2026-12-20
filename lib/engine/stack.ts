@@ -67,7 +67,10 @@ function fromTarget(signs: StackSigns): Record<Pack, string[]> {
   if (/next\.js/i.test(headers["x-powered-by"] ?? "")) found.nextjs.push("The running target answers with the header x-powered-by: Next.js.");
   if (paths.some((one) => /^\/_next\/(static|image|data)\b/.test(one))) found.nextjs.push("The pages of the running target link to addresses under /_next/.");
   if (technologies.some((one) => /^laravel\b/i.test(one))) found.laravel.push("httpx named Laravel on the running target.");
-  if (/\blaravel_session=/i.test(headers["set-cookie"] ?? "")) found.laravel.push("The running target sets the cookie laravel_session.");
+  const cookies = headers["set-cookie"] ?? "";
+  if (/\blaravel_session=/i.test(cookies)) found.laravel.push("The running target sets the cookie laravel_session.");
+  // Laravel names its session cookie after the application. The pair with XSRF-TOKEN is its own.
+  else if (/\bXSRF-TOKEN=/.test(cookies) && /\b[a-z0-9_]+_session=/.test(cookies)) found.laravel.push("The running target sets the cookie XSRF-TOKEN and a session cookie, as Laravel does.");
   return found;
 }
 

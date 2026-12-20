@@ -65,9 +65,7 @@ records each part as it is built.
 
 ### What it still cannot do
 
-- **No live checks yet.** Server actions reachable without a session, exposed Telescope or Horizon,
-  `APP_DEBUG` on the running target, storage and vendor folders served, debug and telemetry addresses: the
-  second half of both packs is not built. Exposed source maps, `.env` and `.git` are found since 4A.
+- **The live checks are the next section.**
 - **"Middleware that does not cover a route" is not built.** It needs the route inventory and the matcher of
   the middleware together, not a rule over one file.
 - **A check is known by its name.** A project that calls its own check `ensureMember()` gets the finding
@@ -75,3 +73,73 @@ records each part as it is built.
 - **The rules were measured on the planted folders only.** No real Next.js or Laravel application has been
   read with them yet.
 - **Only these two frameworks have a pack.**
+
+---
+
+## The live checks of both packs (built and approved 2026-12-20)
+
+### What was decided
+
+- **They are checks of how the target is set up, so they run in that step** (`config`) and report under its
+  name. No new step: the plan, the retest and the comparison of scans stay as they are.
+- **One read of a fixed address for each check, and the answer counts only by its form.** The health check
+  of Ignition, the page of Telescope or Horizon with its own element and scripts, lines of the form that
+  Laravel writes into its log, Composer's own list of what is installed, the list of pages that only a
+  Next.js development server writes. An application that answers every address with its front page gets no
+  finding.
+- **Nothing is kept of a log or of a list of packages** but a count.
+- **Only for a framework of which the scan saw a sign.** Laravel is also known now by its pair of cookies,
+  `XSRF-TOKEN` and a session cookie, since a Laravel application names its session cookie after itself.
+- **A tool for development is Info on a local address,** as the error page of 4A is: a development copy
+  shows it on purpose. A log or the vendor folder that is handed out is rated as it is, wherever.
+- **A server action is not called.** The roadmap names "server actions reachable without auth". That needs
+  a POST, and calling an action does what the action does. It is no read, so it is left out. The source
+  rule for an action without a check stands in its place.
+- **One weakness is shown once.** nuclei has a template for the debug mode of Laravel at the same address.
+  Its finding stands behind ours (`lib/engine/same-weakness.ts`).
+- **A setting in the source and the same setting on the running target are one pair.** The source rule for
+  debug mode on where nothing is set goes behind the live finding of debug mode, by a table that a person
+  wrote (`SAME_SETTING` in `lib/engine/correlate.ts`). It does not go behind a finding that is rated lower:
+  on a local address the live finding is Info, and what the source says still counts for the next server.
+
+### What was built
+
+- `lib/runners/framework.ts`, pure: six checks. For Laravel: debug mode, Telescope, Horizon, the log of
+  the application, the vendor folder. For Next.js: a development server.
+- `lib/scan/stack.ts`: the packs of a scan are worked out once, by the first step that asks, so the source
+  rules and the live checks run with the same packs. A project without a source folder gets its packs from
+  the running target alone.
+- A scan keeps, for each pack, how many checks asked the running target and how many found something
+  (`summary.packs[].live`), beside what the rules read in the source. The scan page says both.
+- `correlateSettings` and the page of a finding, which says of such a pair that the source sets it and the
+  running target was seen to run with it.
+
+### How it was proven
+
+- `tests/fixtures/framework-app.mjs`: a server that answers as a careless Laravel or Next.js application
+  does, as the same application set up for others, or with its front page for every address.
+- `tests/unit/framework-checks.test.ts`, 16 tests: every check on the three copies, the forms, that
+  nothing of a log is kept, the pair of the setting, and what the scan says of a pack.
+- `tests/e2e/phase6-live.spec.ts`, with the worker, through the interface, 3 passed:
+  - a target that answers like a careless Laravel application, in a project without a source folder: the
+    pack was picked by its cookies, each of the five checks found its thing with one read, the made-up
+    value in the log is in no table, and nuclei's finding of the debug mode stands behind ours;
+  - the application was then set up for others, and a retest said "looked for and not seen";
+  - a target that answers like Next.js and answers every address with its front page: its check was
+    sent, the checks for Laravel were not, and nothing was reported.
+- Run again on the final code: `phase6-packs.spec.ts` (3 passed), `phase4a-config.spec.ts` and
+  `phase4b-correlate.spec.ts` (all passed).
+
+### What it still cannot do
+
+- **Whether a server action can be called without a session** is not tested, on purpose.
+- **The pair of the setting was proven by its test and not by a scan.** Every target of the end-to-end
+  tests is on this computer, where the live finding is Info and the pair is not joined.
+- **A Laravel application that shows nothing of itself gets no live checks** when the project has no source
+  folder: an API without cookies, for one. nuclei's own templates still ask it.
+- **Debug mode is known by Ignition alone.** A Laravel application in debug mode without that package is
+  seen only by the error page of 4A, when a page fails.
+- **Telescope and Horizon are looked for at their usual addresses.** A project that moved them is not seen.
+- **Next.js has one live check.** Its debug and telemetry addresses are an application's own, and are not
+  guessed.
+- **"Middleware that does not cover a route" is still not built.**

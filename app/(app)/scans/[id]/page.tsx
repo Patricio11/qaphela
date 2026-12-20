@@ -23,7 +23,7 @@ import { scanComparison } from "@/lib/scan/diff";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { allowancesOf } from "@/lib/scan/allowances";
 import { marksOfProject } from "@/lib/targets/labels";
-import { sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
+import { packSentences, sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
 import { changesOfScan, requestsOfScan } from "@/lib/writes/changes";
@@ -204,12 +204,12 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                 <dt className="text-ink-3">Framework checks</dt>
                 <dd className="break-words">
                   {scan.summary.packs.length === 0 ? (
-                    <p>No sign of Next.js or Laravel was seen, in the source or on the running target. Only the general rules read the source.</p>
+                    <p>No sign of Next.js or Laravel was seen, in the source or on the running target. Only the general checks ran.</p>
                   ) : (
                     <ul aria-label="Framework checks that ran">
                       {scan.summary.packs.map((one) => (
                         <li key={one.pack}>
-                          The {formatCount(one.rules)} rules for {one.label} read the source and reported {one.found === 0 ? "nothing" : `${formatCount(one.found)} place${one.found === 1 ? "" : "s"}`}. They ran because: {one.why.join(" ")}
+                          {packSentences(one).join(" ")} They ran because: {one.why.join(" ")}
                         </li>
                       ))}
                     </ul>

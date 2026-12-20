@@ -5,6 +5,7 @@ import type { Reached } from "@/lib/engine/access";
 import type { ImportIndex } from "@/lib/engine/imports";
 import type { KevList } from "@/lib/engine/kev";
 import type { RoleReport } from "@/lib/engine/roles";
+import type { PickedPack } from "@/lib/engine/stack";
 import type { ObservationDraft, Profile, Severity, SiteMapEntry } from "@/lib/engine/types";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
@@ -62,6 +63,8 @@ export interface ScanState {
   seen?: { technologies: string[]; headers: Record<string, string> };
   /** The framework packs that the source rules ran with, and why each was picked. Absent: the step did not run. */
   packs?: PackRun[];
+  /** The packs that fit this scan, worked out once by the first step that asks (lib/scan/stack.ts). */
+  stack?: Promise<PickedPack[]>;
 }
 
 /**

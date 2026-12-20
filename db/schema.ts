@@ -188,8 +188,8 @@ export type ScanSummary = {
   /** The framework packs whose checks ran, and the signs by which each was picked (lib/engine/stack.ts). Empty: no sign of a framework that has a pack. Absent: the step did not run, or the scan is from before there were packs. */
   packs?: PackRun[];
 };
-/** `rules`: how many rules of the pack read the source. `found`: how many places they reported. */
-export type PackRun = { pack: string; label: string; why: string[]; rules: number; found: number };
+/** `rules`: how many rules of the pack read the source, and `found`: how many places they reported. Absent: the source was not read. `live`: how many of its checks asked the running target, and how many found something. Absent: they did not run. */
+export type PackRun = { pack: string; label: string; why: string[]; rules?: number; found?: number; live?: { checks: number; found: number } };
 /** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */
 export type SourceSummary = {
   state: "none" | "no-routes" | "read";

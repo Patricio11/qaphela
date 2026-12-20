@@ -58,7 +58,10 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const abuse = abuseLines(finding, sightings, reach.length);
   const again = reproduce(finding, detail.evidence);
   const checkFix = checkFixLines(retestPlan ?? null, finding);
-  const inSourceToo = detail.sameWeakness.some((other) => other.kind === "correlates");
+  const inSource = detail.sameWeakness.find((other) => other.kind === "correlates");
+  const inSourceToo = inSource !== undefined;
+  // A pair is the code of a route, or a setting of the whole application (lib/engine/correlate.ts).
+  const ofRoute = (about: string | null | undefined) => (about ?? "").startsWith("the code of the route");
   const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
   const looked = alsoLooked(
     { ...finding, severity: finding.baseSeverity ?? finding.severity, reasons: finding.baseSeverityReasons ?? finding.severityReasons },
@@ -83,7 +86,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
           {detail.inFront.length > 0 ? (
             <p className="break-words text-ink-2">
               {detail.inFront[0]?.kind === "correlates"
-                ? `The running target showed this mistake at an address that this file serves${detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""}, so the list shows that finding and this one under it:`
+                ? `${ofRoute(detail.inFront[0]?.about) ? "The running target showed this mistake at an address that this file serves" : "The running target was seen to run with what this file sets"}${detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""}, so the list shows that finding and this one under it:`
                 : `Another finding says the same weakness${detail.inFront[0]?.about ? ` (${detail.inFront[0].about})` : ""} more exactly, so the list shows that one and this one under it:`}{" "}
               {detail.inFront.map((front, index) => (
                 <span key={front.id}>
@@ -366,7 +369,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                 ) : null}
                 <dt className="text-ink-3">Confidence</dt>
                 <dd>
-                  {inSourceToo ? "High. The source rules found the code of this mistake in the file that serves this address, so two methods that share nothing say the same." : <span className="capitalize">{finding.confidence}</span>}
+                  {inSourceToo ? (ofRoute(inSource.about) ? "High. The source rules found the code of this mistake in the file that serves this address, so two methods that share nothing say the same." : "High. The source rules found where the source sets this, and the running target was seen to run with it, so two methods that share nothing say the same.") : <span className="capitalize">{finding.confidence}</span>}
                 </dd>
                 <dt className="text-ink-3">Verification</dt>
                 <dd>{VERIFICATION_WORD[finding.verification]}</dd>

@@ -55,6 +55,7 @@ export const LINES: readonly Line[] = [
   { weakness: "server-version", label: "the Server header gives the exact version", same: "site", rules: ["zap:10036", "httpx:server-header"] },
   { weakness: "git-folder", label: "the .git folder can be downloaded", same: "folder", rules: ["config:git-folder", "zap:40035", "nuclei:git-config"] },
   { weakness: "env-file", label: "a file of settings can be downloaded", same: "route", rules: ["config:env-file", "zap:40034", "zap:40035"] },
+  { weakness: "laravel-debug", label: "Laravel in debug mode", same: "site", rules: ["config:laravel-debug", "nuclei:laravel-debug-enabled"] },
   { weakness: "directory-listing", label: "a folder lists its files", same: "route", rules: ["config:directory-listing", "zap:10033", "zap:0"] },
 ];
 

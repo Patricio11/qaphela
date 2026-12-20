@@ -1,4 +1,4 @@
-import type { SourceSummary } from "@/db/schema";
+import type { PackRun, SourceSummary } from "@/db/schema";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -6,6 +6,15 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const sayPlace = ({ route, file, covers }: SourceSummary["changingRoutes"][number]): string => (route === file ? `${route}, on ${count(covers ?? 0, "route")}` : route);
 
 export const sayPlaces = ({ covers, places }: { covers: number; places: string[] }): string => `${places.join(", ")}${covers > places.length ? ` and ${covers - places.length} more` : ""}`;
+
+/** What the checks for one framework did in a scan: its rules over the source, and its checks of the running target. */
+export function packSentences(one: PackRun): string[] {
+  const places = (n: number) => (n === 0 ? "nothing" : `${count(n, "place")}`);
+  return [
+    ...(one.rules === undefined ? [] : [`The ${count(one.rules, "rule")} for ${one.label} read the source and reported ${places(one.found ?? 0)}.`]),
+    ...(one.live === undefined ? [] : [`The ${count(one.live.checks, "check")} for ${one.label} asked the running target, and ${one.live.found === 0 ? "none" : one.live.found} found what ${one.live.found === 1 ? "it looks" : "they look"} for.`]),
+  ];
+}
 
 /** Routes in the source against routes tested. */
 export function testedSentences({ tested }: SourceSummary): string[] {

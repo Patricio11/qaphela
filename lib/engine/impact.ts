@@ -198,7 +198,10 @@ const HOW: Record<string, (rule: string) => string> = {
   zap: (rule) => `OWASP ZAP reported it by its rule ${rule}. On the Standard profile ZAP only reads the answers that the crawl got. On Deep its active rules also send crafted requests.`,
   nuclei: (rule) => `nuclei reported it by its template ${rule}: it asked for what the template names and compared the answer with what the template expects.`,
   headers: () => `${OWN} header check read the headers of the answers. For a request header that a server may believe too much, it asked twice, once with the header and once without, and compared the two answers.`,
-  config: () => `${OWN} check asked for files and folders that a server should not hand out, for an error page and for source maps, and judged each answer by its form and not by its status alone.`,
+  config: (rule) =>
+    /^(next|laravel)-/.test(rule)
+      ? `${OWN} check asked for one address that only ${rule.startsWith("next-") ? "Next.js" : "Laravel"} has, because the scan saw that the target is built on it, and judged the answer by its form and not by its status.`
+      : `${OWN} check asked for files and folders that a server should not hand out, for an error page and for source maps, and judged each answer by its form and not by its status alone.`,
   exposure: () => `${OWN} check read what the crawl was handed as a visitor and counted the kinds of sensitive values in it. No value was kept. ${NOTHING_SENT}`,
   access: () => `${OWN} access check asked for the same address as each identity and as a visitor, and compared who was answered with what.`,
   session: () => `${OWN} session check signed in as the identity and tested the rules of its session: what ends it, what renews it and what it accepts.`,
