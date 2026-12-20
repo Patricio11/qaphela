@@ -1157,3 +1157,78 @@ Migration 0022 (one table, `route_labels`). No change to the proxy, to a scanner
 - **The command is the request of one evidence,** a visitor's before one that needs a session. For a finding that
   showed only in the difference between two answers, one request does not show it: the evidence does.
 - **Three kinds of label, and no more.** A project cannot add its own.
+
+## Retest, second part: the scanners, the signed-in steps and the source (built 2026-12-20, waiting for review)
+
+The first part ran four of our own checks alone, as a visitor. Most findings of a real scan had no button: what
+ZAP, nuclei, the access check, the session check and the source steps reported. This part opens those.
+
+### What was decided
+
+- **Every step still runs whole.** ZAP and nuclei are not narrowed to one rule or one template. The stored scans
+  showed that this costs little on Standard: ZAP's passive scan took 37 seconds on average and nuclei 28. On Deep,
+  ZAP's active scan took about 12 minutes on average. So a retest of a ZAP finding on a Deep target runs the active
+  scan, and the page says so before the button. The request budget of the target holds for a retest as for a scan.
+- **A finding that was seen signed in is retested signed in as the people who saw it,** and as nobody else. When a
+  scan of the target no longer signs in as one of them, nothing is started and the page says who is missing.
+- **The access and session checks sign in as everybody** a scan signs in as. They compare people with each other.
+- **A step runs too when another works from what it leaves.** OSV-Scanner rates a vulnerability no lower than Trivy
+  did, so Trivy runs in front of it. The session check tests the second step of a sign-in on the pages where the
+  access check saw the account's own text, so the access check runs in front of it. The page names the extra step.
+- **A finding that only source steps reported has no crawl.** The source folder is read, nothing is sent to the
+  target, and the target does not have to answer.
+- **The address of the finding is handed to the crawl like an imported address.** Each identity's crawl starts
+  there too, but the access check counts it as reached by nobody and does its own asking, as it does in a scan.
+- **Still closed:** `schemathesis` and the out-of-band probe, which are not built for it yet, and the write tests,
+  the recovery check and the templates that change the target. Those need a person's approval for one scan, and a
+  retest asks for none.
+
+### What was built
+
+- `lib/engine/retest.ts`: `RETESTED_ALONE` now also names `access`, `gitleaks`, `httpx`, `nuclei`, `osv-scanner`,
+  `session`, `testssl`, `trivy` and `zap`. New tables `READS_THE_SOURCE`, `RUNS_WITH` and `COMPARES_PEOPLE`. A plan
+  now says `steps`, `also`, `signIn` and `crawl`. `sayRetest` gives the sentences for the page.
+- `lib/scan/plan.ts`: the plan of a retest is the plan of a scan with only the identities it names, cut down to its
+  steps, the crawl where it needs one and the sign-ins. No write recipe, recovery check or template is passed on.
+- `lib/scan/retest.ts`: reads the identities that are switched on, stores `also` and `signIn` in
+  `scans.config.retest` and the identities in `scans.config.identities`, and writes both to the audit log. The
+  outcome now knows who the retest signed in as.
+- `lib/scan/run-scan.ts`: one line, the address of the finding goes into `state.imported`.
+- The page of a finding, the page of the run and "How to check the fix" say who is signed in, or that only the
+  source is read. No migration and no image changed.
+
+### How it was proven
+
+- Unit tests: `tests/unit/retest.test.ts` has 12 more tests, for the plan, the order of the steps and the sentences.
+  The whole suite: 1,394 tests in 61 files.
+- `tests/e2e/phase5-retest-more.spec.ts`, through the real interface with the worker and Docker: one project with
+  a source folder, two targets with two accounts each, a Standard scan of both, then eight retests.
+  - **Access:** signed in as alice and bob, steps `httpx`, `katana`, two sign-ins with a crawl each, `access`.
+    Seen again. With the locker repaired: looked for and not seen. 240 seconds and about 240 requests each. Nothing
+    of the real customer of the app was asked for.
+  - **ZAP signed in, together with our headers check:** signed in as the people who saw it, ZAP once as a visitor
+    and once for each of them, `headers` once. Seen again. 303 seconds, 231 requests.
+  - **nuclei:** the crawl and nuclei, nobody signed in. Seen again. 60 seconds, 1,052 requests.
+  - **A package (Trivy and OSV-Scanner):** steps `trivy` and `osv-scanner` and no crawl. The app received no request
+    at all. Seen again, and with the package taken out of the lockfile: looked for and not seen. 25 seconds each.
+  - **Session:** signed in as carol and dave, `access` in front of two `session` steps. Seen again, and against the
+    repaired copy: looked for and not seen. 88 seconds each. No password is in anything a retest stored.
+- `tests/e2e/phase5-retest.spec.ts`: the test that said a ZAP finding cannot be retested now retests one as a
+  visitor: the crawl and ZAP, seen again.
+- The first run of the new file failed once in a test of its own: it looked for a finding that only ZAP saw signed
+  in, and on this app the headers check saw each of them too. The test now takes such a finding.
+
+### What it still cannot do
+
+- **Not run on Deep.** That ZAP's active scan and all of nuclei's templates run in a retest follows from the plan
+  and is covered by unit tests. No retest was run on a Deep target.
+- **Not run for `gitleaks`, `testssl` and `httpx` findings** through the interface. They are in the table and in
+  the unit tests of the plan.
+- **A signed-in retest is slow.** Each identity is crawled again, which was most of the four to five minutes.
+- **It still looks for every finding of its steps.** A retest of an access finding that no longer sees the other
+  access findings changes what their attack paths say, as a scan would: a path can go to "not proven".
+- **Whether somebody was really signed in is known from the steps, not from the list of identities.** A signed-in
+  step that could not run is "not looked for". But when the same step also ran as a visitor and ended, the
+  comparison counts the step as done. That is the rule of the comparison of scans too, and it was not changed.
+- **A source retest reads the folder, not what is deployed.** The page says so.
+- **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.

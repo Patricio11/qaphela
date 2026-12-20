@@ -2,8 +2,10 @@
  * A retest: the checks that reported one finding are run again, without a whole scan. Pure.
  *
  * A retest crawls the target as a visitor, starting from the front page and from the address of the
- * finding, and then runs only the steps that reported the finding. It is a run of its own kind: it
- * is in no comparison of scans and in no count of them.
+ * finding, and then runs only the steps that reported the finding. Where the finding was seen signed
+ * in, it signs in as the same people and crawls as each. Where only steps that read the source
+ * reported it, nothing is sent to the target at all. It is a run of its own kind: it is in no
+ * comparison of scans and in no count of them.
  *
  * It says one of three things, the same way the comparison of scans does (`diff.ts`): the finding was
  * seen again, it was looked for and not seen, or it was not looked for, with the reason. It changes
@@ -14,39 +16,101 @@ import { SECOND_LOOK, type ScanSeen, type Sighting, whyNotLooked } from "./diff"
 import type { FindingLocation } from "./types";
 
 /**
- * The steps a retest can run alone. Each is one of our own checks, reads only, as a visitor, and runs
- * whole: a retest of one finding of such a step looks for every finding of that step.
+ * The steps a retest can run alone. Each runs whole, the way a scan of the target's profile runs it:
+ * a retest of one finding of such a step looks for every finding of that step. None is run narrowly,
+ * on one rule or one template: it would stop seeing its other findings, and "this step ran and did
+ * not see it" would no longer mean what it means for a scan.
+ *
+ * So ZAP on the Deep profile runs its active scan in a retest too. That is said before the retest
+ * is started (`sayRetest`), and the request budget of the target holds for it.
  *
  * Not here, and why:
- *   zap, nuclei     they run for minutes and send thousands of requests. Run narrowly, on one rule or
- *                   one template, they would stop seeing their other findings, and everything that
- *                   reads "this step ran and did not see it" would be wrong.
- *   access, session they need the identities to be signed in, and compare people with each other.
- *   the source      trivy, osv-scanner, gitleaks, syft read the source folder. Not built yet.
+ *   schemathesis, oob       not built yet.
+ *   writes, recovery,       they change the target. A person approves them for one scan, and a
+ *   change-templates        retest asks for no approval.
+ *   verify                  it tests again what the scanners of the same scan reported, and reports
+ *                           nothing by itself.
  */
-export const RETESTED_ALONE = ["config", "exposure", "gitleaks-scripts", "headers"];
+export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "osv-scanner", "session", "testssl", "trivy", "zap"];
+
+/** The steps that read the source folder and send nothing to the target. A retest of these alone has no crawl. */
+export const READS_THE_SOURCE = ["gitleaks", "osv-scanner", "syft", "trivy"];
+
+/**
+ * A step that is run too, because the step in front works from what it leaves: OSV-Scanner rates a
+ * vulnerability no lower than Trivy did, and the session step tests the second step of a sign-in on
+ * the pages where the access step saw the account's own text.
+ */
+export const RUNS_WITH: Readonly<Record<string, readonly string[]>> = { "osv-scanner": ["trivy"], session: ["access"] };
+
+/** The steps that compare people with each other. For these a retest signs in as everybody a scan signs in as. */
+export const COMPARES_PEOPLE = ["access", "session"];
 
 const list = (words: string[]): string => (words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 const each = (words: Iterable<string>): string[] => [...new Set(words)].sort();
 
-export type RetestPlan = { ok: true; steps: string[] } | { ok: false; why: string };
+export type RetestPlan =
+  | {
+      ok: true;
+      /** The steps that reported the finding. */
+      steps: string[];
+      /** The steps that are run too, because one of `steps` works from what they leave. */
+      also: string[];
+      /** The labels of the identities it signs in as. Empty: it asks as a visitor only. */
+      signIn: string[];
+      /** False: only the source is read, and nothing is sent to the target. */
+      crawl: boolean;
+    }
+  | { ok: false; why: string };
 
 /**
  * Which steps a retest of a finding runs, from what reported it in the last scan that saw it.
- * `planned`: the steps the profile of the target runs today. All of the steps that reported the
- * finding are run, or none: a retest that ran half of them could not say "not seen".
+ * `planned`: the steps a scan of the target runs today, with its identities. `identities`: the labels
+ * of the identities a scan of the target signs in as today. All of the steps that reported the finding
+ * are run, signed in as everybody who saw it, or none: a retest that ran half could not say "not seen".
  */
-export function planRetest(reported: Sighting[], planned: string[]): RetestPlan {
+export function planRetest(reported: Sighting[], planned: string[], identities: string[] = []): RetestPlan {
   const own = reported.filter((one) => one.step !== SECOND_LOOK);
   if (own.length === 0 || own.some((one) => one.step === null)) return { ok: false, why: "Which step reported this finding is not known any more, so nothing can be run again for it. A scan of the target looks for it." };
-  const people = each(own.flatMap((one) => (one.identity === null ? [] : [one.identity])));
-  if (people.length > 0) return { ok: false, why: `This finding was seen signed in as ${list(people)}. A retest asks as a visitor only. A scan of the target looks for it.` };
   const steps = each(own.map((one) => one.step as string));
   const cannot = steps.filter((step) => !RETESTED_ALONE.includes(step));
   if (cannot.length > 0) return { ok: false, why: `The step${cannot.length === 1 ? "" : "s"} ${list(cannot)} reported this finding, and ${cannot.length === 1 ? "it" : "they"} cannot be run alone yet. A scan of the target looks for it.` };
-  const missing = steps.filter((step) => !planned.includes(step));
-  if (missing.length > 0) return { ok: false, why: `The profile of the target no longer runs the step${missing.length === 1 ? "" : "s"} ${list(missing)}, which reported this finding.` };
-  return { ok: true, steps };
+  const also = each(steps.flatMap((step) => RUNS_WITH[step] ?? [])).filter((step) => !steps.includes(step));
+  const run = [...steps, ...also];
+
+  const people = each(own.flatMap((one) => (one.identity === null ? [] : [one.identity])));
+  const gone = people.filter((label) => !identities.includes(label));
+  if (gone.length > 0) return { ok: false, why: `This finding was seen signed in as ${list(people)}, and a scan of the target no longer signs in as ${list(gone)}. Add the ${gone.length === 1 ? "identity" : "identities"} to the target again, or switch ${gone.length === 1 ? "it" : "them"} on, to test it again.` };
+  const comparing = run.filter((step) => COMPARES_PEOPLE.includes(step));
+  if (comparing.length > 0 && identities.length === 0) return { ok: false, why: `The step${comparing.length === 1 ? "" : "s"} ${list(comparing)} need${comparing.length === 1 ? "s" : ""} somebody to sign in as, and the target has no identity that is switched on.` };
+  // The steps that compare people need everybody. Any other step needs the people who saw the finding.
+  const signIn = comparing.length > 0 ? each(identities) : people;
+
+  const missing = run.filter((step) => !planned.includes(step));
+  if (missing.length > 0) return { ok: false, why: `The profile of the target no longer runs the step${missing.length === 1 ? "" : "s"} ${list(missing)}, which ${steps.some((step) => missing.includes(step)) ? "reported this finding" : `the step${steps.length === 1 ? "" : "s"} ${list(steps)} need${steps.length === 1 ? "s" : ""}`}.` };
+  return { ok: true, steps, also, signIn, crawl: run.some((step) => !READS_THE_SOURCE.includes(step)) };
+}
+
+/**
+ * What a retest will do, as sentences for the page of the finding, before it is started. `profile`:
+ * the profile of the target, which decides how each step runs.
+ */
+export function sayRetest(plan: Extract<RetestPlan, { ok: true }>, profile: string): string[] {
+  const named = `the step${plan.steps.length === 1 ? "" : "s"} ${list(plan.steps)}`;
+  const lines = [
+    plan.crawl
+      ? `It crawls the target, starting also from the address of this finding, ${plan.signIn.length > 0 ? `signs in as ${list(plan.signIn)} and crawls as ${plan.signIn.length === 1 ? "that account" : "each of them"}, ` : ""}and runs ${named}.`
+      : `It reads the source folder of the project again and runs ${named}. Nothing is sent to the target, and the target does not have to answer.`,
+  ];
+  for (const step of plan.steps) {
+    const needed = (RUNS_WITH[step] ?? []).filter((one) => plan.also.includes(one));
+    if (needed.length > 0) lines.push(`The step${needed.length === 1 ? "" : "s"} ${list(needed)} ${needed.length === 1 ? "runs" : "run"} too, because ${step} works from what ${needed.length === 1 ? "it leaves" : "they leave"}.`);
+  }
+  const run = [...plan.steps, ...plan.also];
+  if (run.includes("zap") && profile === "deep") lines.push("On the Deep profile ZAP runs its active scan too, as in a scan: it sends crafted requests and can take a quarter of an hour or longer.");
+  if (run.includes("nuclei") && profile === "deep") lines.push("On the Deep profile nuclei runs every reviewed template, as in a scan.");
+  if (run.includes("session")) lines.push("The session test signs each account out and in again, as in a scan.");
+  return lines;
 }
 
 /**

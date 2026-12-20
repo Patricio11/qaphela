@@ -289,10 +289,19 @@ login screen until Phase 11.
     `lib/scan/retest.ts`). Every query that means "the scans of a target" has to say `kind = "scan"`, or a
     retest shows up as a scan: in a comparison, a trend, a count or as the last scan of a target. A query
     that means "is something running on this target" has to leave the kind out.
-  - **A step is in `RETESTED_ALONE` only when it runs whole, reads only and needs nobody signed in.** A step
-    that would be run narrowly for a retest (one rule of ZAP, one template of nuclei) would end "done" without
-    having looked for its other findings, and everything that reads "this step ran and did not see it" would be wrong.
-    A retest runs all the steps that reported the finding, or it does not start.
+  - **A step is in `RETESTED_ALONE` only when a retest runs it whole, the way a scan of the profile runs it,
+    and it changes nothing that needs an approval.** A step that would be run narrowly for a retest (one rule
+    of ZAP, one template of nuclei) would end "done" without having looked for its other findings, and
+    everything that reads "this step ran and did not see it" would be wrong. So ZAP on Deep runs its active
+    scan in a retest too, and the page says so before the button. A retest runs all the steps that reported
+    the finding, or it does not start.
+  - **A retest signs in only as the people it names** (`scans.config.retest.signIn`): the people who saw the
+    finding, or everybody for `COMPARES_PEOPLE` (access, session). `RUNS_WITH` names a step that has to run
+    in front of another (trivy for osv-scanner, access for session): a new step that reads what an earlier
+    step left in `ScanState` has to be named there, or a retest of it sees less than the scan did. A retest
+    of steps in `READS_THE_SOURCE` alone has no crawl and sends nothing.
+  - **The address of the finding is handed to a retest's crawl like an imported one** (`state.imported`), so
+    the access step counts it as reached by nobody and still does its own asking as everybody.
   - A retest says what it says by `whyNotLooked`, the same function as the comparison. Its plan, its seed and
     its steps are in `scans.config.retest`. It needs and records the images of its own steps only.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how

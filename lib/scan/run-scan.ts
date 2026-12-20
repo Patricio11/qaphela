@@ -351,6 +351,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   const again = scan.config?.retest?.seed;
   if (again) {
     state.again = again;
+    // Handed to the crawl, like an address a person imported: nobody came to it by a link, so the access step counts it as reached by nobody.
+    state.imported.add(again);
     state.siteMap = buildSiteMap(scope, [{ method: "GET", url: again, source: "retest" }]).entries;
   }
   // The sensitive values in the answers of the target, so that no finding quotes one. In memory only, for this scan.

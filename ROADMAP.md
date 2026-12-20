@@ -797,7 +797,7 @@ findings connect. Built after Phase 4A.*
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Built 2026-12-19, waiting for review: on Standard, nuclei's templates about five products run only where the scan saw a sign of the product, and every scan has a request budget that the egress proxy holds it to. Open: the same choice for more products, and for Deep |
 | Impact on the finding page | Built 2026-12-20, waiting for review: the page says how a finding was found, how its kind can be abused, how to see it again safely and how to check a fix, and a person labels the routes that matter, to which findings are traced. Open: the labels in the list of findings and in a report |
-| Retest | Partly, approved 2026-12-19. Built: a retest of a finding of four of our own checks, as a visitor. Open: what ZAP, nuclei, the access and session checks and the source steps reported |
+| Retest | First part approved 2026-12-19: a retest of a finding of four of our own checks, as a visitor. Second part built 2026-12-20, waiting for review: what ZAP, nuclei, httpx, testssl, the access and session checks and the source steps reported, signed in where the finding was seen signed in. Open: schemathesis, the out-of-band probe and the steps that change the target |
 | API documentation pages | Open |
 | One normaliser per tool (the gaps) | Open |
 
@@ -938,9 +938,15 @@ findings connect. Built after Phase 4A.*
       crawls the target as a visitor, starting also from the address of the finding, and then runs only the
       steps that reported the finding. It says "seen again", "looked for and not seen" or "not looked for"
       with the reason, by the rules of the comparison, and never "fixed". It is a run of its own kind and is
-      in no comparison, trend or list of scans. Only four steps can run alone so far: `config`, `exposure`,
-      `gitleaks-scripts` and `headers`. Still not built: a retest of what ZAP or nuclei reported, of what was
-      seen signed in, and of what the source steps reported. For those the page says why and names a scan.)*
+      in no comparison, trend or list of scans. The first four steps that ran alone: `config`, `exposure`,
+      `gitleaks-scripts` and `headers`.*
+      *Second part, built 2026-12-20, waiting for review: `zap`, `nuclei`, `httpx`, `testssl`, `access`,
+      `session`, `trivy`, `osv-scanner` and `gitleaks` run alone too. Each runs whole, as a scan of the profile
+      runs it, so ZAP on Deep runs its active scan, and the page says so before the button. A finding that was
+      seen signed in is retested signed in as the people who saw it. The access and session checks sign in as
+      everybody. A finding that only the source steps reported is retested without a crawl, and nothing is sent
+      to the target. Still not built: a retest of what `schemathesis` or the out-of-band probe reported, and of
+      the steps that change the target, which need a person's approval for one scan.)*
 - [x] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and

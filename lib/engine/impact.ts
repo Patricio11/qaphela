@@ -337,12 +337,12 @@ export function reproduce(finding: { location: FindingLocation }, evidence: read
 /* How to check the fix. */
 
 /** `retest`: the steps a retest would run, or why none can. Null: the finding has no target any more. */
-export function checkFixLines(retest: { ok: true; steps: string[] } | { ok: false; why: string } | null, finding: { verification: Verification }): string[] {
+export function checkFixLines(retest: { ok: true; steps: string[]; signIn?: string[]; crawl?: boolean } | { ok: false; why: string } | null, finding: { verification: Verification }): string[] {
   const after = "Qaphela changes no status by itself: when the check no longer sees the finding, mark it fixed here. If a later scan sees it again, it is opened again.";
   if (retest?.ok) {
     return [
-      `After the fix, press "Test this finding again". It runs the ${retest.steps.length === 1 ? "step" : "steps"} ${retest.steps.join(", ")} that reported it, as a visitor, and says whether the finding was seen again.`,
-      "A retest that does not see it says so only for what it asked. If the address has moved, the fix is not shown by that.",
+      `After the fix, press "Test this finding again". It runs the ${retest.steps.length === 1 ? "step" : "steps"} ${retest.steps.join(", ")} that reported it, ${retest.crawl === false ? "on the source folder as it is then" : retest.signIn?.length ? `signed in as ${retest.signIn.join(", ")}` : "as a visitor"}, and says whether the finding was seen again.`,
+      retest.crawl === false ? "It reads the folder, not what is deployed: a fix that is in the folder and not yet on the target is shown as fixed all the same." : "A retest that does not see it says so only for what it asked. If the address has moved, the fix is not shown by that.",
       after,
     ];
   }

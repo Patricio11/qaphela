@@ -452,9 +452,11 @@ a panel of that name above "Why this severity": the sentence, the product and th
 severity changes nor the target is said to be attacked. The words of the catalogue are shown as plain text.
 *(Changed in Phase 5: the panel now says that it is listed first and rated at least High.)*
 
-*Built in Phase 5:* the panel "Retest", under the status control. It says in one sentence what a retest runs
-("It crawls the target, starting also from the address of this finding, and runs the step config.") and has
-one button, "Test this finding again", which opens the page of the run. When the finding cannot be retested
+*Built in Phase 5:* the panel "Retest", under the status control. It says what a retest runs
+("It crawls the target, starting also from the address of this finding, and runs the step config."), each
+sentence a paragraph of its own: who it signs in as, a step that runs too because another works from it,
+that ZAP runs its active scan on Deep, that the session test signs the accounts out and in, or that only the
+source folder is read and nothing is sent. It has one button, "Test this finding again", which opens the page of the run. When the finding cannot be retested
 there is no button and no disabled one: the panel says why in a sentence and names a scan of the target. Under
 the button, the last five retests, each a link with its date and one sentence: "The retest is running.",
 "Seen again: the finding is still there.", "Looked for and not seen. Whether it is fixed is for a person to

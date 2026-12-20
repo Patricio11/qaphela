@@ -8,6 +8,7 @@ import { StatusControl } from "@/components/findings/status-control";
 import { RetestControl } from "@/components/findings/retest-control";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { retestPlanOf, retestsOf } from "@/lib/scan/retest";
+import { sayRetest } from "@/lib/engine/retest";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { RichText } from "@/components/ui/rich-text";
@@ -310,13 +311,15 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
             </Panel>
 
             <Panel aria-label="Retest">
-              <PanelHeader title="Retest" note="Runs the checks that reported this finding again, as a visitor, without a whole scan. It changes no status, but a finding that was marked fixed and is seen again is opened again." />
+              <PanelHeader title="Retest" note="Runs the checks that reported this finding again, without a whole scan. It changes no status, but a finding that was marked fixed and is seen again is opened again." />
               <div className="flex flex-col gap-3 px-5 py-4">
                 {retestPlan?.ok ? (
                   <>
-                    <p className="break-words text-ink-2">
-                      It crawls the target, starting also from the address of this finding, and runs the step{retestPlan.steps.length === 1 ? "" : "s"} <span className="font-mono text-[13px] text-ink">{retestPlan.steps.join(", ")}</span>.
-                    </p>
+                    {sayRetest(retestPlan, retest?.profile ?? "").map((line) => (
+                      <p key={line} className="break-words text-ink-2">
+                        {line}
+                      </p>
+                    ))}
                     <div>
                       <RetestControl findingId={finding.id} />
                     </div>

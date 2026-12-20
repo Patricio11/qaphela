@@ -81,7 +81,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
         {retestOf ? (
           <Panel className="px-5 py-3">
             <p className="break-words text-ink">
-              This is a retest: the crawl as a visitor, and then only the checks that reported <Link href={`/findings/${retestOf}`}>one finding</Link>. It is in no comparison of scans. What it says of the finding is on the page of the finding, when it has ended.
+              This is a retest: {rows.steps.some((step) => step.tool === "httpx") ? `the crawl as a visitor${identities.length > 0 ? ` and as ${identities.map((one) => one.label).join(", ")}` : ""}, and then only the checks` : "the source folder is read again, by only the checks"} that reported <Link href={`/findings/${retestOf}`}>one finding</Link>. It is in no comparison of scans. What it says of the finding is on the page of the finding, when it has ended.
             </p>
           </Panel>
         ) : null}

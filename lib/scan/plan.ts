@@ -1,6 +1,7 @@
 import type { IdentityRef, ScanConfig } from "@/db/schema";
 import { IMAGES, type PinnedImage } from "@/lib/docker/images";
 import { CRAWL } from "@/lib/engine/diff";
+import { READS_THE_SOURCE } from "@/lib/engine/retest";
 import type { Profile } from "@/lib/engine/types";
 import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
@@ -102,10 +103,12 @@ export interface PlannedStep extends StepPlan {
  * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
 export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
-  // A retest: the crawl as a visitor, then only the steps that reported its finding, in their usual order.
+  // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
+  // It signs in only as the people it names, and never writes: no recipe, recovery check or template is passed on.
   if (config.retest) {
-    const kept = new Set([...CRAWL, ...config.retest.steps]);
-    return planFor(profile, {}).filter((step) => kept.has(step.tool));
+    const { signIn = [] } = config.retest;
+    const kept = retestTools(config.retest);
+    return planFor(profile, { identities: (config.identities ?? []).filter((identity) => signIn.includes(identity.label)) }).filter((step) => kept.has(step.tool));
   }
   const { identities = [] } = config;
   const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
@@ -131,6 +134,13 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...writes, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
 }
 
+/** The tools of the steps a retest keeps of a scan's plan. No crawl when it only reads the source. */
+function retestTools(retest: NonNullable<ScanConfig["retest"]>): Set<string> {
+  const run = [...retest.steps, ...(retest.also ?? [])];
+  const crawl = run.some((tool) => !READS_THE_SOURCE.includes(tool));
+  return new Set([...(crawl ? CRAWL : []), ...run, ...(retest.signIn?.length ? ["sign-in"] : [])]);
+}
+
 /** The steps of a scan as the scan page lists them, the proxy first. */
 export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1] = {}): StepPlan[] {
   return [PROXY_STEP, ...planFor(profile, config).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
@@ -139,7 +149,7 @@ export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1]
 /** Every image a scan on this profile needs, each once. A retest needs those of its own steps only. */
 export function imagesFor(profile: Profile, config: Pick<ScanConfig, "retest"> = {}): PinnedImage[] {
   const images = new Map<string, PinnedImage>([[IMAGES.egressProxy.key, IMAGES.egressProxy]]);
-  const kept = config.retest ? new Set([...CRAWL, ...config.retest.steps]) : null;
+  const kept = config.retest ? retestTools(config.retest) : null;
   for (const tool of toolsFor(profile)) if (!kept || kept.has(tool.tool)) images.set(tool.image.key, tool.image);
   return [...images.values()];
 }

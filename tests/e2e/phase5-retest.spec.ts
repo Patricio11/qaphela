@@ -159,8 +159,10 @@ test("a finding that a person marked fixed and that the retest sees again is ope
   await expect(page.getByRole("region", { name: "Retest", exact: true }).getByRole("listitem")).toHaveCount(2);
 });
 
-test("a finding that a scanner reported cannot be retested alone, and the page says why", async ({ page, context }) => {
+test("a finding that ZAP reported is retested too: the crawl and ZAP, whole", async ({ page, context }) => {
+  test.setTimeout(30 * 60_000);
   await useProject(context, PROJECT);
+  mode = "careless";
   const rows = await query<{ id: string; tools: string[] }>(
     `select f.id, array_agg(distinct o.tool order by o.tool) as tools from findings f join observations o on o.finding_id = f.id join projects p on p.id = f.project_id
       where p.name = $1 group by f.id having bool_or(o.tool = 'zap') and not bool_or(o.tool <> 'zap') limit 1`,
@@ -169,9 +171,11 @@ test("a finding that a scanner reported cannot be retested alone, and the page s
   expect(rows).toHaveLength(1);
   await page.goto(`/findings/${rows[0]?.id}`);
   const panel = page.getByRole("region", { name: "Retest", exact: true });
-  await expect(panel).toContainText("The step zap reported this finding, and it cannot be run alone yet. A scan of the target looks for it.");
-  await expect(panel.getByRole("button")).toHaveCount(0);
-  await page.screenshot({ path: `${SHOTS}/p5-retest-cannot.png`, fullPage: true });
+  await expect(panel).toContainText("It crawls the target, starting also from the address of this finding, and runs the step zap.");
+  const id = await retest(page, rows[0]?.id ?? "");
+  expect(await stepsOf(id)).toEqual(["egress-proxy", "httpx", "katana", "zap"]);
+  await expect(lastRetest(page)).toContainText("Seen again: the finding is still there.");
+  await page.screenshot({ path: `${SHOTS}/p5-retest-zap.png`, fullPage: true });
 });
 
 test("a page that nothing links to any more is asked for all the same, because the retest starts there", async ({ page, context }) => {
