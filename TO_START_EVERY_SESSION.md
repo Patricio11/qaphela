@@ -188,7 +188,7 @@ login screen until Phase 11.
 - **Phase 3 is complete** (2026-12-18). What stays a limit is in `docs/completed/PHASE_3_COMPLETE.md`. Two things were
   decided against, and are not open: tests that change a UAT system (step 7 of 3F), and reading frameworks other than
   Next.js, Laravel and Yii 2.
-- **Phase 4A is built** (`docs/completed/PHASE_4_PROGRESS.md`). Built and approved 2026-12-18: known
+- **Phase 4A is built** (`docs/completed/PHASE_4_COMPLETE.md`). Built and approved 2026-12-18: known
   vulnerabilities in the packages of the source, with Trivy and OSV-Scanner, and CISA's catalogue of known exploited
   vulnerabilities, for ZAP's alerts too, and the list of the packages of the source (SBOM) with syft, stored with the
   scan, whether the source imports a package that has a known vulnerability, and secrets, with gitleaks, in the source
@@ -236,11 +236,15 @@ login screen until Phase 11.
     by digest, as every image is. Read the release's own page before changing it.
 - **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
   and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
-  4B is being built on the branch `phase-4b` (`docs/completed/PHASE_4_PROGRESS.md`).
-- **Phase 4B, two parts built 2026-12-20, waiting for review.** Opengrep with our own rules
+  4B was built on the branch `phase-4b` (`docs/completed/PHASE_4_COMPLETE.md`).
+- **Phase 4 is closed: 4B, all three parts, built and approved 2026-12-20.** Opengrep with our own rules
   (`scanner-images/opengrep`, step `opengrep`), and the correlation through the route inventory
-  (`lib/engine/correlate.ts`, links of the kind `correlates`). Not built: the one checked-in vulnerable
-  repository. To know before changing it:
+  (`lib/engine/correlate.ts`, links of the kind `correlates`), and the known-answer target
+  (`tests/fixtures/vulnerable-repo.mjs`, `tests/e2e/phase4b-known-answers.spec.ts`) with the routes of the
+  source against the routes tested on the scan page (`lib/engine/route-coverage.ts`). To know before changing it:
+  - The known-answer target is written out by its fixture and is never checked in as a folder. A new rule or
+    a new planted answer goes into its lists, and the one scan must still find each.
+  - A route counts as tested when the proxy let a request through to it, and by nothing a tool says.
   - The image is ours: run `npm run images:build` after a change to a rule, and raise the `r` number of its tag.
   - Every rule names a category of ours, a CWE, a fix and a severity, and has a planted mistake with a safe twin
     in `tests/fixtures/sast-repo.mjs`. A test fails otherwise. No rule of a third party without its licence

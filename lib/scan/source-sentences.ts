@@ -7,6 +7,16 @@ export const sayPlace = ({ route, file, covers }: SourceSummary["changingRoutes"
 
 export const sayPlaces = ({ covers, places }: { covers: number; places: string[] }): string => `${places.join(", ")}${covers > places.length ? ` and ${covers - places.length} more` : ""}`;
 
+/** Routes in the source against routes tested. */
+export function testedSentences({ tested }: SourceSummary): string[] {
+  if (!tested) return [];
+  const missing = tested.routes - tested.asked;
+  const refused = tested.never.filter((one) => one.refused).length;
+  return [
+    `A request of this scan went to ${tested.asked} of the ${count(tested.routes, "route")} in the source.${missing === 0 ? "" : ` None went to ${missing}${refused > 0 ? `, of which ${refused === missing ? (missing === 1 ? "it was refused" : "all were refused") : `${refused} ${refused === 1 ? "was" : "were"} refused`} because the source changes something there` : ""}.${missing > tested.never.length ? ` The first ${tested.never.length} are listed.` : ""} A route that no request went to was not tested by anything that works on the running target.`}`,
+  ];
+}
+
 /** What a scan says about the guard: what it knew from the source, and what it cannot promise. */
 export function sourceSentences(source: SourceSummary): string[] {
   if (source.state !== "read") {
@@ -24,6 +34,7 @@ export function sourceSentences(source: SourceSummary): string[] {
     `${count(source.routes, "route")} read from the source folder, as it was when the scan started.`,
     nothing ? "None was seen to change something when it is only opened." : `Seen to change something when only opened, and therefore refused: ${source.changing}.${places > source.changingRoutes.length ? ` The first ${source.changingRoutes.length} are listed.` : ""}`,
     ...(!nothing && source.changing === source.routes ? ["That is every route, so this scan could open almost nothing. Look at what they share below. If it is harmless, allow it there with a reason, and scan again."] : []),
+    ...testedSentences(source),
     ...(lapsed.length > 0 ? [`Allowed by a person, but refused or not found this time, because the source is no longer what was allowed: ${lapsed.map((one) => one.place).join(", ")}.`] : []),
     ...(letThroughTotal > letThrough.length ? [`Kinds of writes let through: ${letThroughTotal}. The first ${letThrough.length} are listed.`] : []),
     ...(unfinished.length > 0 ? [`So much code that it was not followed to the end: ${unfinished.join(", ")}.`] : []),

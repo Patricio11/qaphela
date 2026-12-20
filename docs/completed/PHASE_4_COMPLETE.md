@@ -1,4 +1,4 @@
-# Phase 4 in progress: the source, its packages, its secrets and its configuration
+# Phase 4 complete: the source, its packages, its secrets and its configuration
 
 Phase 4 is built in two parts (ROADMAP.md). 4A comes straight after Phase 3, and 4B after Phase 5. This page records
 each item as it is built, in that order.
@@ -498,7 +498,7 @@ This was the last open item of 4A.
     the scan.
 - **The severities and CWE-200 are my own mapping.**
 
-## 4B: Opengrep with our own rules (built 2026-12-20, waiting for review)
+## 4B: Opengrep with our own rules (built and approved 2026-12-20)
 
 ### What was decided
 
@@ -554,7 +554,7 @@ This was the last open item of 4A.
   only. No real application was read yet.
 - **The rules were written from what I know of the language,** not from a list that somebody reviewed.
 
-## 4B: correlation through the route inventory (built 2026-12-20, waiting for review)
+## 4B: correlation through the route inventory (built and approved 2026-12-20)
 
 ### What was decided
 
@@ -596,4 +596,54 @@ This was the last open item of 4A.
 - **Only the file that is the route.** A mistake in a file that the route imports is not joined.
 - **A route that takes any number of parts is left out.**
 - **Run on one made-up pair.** No real application has shown a pair yet.
-- **The third item of 4B is not built:** one checked-in vulnerable repository with every planted answer.
+- **Run on one made-up pair.** The known-answer target below holds the same pair.
+
+---
+
+## 4B: the known-answer target, and routes in the source against routes tested (built and approved 2026-12-20)
+
+### What was decided
+
+- **The target is written out by a fixture, and is no folder of this repository.** The roadmap says "checked
+  in". What is checked in is the fixture that writes it, `tests/fixtures/vulnerable-repo.mjs`, for three
+  reasons. A lockfile with vulnerable packages that lies here as a lockfile is reported by every tool that
+  reads this repository. A history cannot be checked in inside another history. And the key is made up anew
+  each time, so no key lies here at all. This is how the planted folders of 4A were done.
+- **One folder, every answer.** It joins the planted packages of 4A, the planted mistakes of the source rules
+  with their safe twins, the source of the small shop in the form of a Next.js app, and a history whose first
+  commit wrote a key that the second took out.
+- **"Tested" means that a request went there.** A route of the source counts when the proxy let a request
+  through to an address of it. The proxy's own record is read, not what a tool says it did. What the tools
+  did there is in the findings.
+- **A retest says nothing of this:** it asks at one address.
+
+### What was built
+
+- `tests/fixtures/vulnerable-repo.mjs`, with its answers: `VULNERABLE_SAST` (16), `VULNERABLE_ADVISORIES`,
+  `VULNERABLE_CHECKS`, `VULNERABLE_ROUTES`, `VULNERABLE_PAIR` and where the key was.
+- `lib/engine/route-coverage.ts`, pure: the routes of the source against the paths that were asked for. A
+  page and a handler at one address count once, and a route that takes any number of parts is known.
+- A scan keeps the count and the first 50 routes that no request went to (`summary.source.tested`), and
+  whether the scan itself refused such a route because its source changes something. No migration.
+- The scan page says, under "Source": "A request of this scan went to 2 of the 3 routes in the source", and
+  lists the routes that none went to.
+
+### How it was proven
+
+- `tests/unit/route-coverage.test.ts`, 7 tests.
+- `tests/e2e/phase4b-known-answers.spec.ts`, with the worker, one Deep scan through the interface (4 minutes):
+  - the source rules reported the 16 planted mistakes, each at its line, and nothing else;
+  - every planted advisory was found by both tools as one finding, and the two checks of the Dockerfile;
+  - the key was found in the history, with its file, line and commit, and no table of the scan holds it;
+  - the code of `/products` stands behind what was found at `/products`, and no other pair exists;
+  - the page says that a request went to 2 of the 3 routes, and lists `/jobs/run`, which the shop was never
+    asked for.
+
+### What it still cannot do
+
+- **The answers are ours.** The folder shows that nothing planted is missed. It does not say how the rules do
+  on code that somebody else wrote.
+- **A request is not a test.** A route that one request went to counts as much as one that every tool worked
+  on. How much was done at a route is not said.
+- **Only where the inventory reads routes:** Next.js, Laravel and Yii 2.
+- **The list is of the scan, not of the target.** It is not compared from scan to scan.

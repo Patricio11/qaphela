@@ -711,7 +711,7 @@ inventory for Laravel, the other items of 3F, then 3E.
       *(Built and approved 2026-12-18. Both run on Standard and Deep, on a project with a source folder,
       in a container without a network. The databases of advisories are public, and are fetched once a day by
       another container that is given nothing of the project. One advisory for one package is one finding,
-      whichever of the two saw it. See `docs/completed/PHASE_4_PROGRESS.md`.)*
+      whichever of the two saw it. See `docs/completed/PHASE_4_COMPLETE.md`.)*
 - [x] **Known to be exploited:** the CISA KEV list, from a cached public feed. A package or product on it
       is listed first and says why. (EPSS and the rest of the risk scoring stay in Phase 5.)
       *(Built and approved 2026-12-18. A finding whose CVE number is in the catalogue is listed first and
@@ -724,7 +724,7 @@ inventory for Laravel, the other items of 3F, then 3E.
       *(Built and approved 2026-12-18. A step lists the packages of the source without a network, and
       the list is stored with the scan and can be saved from the scan's page. Migration 0014.
       **Not built: checking a stored list again.** Nothing reads a stored list yet, so an old scan is not
-      compared with a new advisory. That needs its own design: see `docs/completed/PHASE_4_PROGRESS.md`.)*
+      compared with a new advisory. That needs its own design: see `docs/completed/PHASE_4_COMPLETE.md`.)*
 - [x] **Import-level reachability:** for each vulnerable package, record whether the source
       actually imports it. An unimported package is marked and ranked lower, never hidden.
       *(Built and approved 2026-12-18. For npm and Composer packages. A finding says which files import
@@ -766,26 +766,32 @@ inventory for Laravel, the other items of 3F, then 3E.
       of one site with made-up people. No migration, no new image.)*
 
 ### 4B. Our own source rules (after Phase 5)
-- [ ] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
+- [x] **Opengrep with our own rules** for JS, TS and PHP against the mounted repo. Each result is an
       observation with the file, the line and the code snippet as evidence. Semgrep's own rulepacks
       are left out: their licence allows internal use only, not offering them as a service, which
       Part B would do. Any third-party rule needs its licence checked and recorded.
-      *(Built 2026-12-20, waiting for review. Opengrep 2.1.0 by checksum, in an image of our own, with
+      *(Built and approved 2026-12-20. Opengrep 2.1.0 by checksum, in an image of our own, with
       fourteen rules of our own: a value from a request that is run, opened, shown or sent on, in
       JavaScript, TypeScript and PHP. A finding says what the code does, with medium confidence, and
       never that it can be used. The planted source has every mistake once and the safe way beside it:
-      14 found, nothing in the safe files. `docs/completed/PHASE_4_PROGRESS.md`.)*
-- [ ] **Correlation through the route inventory** (the inventory itself is built in Phase 3B): a
+      14 found, nothing in the safe files. `docs/completed/PHASE_4_COMPLETE.md`.)*
+- [x] **Correlation through the route inventory** (the inventory itself is built in Phase 3B): a
       SAST observation in a file that serves a route, and a DAST observation on that route in a
       matching category, are linked as one finding with both evidences and a higher confidence.
-      *(Built 2026-12-20, waiting for review. A pair is joined when the file of the source finding
+      *(Built and approved 2026-12-20. A pair is joined when the file of the source finding
       serves a route, the address of the other finding belongs to that route, and both name the same
       CWE. The same CWE and not the category: two tools file one CWE under two categories. The finding
       of the running target stays in front, the source finding is shown under it with its code, and
       the pair reads as High confidence, worked out when it is read. Only where the inventory knows
-      the file of a route. `docs/completed/PHASE_4_PROGRESS.md`.)*
-- [ ] **A deliberately vulnerable repo** (a small checked-in app with known planted SAST bugs and a
+      the file of a route. `docs/completed/PHASE_4_COMPLETE.md`.)*
+- [x] **A deliberately vulnerable repo** (a small checked-in app with known planted SAST bugs and a
       planted leaked key in history) is the known-answer target: the scan must find each.
+      *(Built and approved 2026-12-20. One source folder with the planted packages, the planted
+      mistakes of the source rules, the source of the small shop and a key that only the history holds.
+      It is written out by a fixture and is no folder of this repository: a vulnerable lockfile here
+      would be reported by every tool, and a history cannot lie inside a history. One Deep scan finds
+      each answer. The scan page now says to how many routes of the source a request went, and lists
+      the others. `docs/completed/PHASE_4_COMPLETE.md`.)*
 
 **Done when:** scanning the planted repo finds every planted SAST bug, every vulnerable dependency
 and the leaked key (redacted), a known SAST-plus-DAST pair is one finding with both evidences, and

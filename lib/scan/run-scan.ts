@@ -34,6 +34,8 @@ import { linkSourceToRunning } from "./correlate";
 import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
 import { readSource, type SourceReading } from "./source-routes";
+import { routeCoverage } from "@/lib/engine/route-coverage";
+import type { SourceRoute } from "@/lib/engine/routes";
 import { ensureEpss, loadKev, readEpss } from "./vuln-db";
 import { markExploited } from "@/lib/engine/kev";
 import { markEpss } from "@/lib/engine/epss";
@@ -242,6 +244,13 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
     unreadFiles: unread.slice(0, MOST_LISTED),
     cut,
   };
+}
+
+/** Routes in the source against routes tested, from the proxy's own record of what it let through to the target. */
+export function testedRoutes(routes: SourceRoute[], entries: ProxyLogEntry[]): NonNullable<SourceSummary["tested"]> {
+  const asked = entries.filter((e) => e.decision === "allow" && e.kind !== "mailbox" && e.kind !== "connect" && e.path !== undefined).map((e) => e.path as string);
+  const { never, ...counts } = routeCoverage(routes, asked);
+  return { ...counts, never: never.slice(0, MOST_LISTED) };
 }
 
 /** Store the site map. Called once, when the scan ends, with whatever the scan had mapped by then. */
@@ -549,6 +558,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     await cleanupScan(scanId, docker).catch((e) => console.error("[scan] cleanup", e));
     await Promise.all([...loggers.values()].map((logger) => logger.flush()));
     const cancelled = abort.signal.aborted;
+    // A retest asks at one address, so what it did not ask for says nothing.
+    if (source && state.source && state.source.routes.length > 0 && !scan.config?.retest) source = { ...source, tested: testedRoutes(state.source.routes, egress) };
     let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}) };
     try {
       await keepExchanges();

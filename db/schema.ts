@@ -214,6 +214,8 @@ export type SourceSummary = {
   unread: number;
   unreadFiles: string[];
   cut: boolean;
+  /** Routes in the source against routes tested: to how many of them a request of the scan went, and the first of those that none went to. Absent on a retest and on scans from before this was counted. */
+  tested?: { routes: number; asked: number; never: { template: string; refused: boolean }[] };
 };
 
 /** An identity as a scan remembers it: enough to name it after it has been removed. */

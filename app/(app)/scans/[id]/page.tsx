@@ -271,6 +271,19 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                           ))}
                         </ul>
                       ) : null}
+                      {scan.summary.source.tested?.never.length ? (
+                        <>
+                          <p className="mt-2">Routes in the source that no request of this scan went to:</p>
+                          <ul aria-label="Routes in the source that were not tested" className="font-mono text-[13px] break-all text-ink-2">
+                            {scan.summary.source.tested.never.map((one) => (
+                              <li key={one.template}>
+                                {one.template}
+                                {one.refused ? <span className="font-sans text-ink-3"> (refused: the source changes something there)</span> : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
                       {scan.summary.source.letThrough?.length ? (
                         <>
                           <p className="mt-2">Let through, because many applications do this on every visit:</p>
