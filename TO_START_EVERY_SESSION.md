@@ -276,6 +276,14 @@ login screen until Phase 11.
     when a step reads the crawl and is not named. Otherwise "not looked for". A new way for a scan to look
     less (a step that can be switched off, a narrower scope) has to be weighed in `whyNotLooked`, or the
     comparison will call things gone that were not looked for.
+  - **A step is judged by who it ran as, not by the name of its tool.** `scan_steps.identity` holds the label
+    of the identity a step runs as (migration 0023). A finding that ZAP saw signed in as alice was looked for
+    only when ZAP as alice ran to its end, whatever the visitor's ZAP did, and a sign-in step that failed
+    means nothing was looked for as that person, also by a step for everybody such as `access`
+    (`stepMissing` and `ranAs` in `lib/engine/diff.ts`). The attack paths ask the same of each later run
+    (`lib/scan/paths.ts`). A new step that runs once for each identity must be planned with its `identity`
+    in `planFor`, or it is judged as a step for everybody. Steps stored before the migration have no
+    reader and are judged by the tool alone, as before.
   - **Where a step asked is kept after the step** (`keepPlaces` in `lib/scan/run-scan.ts`, the tables
     `scan_step_places` and `scan_steps.places`): host, port and path of every request the proxy let
     through, once each, without the query. An empty `places` means "not known", never "asked nowhere".

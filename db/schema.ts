@@ -267,6 +267,8 @@ export const scanSteps = pgTable(
     scanId: uuid("scan_id").notNull().references(() => scans.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     tool: text("tool").notNull(),
+    /** The label of the identity it runs as. Null: as a visitor, for everybody at once, or a step stored before this was kept. */
+    identity: text("identity"),
     title: text("title").notNull(),
     status: text("status").$type<StepStatus>().notNull().default("queued"),
     imageRef: text("image_ref"),

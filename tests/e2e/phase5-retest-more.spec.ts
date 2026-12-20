@@ -246,3 +246,25 @@ test("a finding of the session step: the access step runs in front of it, and a 
     expect(Number(held?.n)).toBe(0);
   }
 });
+
+test("a sign-in that does not work: the retest says that it did not look, and not that the finding is gone", async ({ page }) => {
+  test.setTimeout(30 * 60_000);
+  // The locker of alice, which bob can read. Without alice nobody says which locker is hers.
+  const seen = await findingBy("Lockers", ["access"], { rule: "access:object", url: "%/lockers/%" });
+  const who = "alice";
+  // The account's password was changed at the target, and nobody told Qaphela.
+  const { password } = PATHS_USERS[who];
+  PATHS_USERS[who].password = "changed-at-the-target";
+  try {
+    const id = await retest(page, seen);
+    const steps = await query<{ tool: string; identity: string | null; status: string }>("select tool, identity, status from scan_steps where scan_id = $1 order by position", [id]);
+    expect(steps.find((step) => step.tool === "sign-in" && step.identity === who)?.status).toBe("failed");
+    expect(steps.find((step) => step.tool === "sign-in" && step.identity === "bob")?.status).toBe("done");
+    // The access step ran to its end, with bob alone. By the name of the tool, the retest would have looked.
+    expect(steps.find((step) => step.tool === "access")?.status).toBe("done");
+    await expect(lastRetest(page)).toContainText(`The retest did not look for it: it did not sign in as ${who}. It says nothing about the finding.`);
+    await expect(lastRetest(page)).not.toContainText("Looked for and not seen");
+  } finally {
+    PATHS_USERS[who].password = password;
+  }
+});

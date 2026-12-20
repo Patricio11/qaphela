@@ -17,6 +17,8 @@ export interface StepPlan {
   tool: string;
   title: string;
   imageRef?: string;
+  /** The label of the identity the step runs as. Not there: as a visitor, or for everybody at once. */
+  runsAs?: string;
 }
 
 /** Create a scan's steps up front, all queued, so the scan page can show the whole plan at once. */
@@ -29,6 +31,7 @@ export async function planSteps(ctx: Pick<ScanContext, "scanId" | "projectId"> &
         projectId: ctx.projectId,
         position,
         tool: step.tool,
+        identity: step.runsAs ?? null,
         title: step.title,
         imageRef: step.imageRef ?? null,
       })),

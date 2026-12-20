@@ -945,8 +945,10 @@ findings connect. Built after Phase 4A.*
       runs it, so ZAP on Deep runs its active scan, and the page says so before the button. A finding that was
       seen signed in is retested signed in as the people who saw it. The access and session checks sign in as
       everybody. A finding that only the source steps reported is retested without a crawl, and nothing is sent
-      to the target. Still not built: a retest of what `schemathesis` or the out-of-band probe reported, and of
-      the steps that change the target, which need a person's approval for one scan.)*
+      to the target. Run through the interface on Deep and for every step it names. A step is judged by who it
+      ran as, so a sign-in that failed gives "not looked for" and never "not seen" (migration 0023). Still not
+      built: a retest of what `schemathesis` or the out-of-band probe reported, and of the steps that change
+      the target, which need a person's approval for one scan.)*
 - [x] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and
@@ -981,7 +983,9 @@ findings connect. Built after Phase 4A.*
         what the full scan before it found;*
       - *nothing is called resolved. A finding is "not seen again" only when the scan looked for it: every step
         that reported it ran to its end, signed in as the same people. Otherwise it is "not looked for", with
-        the reason. The comparison changes no status;*
+        the reason. The comparison changes no status. Since 2026-12-20 a step is judged by who it ran as: ZAP
+        as a visitor that finished says nothing of what ZAP as alice saw, and a sign-in that failed means
+        nothing was looked for as that person (migration 0023);*
       - *there are five groups, not three: new, came back, still there, not seen again, not looked for.*
 
       *The comparison is on its own page of a scan, with one line on the scan's page. The Dashboard has the

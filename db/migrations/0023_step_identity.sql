@@ -1,0 +1,1 @@
+ALTER TABLE "scan_steps" ADD COLUMN "identity" text;

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findingLinks, findings, observations, scans, scanSteps } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
+import { ranAs, type StepRan } from "@/lib/engine/diff";
 import { joinFindings, type Reported, type Said } from "@/lib/engine/paths";
 import type { Evidence } from "@/lib/engine/types";
 
@@ -25,19 +26,26 @@ export async function reportedFindings(db: Db, targetId: string): Promise<Report
     .from(observations)
     .innerJoin(findings, eq(findings.id, observations.findingId))
     .where(and(eq(findings.targetId, targetId), isNotNull(observations.facts)));
-  // When each check that declares something last ran to its end on this target. A finding that such a run did not see is gone.
+  // The runs of this target in which a check that declares something ran. A finding is gone when a later
+  // run looked for it and did not see it: the step of its reader ran to its end, and the reader was signed in.
   const tools = [...new Set(declared.map((one) => one.tool))];
-  const ran =
+  const steps =
     tools.length === 0
       ? []
-      : await db.select({ tool: scanSteps.tool, at: scans.queuedAt }).from(scanSteps).innerJoin(scans, eq(scans.id, scanSteps.scanId)).where(and(eq(scans.targetId, targetId), eq(scanSteps.status, "done"), inArray(scanSteps.tool, tools)));
+      : await db.select({ scanId: scanSteps.scanId, tool: scanSteps.tool, identity: scanSteps.identity, status: scanSteps.status, at: scans.queuedAt }).from(scanSteps).innerJoin(scans, eq(scans.id, scanSteps.scanId)).where(and(eq(scans.targetId, targetId), inArray(scanSteps.tool, [...tools, "sign-in"])));
+  const runs = new Map<string, { at: Date; ran: StepRan[] }>();
+  for (const step of steps) {
+    const run = runs.get(step.scanId) ?? { at: step.at, ran: [] };
+    run.ran.push({ tool: step.tool, identity: step.identity, done: step.status === "done" });
+    runs.set(step.scanId, run);
+  }
   return rows.map((row) => {
     const own = declared.filter((one) => one.findingId === row.id && one.scanId === row.scanId);
     return {
       id: row.id,
       verified: row.verification === "verified",
       scanId: row.scanId,
-      gone: own.some((one) => ran.some((run) => run.tool === one.tool && run.at.getTime() > row.lastSeenAt.getTime())),
+      gone: own.some((one) => [...runs.values()].some((run) => run.at.getTime() > row.lastSeenAt.getTime() && ranAs(run.ran, one.tool, one.reader))),
       said: own.flatMap((one) => (one.facts ? [{ reader: one.reader, facts: one.facts, evidence: one.evidence, ruleId: one.ruleId }] : [])),
     };
   });

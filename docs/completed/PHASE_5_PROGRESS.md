@@ -1218,17 +1218,43 @@ ZAP, nuclei, the access check, the session check and the source steps reported. 
 - The first run of the new file failed once in a test of its own: it looked for a finding that only ZAP saw signed
   in, and on this app the headers check saw each of them too. The test now takes such a finding.
 
+### The limits, looked at again (2026-12-20)
+
+The owner asked which of the limits of this part could be taken away. Three could.
+
+- **A step is now judged by who it ran as.** Before, the comparison counted a tool as done when any step of it ran
+  to its end. So when the sign-in of alice failed and ZAP as a visitor finished, a finding that ZAP saw as alice
+  was "looked for and not seen", which reads like a repair. Now `scan_steps.identity` holds who a step runs as
+  (migration 0023, one column, no data moved). `stepMissing` in `lib/engine/diff.ts` judges a sighting by the
+  step of its reader, and a sign-in step that failed means nothing was looked for as that person, also by a step
+  for everybody such as `access`. It holds for the comparison of scans, for a retest and for the attack paths
+  (`ranAs`, read by `lib/scan/paths.ts`). Steps stored before the migration have no reader and are judged by
+  the tool alone, as before. Six unit tests in `tests/unit/diff.test.ts`; the suite has 1,400 tests.
+  Through the interface: the password of alice was changed at the target, and a retest of her locker, which bob
+  can read, said "The retest did not look for it: it did not sign in as alice. It says nothing about the
+  finding." The access step ran to its end with bob alone, so by the old rule it would have said "not seen".
+- **Run on Deep.** New file `tests/e2e/phase5-retest-rest.spec.ts`. A reflected script that only ZAP's active scan
+  finds, on a Deep target: the page says before the button that the active scan runs, the step is "passive, then
+  active", the app received the crafted request, and the finding was seen again. 1.4 minutes on this small app.
+- **Run for `gitleaks`, `testssl` and `httpx`.** In the same file. A key in the source: `gitleaks` alone, no
+  request to the target, seen again, and not seen in a repository without the key; 7 seconds each, and the key is
+  in nothing a retest stored. A certificate finding on a target over https: the crawl and `testssl`, seen again,
+  2.3 minutes. A Server header that `httpx` reported: the crawl alone, since the probe is its first step, seen
+  again, 1.2 minutes.
+
 ### What it still cannot do
 
-- **Not run on Deep.** That ZAP's active scan and all of nuclei's templates run in a retest follows from the plan
-  and is covered by unit tests. No retest was run on a Deep target.
-- **Not run for `gitleaks`, `testssl` and `httpx` findings** through the interface. They are in the table and in
-  the unit tests of the plan.
-- **A signed-in retest is slow.** Each identity is crawled again, which was most of the four to five minutes.
+- **A signed-in retest is slow.** Each identity is crawled again, which was most of the four to five minutes. It
+  was left: a retest that crawls less hands its steps less than a scan does, and "not seen" would no longer mean
+  what it means for a scan.
 - **It still looks for every finding of its steps.** A retest of an access finding that no longer sees the other
-  access findings changes what their attack paths say, as a scan would: a path can go to "not proven".
-- **Whether somebody was really signed in is known from the steps, not from the list of identities.** A signed-in
-  step that could not run is "not looked for". But when the same step also ran as a visitor and ended, the
-  comparison counts the step as done. That is the rule of the comparison of scans too, and it was not changed.
+  access findings changes what their attack paths say, as a scan would: a path can say that it may be closed. That
+  is true of what the retest saw, so it was left. The sentence of the path says "the last scan that looked" where
+  it was a retest.
+- **A step with one run for everybody is judged as a whole.** When the access step ran with bob alone because the
+  sign-in of alice failed, that is known from the sign-in step alone. Whether a session that was made held to
+  the end of such a step is not read by the comparison.
 - **A source retest reads the folder, not what is deployed.** The page says so.
+- **Deep was run on a small app.** On Juice Shop the active scan took up to 17 minutes in a scan, and a retest
+  there was not run.
 - **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.

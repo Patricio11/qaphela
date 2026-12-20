@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareScans, CRAWL, HANDED_THE_CRAWL, MOST_PLACES, placeAsked, placeOf, placesAsked, sayCompared, sayNeedsALook, type ScanSeen, SECOND_LOOK, type Sighting, whyNotLooked } from "@/lib/engine/diff";
+import { compareScans, CRAWL, HANDED_THE_CRAWL, MOST_PLACES, placeAsked, placeOf, placesAsked, sayCompared, sayNeedsALook, type ScanSeen, ranAs, SECOND_LOOK, type Sighting, type StepRan, whyNotLooked } from "@/lib/engine/diff";
 
 const saw = (findingId: string, step: string | null = "nuclei", identity: string | null = null): Sighting => ({ findingId, step, identity });
 const scan = (id: string, sightings: Sighting[], done: string[] = ["httpx", "nuclei", "zap", "access", "verify"], identities: string[] = ["alice", "bob"]): ScanSeen => ({ id, sightings, done, identities });
@@ -127,6 +127,58 @@ describe("not seen again is said only when the scan looked", () => {
     // Seen by a visitor too: the people who also saw it still have to be there, since what each saw was reported.
     expect(whyNotLooked([saw("f", "access", null), saw("f", "access", "bob")], now(["access"], []))).toBe("This scan did not look for it: it did not sign in as bob.");
     expect(whyNotLooked([saw("f", "access", null)], now(["access"], []))).toBeNull();
+  });
+
+  describe("where it is known who each step ran as, a finding is judged by the step of its reader", () => {
+    const step = (tool: string, identity: string | null = null, done = true): StepRan => ({ tool, identity, done });
+    const signedIn = [step("sign-in", "alice"), step("sign-in", "bob")];
+    const withSteps = (ran: StepRan[], identities: string[] = ["alice", "bob"]) => ({ done: [...new Set(ran.filter((one) => one.done).map((one) => one.tool))], identities, ran });
+
+    it("ZAP as a visitor that finished says nothing of what ZAP as alice saw", () => {
+      const ran = [...signedIn, step("zap"), step("zap", "alice", false), step("zap", "bob")];
+      expect(whyNotLooked([saw("f", "zap", "alice")], withSteps(ran))).toBe("This scan did not look for it: its step zap as alice did not run, or not to its end.");
+      expect(whyNotLooked([saw("f", "zap", "bob")], withSteps(ran))).toBeNull();
+      expect(whyNotLooked([saw("f", "zap")], withSteps(ran))).toBeNull();
+      // By the name of the tool alone, the scan would have been said to have looked.
+      expect(whyNotLooked([saw("f", "zap", "alice")], { done: ["zap"], identities: ["alice", "bob"] })).toBeNull();
+    });
+
+    it("and ZAP as alice that finished says nothing of what a visitor's ZAP saw", () => {
+      const ran = [...signedIn, step("zap", null, false), step("zap", "alice")];
+      expect(whyNotLooked([saw("f", "zap")], withSteps(ran))).toBe("This scan did not look for it: its step zap did not run, or not to its end.");
+      expect(whyNotLooked([saw("f", "zap", "alice")], withSteps(ran))).toBeNull();
+    });
+
+    it("a sign-in that did not work is said, once, and not the steps behind it too", () => {
+      const ran = [step("sign-in", "alice", false), step("sign-in", "bob"), step("zap"), step("zap", "alice", false), step("zap", "bob"), step("access"), step("session", "alice", false), step("session", "bob")];
+      expect(whyNotLooked([saw("f", "zap", "alice")], withSteps(ran))).toBe("This scan did not look for it: it did not sign in as alice.");
+      // The access step ran to its end, for everybody. It did not have alice.
+      expect(whyNotLooked([saw("f", "access", "alice")], withSteps(ran))).toBe("This scan did not look for it: it did not sign in as alice.");
+      expect(whyNotLooked([saw("f", "access", "bob")], withSteps(ran))).toBeNull();
+      expect(whyNotLooked([saw("f", "session", "alice"), saw("f", "nuclei")], withSteps(ran))).toBe("This scan did not look for it: its step nuclei did not run, or not to its end, and it did not sign in as alice.");
+    });
+
+    it("a step for everybody is judged by that one step", () => {
+      expect(whyNotLooked([saw("f", "access", "alice"), saw("f", "headers", "bob")], withSteps([...signedIn, step("access"), step("headers")]))).toBeNull();
+      expect(whyNotLooked([saw("f", "access", "alice")], withSteps([...signedIn, step("access", null, false)]))).toBe("This scan did not look for it: its step access did not run, or not to its end.");
+      expect(whyNotLooked([saw("f", "access", "alice")], withSteps([...signedIn]))).toBe("This scan did not look for it: its step access did not run, or not to its end.");
+    });
+
+    it("the steps of a scan stored before the reader was kept are judged by the tool, as before", () => {
+      const old = [step("sign-in"), step("sign-in"), step("zap"), step("zap", null, false), step("session", null, false), step("session")];
+      expect(whyNotLooked([saw("f", "zap", "alice")], withSteps(old))).toBeNull();
+      expect(whyNotLooked([saw("f", "session", "bob")], withSteps(old))).toBeNull();
+      expect(whyNotLooked([saw("f", "nuclei", "bob")], withSteps(old))).toBe("This scan did not look for it: its step nuclei did not run, or not to its end.");
+    });
+
+    it("the attack paths ask the same of each later run", () => {
+      const ran = [step("sign-in", "alice", false), step("sign-in", "bob"), step("access"), step("zap"), step("zap", "bob", false)];
+      expect(ranAs(ran, "access", "bob")).toBe(true);
+      expect(ranAs(ran, "access", "alice")).toBe(false);
+      expect(ranAs(ran, "zap", null)).toBe(true);
+      expect(ranAs(ran, "zap", "bob")).toBe(false);
+      expect(ranAs(ran, "nuclei", null)).toBe(false);
+    });
   });
 
   it("both reasons are given together", () => {

@@ -143,7 +143,7 @@ function retestTools(retest: NonNullable<ScanConfig["retest"]>): Set<string> {
 
 /** The steps of a scan as the scan page lists them, the proxy first. */
 export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1] = {}): StepPlan[] {
-  return [PROXY_STEP, ...planFor(profile, config).map(({ tool, title, imageRef }) => ({ tool, title, imageRef }))];
+  return [PROXY_STEP, ...planFor(profile, config).map(({ tool, title, imageRef, identity }) => ({ tool, title, imageRef, ...(identity ? { runsAs: identity.label } : {}) }))];
 }
 
 /** Every image a scan on this profile needs, each once. A retest needs those of its own steps only. */

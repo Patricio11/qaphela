@@ -42,11 +42,24 @@ export interface Sighting {
   identity: string | null;
 }
 
+/** One step of a scan: its tool, who it ran as, and whether it ran to its end. */
+export interface StepRan {
+  tool: string;
+  /** The label of the identity it ran as. Null: as a visitor, for everybody at once, or it is not known. */
+  identity: string | null;
+  done: boolean;
+}
+
 export interface ScanSeen {
   id: string;
   sightings: Sighting[];
   /** The tools of the steps that ran to their end. */
   done: string[];
+  /**
+   * Every step of the scan, with who it ran as. Where it is here, a finding is judged by the step of
+   * the reader who saw it (`stepMissing`), and not by the name of the tool alone.
+   */
+  ran?: StepRan[];
   /** The labels of the identities the scan signed in as. */
   identities: string[];
   /**
@@ -124,6 +137,35 @@ export const SECOND_LOOK = "verify";
 const each = (ids: Iterable<string>): string[] => [...new Set(ids)].sort();
 const list = (words: string[]): string => (words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
+/** True when the scan tried to sign in as `label` and that step did not run to its end. */
+const signInFailed = (ran: StepRan[] | undefined, label: string): boolean => ran?.some((one) => one.tool === "sign-in" && one.identity === label && !one.done) ?? false;
+
+/**
+ * The step that would see this sighting again, when it did not run to its end in a scan with these
+ * steps. Null: it ran.
+ *
+ * A tool that has a step for the very reader is judged by that step: ZAP as a visitor that finished
+ * says nothing of what ZAP signed in as alice would have seen, and the other way round. A tool with
+ * one step for everybody (the access step, the headers step) is judged by that one. The steps of a
+ * scan stored before the reader of a step was kept all have none, and are judged by the tool alone.
+ */
+function stepMissing(ran: StepRan[], sighting: { step: string; identity: string | null }): string | null {
+  const ofTool = ran.filter((one) => one.tool === sighting.step);
+  const own = ofTool.filter((one) => one.identity === sighting.identity);
+  if (own.length > 0) return own.some((one) => one.done) ? null : sighting.identity === null ? sighting.step : `${sighting.step} as ${sighting.identity}`;
+  // No step for this very reader: the step for everybody, or, for a sighting as a visitor, any step of the tool.
+  return ofTool.some((one) => one.done && (one.identity === null || sighting.identity === null)) ? null : sighting.step;
+}
+
+/**
+ * Whether a scan with these steps looked, with `tool`, for what was seen as `identity`: the step for
+ * that reader ran to its end, and the sign-in of the reader worked. For the attack paths
+ * (`lib/scan/paths.ts`), which ask it of each later run of a target.
+ */
+export function ranAs(ran: StepRan[], tool: string, identity: string | null): boolean {
+  return stepMissing(ran, { step: tool, identity }) === null && (identity === null || !signInFailed(ran, identity));
+}
+
 /**
  * Why `scan` says nothing about a finding that these sightings of the scan before reported. Null when
  * it looked: every step that reported it ran to its end, with everybody signed in who saw it then.
@@ -135,12 +177,17 @@ const list = (words: string[]): string => (words.length <= 1 ? (words[0] ?? "") 
  * step did not ask at that place then either (the place of a finding is not always an address that was
  * asked for), nothing is concluded from the place.
  */
-export function whyNotLooked(reported: Sighting[], scan: Pick<ScanSeen, "done" | "identities" | "asked">, where?: { place: string; then: ScanSeen["asked"] }): string | null {
+export function whyNotLooked(reported: Sighting[], scan: Pick<ScanSeen, "done" | "identities" | "asked" | "ran">, where?: { place: string; then: ScanSeen["asked"] }): string | null {
   const own = reported.filter((one) => one.step !== SECOND_LOOK);
   // Only the second look saw it, or nothing is known of who did: nothing says that this scan looked.
   if (own.length === 0 || own.some((one) => one.step === null)) return "Which step reported it before is not known any more, so nothing says that this scan looked for it.";
-  const steps = each(own.map((one) => one.step as string)).filter((step) => !scan.done.includes(step));
-  const people = each(own.flatMap((one) => (one.identity === null ? [] : [one.identity]))).filter((label) => !scan.identities.includes(label));
+  // Not signed in as somebody who saw it: the scan has no such identity, or its sign-in did not work.
+  const people = each(own.flatMap((one) => (one.identity === null ? [] : [one.identity]))).filter((label) => !scan.identities.includes(label) || signInFailed(scan.ran, label));
+  const { ran } = scan;
+  const steps = ran
+    ? // Nothing more is said of the step of a reader the scan was not signed in as: that is said by itself.
+      each(own.flatMap((one) => (one.identity !== null && people.includes(one.identity) && ran.some((step) => step.tool === one.step && step.identity === one.identity) ? [] : [stepMissing(ran, { step: one.step as string, identity: one.identity })])).flatMap((step) => (step === null ? [] : [step])))
+    : each(own.map((one) => one.step as string)).filter((step) => !scan.done.includes(step));
   // The crawl of this scan: known when the places of each of its steps that ran were kept.
   const crawlKnown = CRAWL.every((step) => !scan.done.includes(step) || scan.asked?.has(step));
   const crawlReached = where !== undefined && CRAWL.some((step) => scan.asked?.get(step)?.has(where.place));

@@ -45,7 +45,7 @@ export const MOST_EARLIER = 20;
 
 /**
  * What the scans saw, as the engine reads it: each observation with the tool of the step that stored
- * it, the steps that ran to their end, and where those steps asked, as far as `places` goes. Three
+ * it, the steps that ran to their end and who each ran as, and where those steps asked, as far as `places` goes. Three
  * queries for all the scans together.
  */
 export async function seenBy(db: Db, list: { id: string; identities: string[] }[], places: string[]): Promise<ScanSeen[]> {
@@ -53,19 +53,21 @@ export async function seenBy(db: Db, list: { id: string; identities: string[] }[
   if (ids.length === 0) return [];
   const [sightings, steps, asked] = await Promise.all([
     db.select({ scanId: observations.scanId, findingId: observations.findingId, step: scanSteps.tool, identity: observations.identity }).from(observations).leftJoin(scanSteps, eq(scanSteps.id, observations.stepId)).where(inArray(observations.scanId, ids)),
-    db.select({ scanId: scanSteps.scanId, tool: scanSteps.tool, places: scanSteps.places }).from(scanSteps).where(and(inArray(scanSteps.scanId, ids), eq(scanSteps.status, "done"))),
+    db.select({ scanId: scanSteps.scanId, tool: scanSteps.tool, identity: scanSteps.identity, status: scanSteps.status, places: scanSteps.places }).from(scanSteps).where(inArray(scanSteps.scanId, ids)),
     places.length === 0
       ? []
       : db.select({ scanId: scanStepPlaces.scanId, tool: scanSteps.tool, place: scanStepPlaces.place }).from(scanStepPlaces).innerJoin(scanSteps, eq(scanSteps.id, scanStepPlaces.stepId)).where(and(inArray(scanStepPlaces.scanId, ids), inArray(scanStepPlaces.place, places), eq(scanSteps.status, "done"))),
   ]);
   return list.map((scan) => {
-    const done = steps.filter((one) => one.scanId === scan.id);
+    const all = steps.filter((one) => one.scanId === scan.id);
+    const done = all.filter((one) => one.status === "done");
     // Known of a tool only when the places of every step of it were kept.
     const known = [...new Set(done.map((one) => one.tool))].filter((tool) => done.every((one) => one.tool !== tool || one.places !== null));
     return {
       id: scan.id,
       sightings: sightings.filter((one) => one.scanId === scan.id).map((one) => ({ findingId: one.findingId, step: one.step, identity: one.identity })),
       done: [...new Set(done.map((one) => one.tool))],
+      ran: all.map((one) => ({ tool: one.tool, identity: one.identity, done: one.status === "done" })),
       identities: scan.identities,
       asked: new Map(known.map((tool) => [tool, new Set(asked.filter((one) => one.scanId === scan.id && one.tool === tool).map((one) => one.place))])),
     };
