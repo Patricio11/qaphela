@@ -243,7 +243,9 @@ login screen until Phase 11.
   (`lib/runners/framework.ts`, run by the step `config`). Built and approved 2026-12-20: middleware that
   does not cover a route (`lib/engine/middleware-gap.ts`, the step `routes`). Built and approved
   2026-12-20: the same comparison for Laravel (`lib/engine/laravel-gap.ts`), one step into a function that a
-  route calls, and the conditions of a middleware. Not built: 6B.
+  route calls, and the conditions of a middleware. Built 2026-12-20, approved 2026-12-21: the part of 6B that
+  only reads, the scripts of a payment page (`lib/engine/payment-page.ts`, the step `payment-pages`). Not
+  built: the rest of 6B, which needs the stand-in provider.
   To know before changing it:
   - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
     what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.

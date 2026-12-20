@@ -1165,9 +1165,11 @@ holds:
   call;
 - card numbers are the published test numbers, and no other number is accepted in a recipe.
 
-- [ ] **Reading only, for any payment target:** the list of scripts on a payment page, where each comes
+- [x] **Reading only, for any payment target:** the list of scripts on a payment page, where each comes
       from and whether it can be changed unseen, and what changed since the last scan (PCI DSS 6.4.3 and
       11.6.1 ask for this). A payment page over plain HTTP. A secret key in a script (4A).
+      *Built 2026-12-20, approved 2026-12-21: the step `payment-pages` (`lib/engine/payment-page.ts`). The
+      page is read as HTML and not run, so a script that another script adds is not in the list.*
 - [ ] **The provider's message (webhook):** without a signature, with a wrong one, with a right one over
       a changed body, an old one, and the same one twice.
 - [ ] **The amount:** changed in the browser's request, negative, zero, with more decimals, in another

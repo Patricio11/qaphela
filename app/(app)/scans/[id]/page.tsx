@@ -24,6 +24,7 @@ import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { allowancesOf } from "@/lib/scan/allowances";
 import { marksOfProject } from "@/lib/targets/labels";
 import { packSentences, sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
+import { sayScript } from "@/lib/engine/payment-page";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
 import { changesOfScan, requestsOfScan } from "@/lib/writes/changes";
@@ -213,6 +214,42 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                         </li>
                       ))}
                     </ul>
+                  )}
+                </dd>
+              </>
+            ) : null}
+            {scan.summary?.payment ? (
+              <>
+                <dt className="text-ink-3">Payment pages</dt>
+                <dd className="break-words">
+                  {scan.summary.payment.pages.length === 0 ? (
+                    <p>None of the {scan.summary.payment.read} pages that were read has a card field, or a script, frame or form of a payment provider.</p>
+                  ) : (
+                    <>
+                      <p>
+                        The scripts that each payment page loads, as its HTML names them. The pages were not run, so a script that another script adds is not here.{" "}
+                        {scan.summary.payment.compared ? "The list was compared with the one of the scan before." : "No scan before this one kept such a list, so nothing was compared."}
+                      </p>
+                      <ul aria-label="Payment pages and their scripts" className="mt-1 space-y-2">
+                        {scan.summary.payment.pages.map((page) => (
+                          <li key={`${page.as ?? ""} ${page.url}`}>
+                            <p>
+                              {page.url}
+                              {page.as ? `, read as ${page.as}` : ""}. {page.why.join(" ")}
+                            </p>
+                            {page.scripts.length === 0 ? (
+                              <p className="text-ink-3">It loads no script.</p>
+                            ) : (
+                              <ul aria-label={`Scripts of ${page.url}`} className="ml-4 list-disc text-ink-2">
+                                {page.scripts.map((script, at) => (
+                                  <li key={at}>{sayScript(script)}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
                   )}
                 </dd>
               </>

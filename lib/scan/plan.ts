@@ -10,6 +10,7 @@ import { changeTemplatesStep } from "./tools/change-templates";
 import { osvStep, syftStep, trivyStep } from "./tools/deps";
 import { configStep } from "./tools/config";
 import { exposureStep } from "./tools/exposure";
+import { paymentPagesStep } from "./tools/payment";
 import { gitleaksStep, scriptSecretsStep } from "./tools/secrets";
 import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
@@ -135,10 +136,11 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
   const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
+  const payment: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "payment-pages", title: "List the scripts of the payment pages, and what changed since the last scan", imageRef: IMAGES.egressProxy.ref, critical: false, run: paymentPagesStep }] : [];
   const exposure: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "exposure", title: "Look at what a visitor is handed for personal, financial, credential and internal information", imageRef: IMAGES.egressProxy.ref, critical: false, run: exposureStep }] : [];
   // After every scanner: it tests again what they reported. Before the templates that change the target.
   const verify: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "verify", title: "Test again, by a second method, what the scanners reported", imageRef: IMAGES.katana.ref, critical: false, run: verifyStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...writes, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
+  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...writes, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
 }
 
 /** The tools of the steps a retest keeps of a scan's plan. No crawl when it only reads the source. */

@@ -364,7 +364,7 @@ describe("a step that ran to its end without asking at the place did not look", 
   it("the steps named as working from the crawl are the ones whose code reads what the crawl reached", async () => {
     const { readdirSync, readFileSync } = await import("node:fs");
     // The file of a step, and the name of the step where the two differ.
-    const NAMES: Record<string, string> = { secrets: "gitleaks-scripts" };
+    const NAMES: Record<string, string> = { secrets: "gitleaks-scripts", payment: "payment-pages" };
     const reads = readdirSync("lib/scan/tools")
       .filter((file) => /state\.(siteMap|reached)\b/.test(readFileSync(`lib/scan/tools/${file}`, "utf8")))
       .map((file) => file.replace(/\.ts$/, ""))

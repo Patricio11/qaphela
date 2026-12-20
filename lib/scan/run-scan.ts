@@ -560,7 +560,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     const cancelled = abort.signal.aborted;
     // A retest asks at one address, so what it did not ask for says nothing.
     if (source && state.source && state.source.routes.length > 0 && !scan.config?.retest) source = { ...source, tested: testedRoutes(state.source.routes, egress) };
-    let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}), ...(state.packs ? { packs: state.packs } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}), ...(state.packs ? { packs: state.packs } : {}), ...(state.payment ? { payment: state.payment } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);

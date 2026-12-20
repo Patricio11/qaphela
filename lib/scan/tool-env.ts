@@ -1,5 +1,5 @@
 import type Docker from "dockerode";
-import type { IdentityRef, PackRun, ScanConfig } from "@/db/schema";
+import type { IdentityRef, PackRun, PaymentRun, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { ImportIndex } from "@/lib/engine/imports";
@@ -63,6 +63,8 @@ export interface ScanState {
   seen?: { technologies: string[]; headers: Record<string, string> };
   /** The framework packs that the source rules ran with, and why each was picked. Absent: the step did not run. */
   packs?: PackRun[];
+  /** The payment pages of the target with their scripts, where the step for them ran. */
+  payment?: PaymentRun;
   /** The packs that fit this scan, worked out once by the first step that asks (lib/scan/stack.ts). */
   stack?: Promise<PickedPack[]>;
 }

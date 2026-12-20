@@ -281,3 +281,74 @@ Four of these five were taken up after this part was approved. See the next part
 - **The Laravel comparison was measured on the planted folder only.** No Laravel application is on this
   machine.
 - **Route files that a package adds** are not in the list, as in 3F.
+
+## 6B, the part that only reads: the scripts of a payment page (built 2026-12-20, approved 2026-12-21)
+
+### What was decided
+
+- **This part needs no payment to be made, so it runs for any target.** It is a step of its own,
+  `payment-pages`, on Standard and Deep. It sends reads only, through the proxy, and the step fails loudly
+  if anything else left. The other parts of 6B change something and wait for the stand-in provider.
+- **What counts as a payment page is read from the page.** A field for a card number or its security code,
+  or a script, a frame or a form of a payment provider. The providers are a table of hosts that a person
+  wrote. An address that names a payment (`/pay/1001`) counts only with a form on the page, and a finding
+  that rests on the address alone is low sure.
+- **Every script is listed with who serves it and whether it can be changed unseen.** The target's own, a
+  payment provider's, another party's, or written in the page. A script of another party without a hash in
+  `integrity` can be changed by whoever serves it, and no browser would notice. That is the finding: Medium
+  where a card is typed on the page itself, Low where it is typed in a frame of the provider. A provider's
+  own script is not reported: the provider is trusted with the card anyway.
+- **What changed since the last scan is a finding of its own, rated Info.** A changed script is what a
+  release looks like and what a planted script looks like, and a scan cannot tell which. PCI DSS 11.6.1
+  asks that it is noticed and looked at, so a person is told and says which it was.
+- **To know that a script changed, the scan keeps a short hash of it, never the script.** Of a script the
+  target serves, by one read. Of a script in the page, from the page. A script of another party is not
+  asked for: it is outside the scope.
+- **A script that carries a token differs on every load.** Each payment page is read twice. A script in
+  the page that is not the same both times is listed as such and left out of the comparison.
+- **A payment page without encryption is High, and Info on a local address,** as the checks of the setup
+  rate a development copy.
+- **Many addresses of one route are one page.** `/pay/1001` and `/pay/1002` are listed once.
+- **ZAP says a part of this too.** Its rule for a script without a hash stands behind ours where both are
+  about the same page, by a line of the table of one weakness.
+
+### What was built
+
+- `lib/engine/payment-page.ts`, pure: the signs of a payment page, the scripts of a page, the comparison
+  with the scan before, and the three findings (`script-not-pinned`, `plain-http`, `scripts-changed`).
+- `lib/runners/payment.ts`: which pages are read (at most 40, those whose address names a payment first),
+  the second read, and the read of each script of the target.
+- `lib/scan/tools/payment.ts`: the step. It finds the list of the last scan of the target that kept one.
+- The list is kept in the summary of the scan (`payment`) and shown on the scan page under "Payment pages".
+- A secret key in a script is found since 4A by the step `gitleaks-scripts`, on every page.
+
+### How it was proven
+
+- Planted in `tests/fixtures/payment-app.mjs`: a checkout with card fields and a loose script, the same
+  with the card in a frame and the script pinned, a route that only its address marks, a page that is no
+  payment page, and a release that changes one script and adds one.
+- `tests/unit/payment-pages.test.ts`, 22 tests. One of them found a mistake in the first version: a field
+  named `discard_number` was read as a card field.
+- `tests/e2e/phase6b-payment-pages.spec.ts`, with the worker, 2 passed: the first scan listed three payment
+  pages and reported exactly the five planted answers, only reads reached the shop, and no request to the
+  other party's host was let through. After the release the second scan reported the change on `/checkout`
+  and nothing else new.
+- `npm run check`: 74 files, 1,590 tests, lint and build.
+- Run again with the new step in every scan: `phase6-packs`, `phase6-live`, `phase5-same-weakness` and
+  `phase4b-known-answers` (10 passed).
+
+### What it still cannot do
+
+- **The page is not run.** A script that another script adds while the page runs is not in the list. Many
+  shops load the provider's script that way. Running the page in the browser image and listing what it
+  really loads is the next step for this part.
+- **A script of another party is not read,** so a change of what it says is not seen. Only that it is new,
+  gone, or pinned.
+- **Whether a Content-Security-Policy keeps other scripts out is not weighed here.** The header check
+  reports a missing policy for the site.
+- **A payment page that the crawl did not reach is not listed,** and of more than 40 pages only the first
+  40 are read.
+- **The list of providers is short** and leans to the ones used in South Africa and the large ones.
+- **Not measured on a real payment page.** Planted pages only.
+- **The rest of 6B is not built:** the provider's message, the amount, the return page, twice at once,
+  whose payment, the stand-in provider and the two copies of a payment app.

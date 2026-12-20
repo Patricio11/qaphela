@@ -211,6 +211,7 @@ const HOW: Record<string, (rule: string) => string> = {
   trivy: () => `Trivy read the packages and the configuration files of the project's source and compared them with a database of known vulnerabilities. ${NOTHING_SENT}`,
   "osv-scanner": () => `OSV-Scanner read the packages of the project's source and compared them with the OSV database. ${NOTHING_SENT}`,
   gitleaks: () => "gitleaks read text for the forms of known secrets: the project's source and its history, or the scripts that the target sends to a browser.",
+  "payment-pages": () => `${OWN} check read the HTML of the payment pages that the crawl reached, twice, and the scripts that the target serves for them. The pages were not run, and only reads were sent.`,
   routes: () => `${OWN} check compared the routes of the project's source with the middleware that runs before them, and read the code of the routes as text. ${NOTHING_SENT}`,
   opengrep: (rule) =>
     /^(next|laravel)-/.test(rule)

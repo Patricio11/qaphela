@@ -42,6 +42,7 @@ import type {
   Verification,
 } from "@/lib/engine/types";
 import type { LabelKind } from "@/lib/engine/impact";
+import type { PaymentPage } from "@/lib/engine/payment-page";
 import type { RoleReport } from "@/lib/engine/roles";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
@@ -187,7 +188,11 @@ export type ScanSummary = {
   roles?: RoleReport[];
   /** The framework packs whose checks ran, and the signs by which each was picked (lib/engine/stack.ts). Empty: no sign of a framework that has a pack. Absent: the step did not run, or the scan is from before there were packs. */
   packs?: PackRun[];
+  /** The payment pages of the target and their scripts (lib/engine/payment-page.ts). Absent: the step did not run, or the scan is from before there was one. */
+  payment?: PaymentRun;
 };
+/** `read`: how many pages were read for the signs of a payment page. `compared`: a scan before this one had kept a list to compare with. */
+export type PaymentRun = { pages: PaymentPage[]; read: number; compared: boolean };
 /** `rules`: how many rules of the pack read the source, and `found`: how many places they reported. Absent: the source was not read. `live`: how many of its checks asked the running target, and how many found something. Absent: they did not run. */
 export type PackRun = { pack: string; label: string; why: string[]; rules?: number; found?: number; live?: { checks: number; found: number } };
 /** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */

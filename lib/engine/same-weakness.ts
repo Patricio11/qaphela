@@ -22,6 +22,8 @@ const RANK: Record<string, number> = {
   headers: 0,
   session: 0,
   config: 0,
+  // It knows that the page is a payment page, and names every such script of it.
+  "payment-pages": 0,
   // ZAP names the address and the parameter.
   zap: 1,
   httpx: 2,
@@ -61,6 +63,7 @@ export const LINES: readonly Line[] = [
   { weakness: "env-file", label: "a file of settings can be downloaded", same: "route", rules: ["config:env-file", "zap:40034", "zap:40035"] },
   { weakness: "laravel-debug", label: "Laravel in debug mode", same: "site", rules: ["config:laravel-debug", "nuclei:laravel-debug-enabled"] },
   { weakness: "next-handler-open", label: "a route handler that changes something without a check of the caller", same: "file", rules: ["routes:next-middleware-gap", "opengrep:next-handler-without-check"] },
+  { weakness: "script-not-pinned", label: "a script of another party that the page names no hash of", same: "route", rules: ["payment-pages:script-not-pinned", "zap:90003"] },
   { weakness: "directory-listing", label: "a folder lists its files", same: "route", rules: ["config:directory-listing", "zap:10033", "zap:0"] },
 ];
 

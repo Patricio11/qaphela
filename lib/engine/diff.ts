@@ -31,7 +31,7 @@ export const CRAWL = ["httpx", "katana"];
  * templates: it looked at a place only when it asked there itself. A new step is not named here
  * until a person adds it, and until then the stricter rule holds for it.
  */
-export const HANDED_THE_CRAWL = ["access", "config", "exposure", "gitleaks-scripts", "headers", "oob", "schemathesis", "zap"];
+export const HANDED_THE_CRAWL = ["access", "config", "exposure", "gitleaks-scripts", "headers", "oob", "payment-pages", "schemathesis", "zap"];
 
 /** One tool saying one thing in one scan, as far as the comparison reads it. */
 export interface Sighting {
