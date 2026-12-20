@@ -104,11 +104,13 @@ export interface PlannedStep extends StepPlan {
  */
 export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
   // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
-  // It signs in only as the people it names, and never writes: no recipe, recovery check or template is passed on.
+  // It signs in only as the people it names. A recipe, the recovery check or a template is passed on only for a step
+  // that the retest names: a retest of a step that reads changes nothing, whatever else its configuration holds.
   if (config.retest) {
     const { signIn = [] } = config.retest;
     const kept = retestTools(config.retest);
-    return planFor(profile, { identities: (config.identities ?? []).filter((identity) => signIn.includes(identity.label)) }).filter((step) => kept.has(step.tool));
+    const changes = { ...(kept.has("writes") && config.writeRecipes ? { writeRecipes: config.writeRecipes } : {}), ...(kept.has("recovery") && config.recovery ? { recovery: config.recovery } : {}), ...(kept.has("change-templates") && config.changeTemplates ? { changeTemplates: config.changeTemplates } : {}) };
+    return planFor(profile, { identities: (config.identities ?? []).filter((identity) => signIn.includes(identity.label)), ...changes }).filter((step) => kept.has(step.tool));
   }
   const { identities = [] } = config;
   const anonymous = (heavy: boolean) => toolsFor(profile).filter((tool) => HEAVY.has(tool.tool) === heavy).map((tool): PlannedStep => ({ tool: tool.tool, title: tool.title(profile), imageRef: tool.image.ref, critical: tool.critical, run: tool.run }));
@@ -151,6 +153,8 @@ export function imagesFor(profile: Profile, config: Pick<ScanConfig, "retest"> =
   const images = new Map<string, PinnedImage>([[IMAGES.egressProxy.key, IMAGES.egressProxy]]);
   const kept = config.retest ? retestTools(config.retest) : null;
   for (const tool of toolsFor(profile)) if (!kept || kept.has(tool.tool)) images.set(tool.image.key, tool.image);
+  // The templates that change the target run in the image of nuclei, which a retest of them alone would not have.
+  if (kept?.has("change-templates")) images.set(IMAGES.nuclei.key, IMAGES.nuclei);
   return [...images.values()];
 }
 

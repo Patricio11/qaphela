@@ -1,7 +1,9 @@
-# Phase 5 in progress: verification, attack paths and risk scoring
+# Phase 5 complete: verification, attack paths and risk scoring
 
-Phase 5 is built after Phase 4A and before 4B (ROADMAP.md). Its goal: turn what many tools say into one clean,
-proven, ranked list, and show how the findings connect. This page records each item as it is built.
+Completed 2026-12-20. Phase 5 was built after Phase 4A and before 4B (ROADMAP.md). Its goal: turn what many tools
+say into one clean, proven, ranked list, and show how the findings connect. This page records each item as it
+was built, in that order. The last section, "Where Phase 5 ends", says what was decided at the end, what was run
+on the final code, and every limit that is left.
 
 ## One weakness that several tools reported (built and approved 2026-12-18)
 
@@ -1485,7 +1487,7 @@ runs in a page of an origin, and a session of an origin that stands in a cookie.
   in `persist.ts`: 5 passed, 23.5 minutes.
 - Not run again: the other end-to-end files of Phases 1 to 5.
 
-## Attack paths: being signed in, the source, and an address (built 2026-12-20, waiting for review)
+## Attack paths: being signed in, the source, and an address (built 2026-12-20, approved 2026-12-20)
 
 A path could be joined through three kinds of thing. This part adds three, and with them findings that were
 alone before: a key in the source, a fault of the API, a record that only opens signed in.
@@ -1541,7 +1543,7 @@ alone before: a key in the source, a fault of the API, a record that only opens 
 - **nuclei's findings still declare little:** only its rule for the `.git` folder.
 - **A reachable address inside a network** (what a server fetches for an attacker) is not a kind.
 
-## A missing link is tested by the verification stage (built 2026-12-20, waiting for review)
+## A missing link is tested by the verification stage (built 2026-12-20, approved 2026-12-20)
 
 The roadmap: "a missing link can be sent back to verification as a test, inside the same scope and profile".
 
@@ -1597,7 +1599,7 @@ The roadmap: "a missing link can be sent back to verification as a test, inside 
 - **A test is run in the scan that sees both findings.** A link between findings of two scans is not tested
   until one scan sees both.
 
-## Labels in the list of findings (built 2026-12-20, waiting for review)
+## Labels in the list of findings (built 2026-12-20, approved 2026-12-20)
 
 ### What was decided
 
@@ -1632,7 +1634,7 @@ The roadmap: "a missing link can be sent back to verification as a test, inside 
   a finding that reaches a label can be past the 500 and not shown.
 - **No sort by what a finding reaches.**
 
-## Run on the real targets (2026-12-20, waiting for review)
+## Run on the real targets (2026-12-20, approved 2026-12-20)
 
 Everything of this day was proven on small fixtures. This is what three applications that nobody here wrote for
 the purpose showed. Each ran through the interface, with the worker and Docker.
@@ -1699,3 +1701,135 @@ else.
 - **The other end-to-end files of Phases 1 to 5 were not run again**, beside `phase5-paths-kinds`,
   `phase5-impact`, `crapi` and `juice-shop`. `phase5-paths.spec.ts` was not run after the new facts of the
   access check: its fixture has no session finding, so no new link is expected there, and that was not shown.
+
+## Retest, fourth part: the steps that change the target (built 2026-12-20)
+
+Built under the approval of 2026-12-20 to close the phase with it. Not looked at by the owner yet.
+
+### What was decided
+
+- **A retest of such a step is a scan that changes the target, in everything that matters.** The write tests,
+  the recovery check and the reviewed templates that make or change something can run again for one finding.
+  Nothing about when they may run was made easier for it: a target marked as disposable, a container whose
+  containment was verified not longer than 30 minutes ago, what a person confirmed for the step, and that
+  person's yes for this one retest.
+- **No yes, no retest.** A scan has a way on without the changes: it scans and only reads. A retest of the
+  write tests that does not write would look for nothing, so there is no such half. The dialog has "Do not test
+  again", which starts nothing and is where the keyboard starts, and "Run these tests".
+- **The yes is bound to the whole of what a scan would change.** It carries the same digest as the yes for a
+  scan: the address, the scope, the container, every recipe, the recovery check and every template. So the
+  worker asks its question with the code that a scan runs through, and a change to anything of it ends the
+  yes, also to a part that this retest does not run. That is stricter than it has to be, on purpose.
+- **Only the step that reported the finding runs.** The dialog shows the tests of that step alone, and only
+  those are put into the configuration of the retest. A retest of the write tests runs no recovery check and no
+  template, whatever the target has.
+- **The write tests compare people,** so a retest of them signs in as everybody a scan signs in as.
+
+### What was built
+
+- `lib/engine/retest.ts`: `CHANGES_THE_TARGET`, the three steps. `planRetest` takes them, says in the plan
+  which steps change the target (`changes`), and refuses with a sentence when a scan of the target no longer
+  runs the step: the target is not disposable any more, or what the step works with was removed. `sayRetest`
+  says what each of the three does, and that the retest asks first.
+- `lib/scan/retest.ts`: the plan is made from what a scan of the target would be queued with today.
+  `createRetest` takes the yes. For a step that changes the target it asks what `createScan` asks: the target
+  may be disposable, the recovery check fits, and `approve` says the yes counts. Without a yes it throws. The
+  retest then carries the approval, the mark of a disposable target and only its own recipes, recovery check
+  or templates. A retest that reads carries none of this, whatever was sent with it. The approval is written
+  to the audit log as for a scan, with the finding it belongs to.
+- `lib/scan/plan.ts`: a retest hands a recipe, the recovery check or a template only to a step that it names,
+  and a retest of the templates gets the image of nuclei.
+- `lib/containment/check.ts`: `changeOffer` can be asked for the steps of a retest. It shows their tests and
+  keeps the digest of the whole.
+- The page of a finding: the dialog "This retest changes the target", made of the same parts as the dialog of
+  a scan, with no box ticked beforehand. Where the containment is not checked, not verified or too old, the
+  page says why the retest cannot be started, and has no button.
+- The worker was not changed. Its check of the yes, of the containment and of what was confirmed, the ledger
+  that every change passes before it is sent, and the cleanup of a step are the ones a scan runs through.
+
+### How it was proven
+
+- `tests/unit/retest.test.ts`, 35 tests: the plan for each of the three steps, the two refusals, that a recipe
+  reaches only the step that is named, the image for the templates, and the sentences of the page.
+- `tests/e2e/phase5-retest-changes.spec.ts`, 2 tests, 6.2 minutes, with the worker and a real container on a
+  network that leads nowhere (the copy of the write app with its checks missing):
+  - A scan with a yes finds what the write tests report. The page of such a finding says that the retest
+    changes the target and asks first. The dialog opens with both boxes empty and the keyboard on "Do not test
+    again", one box alone is not enough, and "Do not test again" queues nothing.
+  - Asked without the page, the server refuses three times: no yes, a yes with one box open, a yes to another
+    digest. Nothing is queued and nothing on the target changes.
+  - With the yes the retest runs the proxy, the crawl, the sign-ins and the write tests, and no other step.
+    The target shows more changes than before, every record that was made is removed, the finding is "seen
+    again", the audit log has the approval with the finding and the recipes, and the next retest asks again
+    with empty boxes. No scan container is left.
+  - A retest that was approved and then waited 31 minutes: the worker skips the write tests ("longer than 30
+    minutes"), nothing on the target changes, and the page says that the retest says nothing about the finding.
+  - A check of the containment that is too old: the page says why and has no button, and the server refuses.
+    A target that is no longer disposable: the page says that a scan no longer runs the step.
+
+### What it still cannot do
+
+- **Only the write tests were run again through the interface.** The recovery check and the templates that
+  change the target go the same way in the code and are covered by unit tests of the plan. No retest of
+  either was run against a target.
+- **The yes covers more than runs.** A change to a template ends the yes for a retest of the write tests.
+  A person then opens the page again and reads what is there now.
+- **A retest of the templates runs all approved templates,** not only the one that reported the finding, as
+  every step runs whole in a retest.
+
+## Where Phase 5 ends (2026-12-20)
+
+### What was decided at the end
+
+- **The phase is closed with every item ticked.** What an item could still grow into was moved out and is
+  listed once, under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
+- **Our own conditions and our own browser check stand where the first plan named `sqlmap` and `dalfox`.** The
+  roadmap text and its two tables of tools were changed to what was built.
+- **The labels and the comparison in a report** are written into the first item of Phase 9.
+- **The file is now `PHASE_5_COMPLETE.md`.** It was `PHASE_5_PROGRESS.md` while the phase was open.
+
+### What was planned for the closing and is not built
+
+**The second method for SQL injection, for a parameter inside `LIKE '%...%'`.** It was part of the plan that
+was approved for closing the phase. The assistant that writes this code was stopped by its own safety check
+each time it wrote more forms of an injection condition, three times in all, and was told not to try again.
+`sqlAsks` in `lib/engine/verify.ts` is as it was approved. A person can add the form there: the judging
+(`judgeSql`) does not have to change. Until then a finding in such a parameter gets "could not tell", keeps
+the severity its scanner gave it, and is never called refuted.
+
+### What was run on the final code
+
+- `npm run check`: typecheck, lint, 66 unit test files with 1,478 tests, and the build. All passed.
+- `tests/e2e/phase5-retest-changes.spec.ts`: 2 passed, run again on the final code (4.9 minutes).
+- `tests/e2e/phase3f-containment.spec.ts`: 8 passed (10.2 minutes). The dialog of a scan shares its parts
+  with the new dialog of a retest, so the yes for a scan was run again.
+- `tests/e2e/phase5-retest.spec.ts`: 6 passed (8.7 minutes), after one repair of the test and none of the
+  product. The notice "A scan or a retest of this target is already queued or running." is read out too, so
+  its words are on the page twice for a moment, and the test now takes the first.
+- No scan container was left after any of these.
+
+Not run again for the closing: the other end-to-end files, and crAPI, Juice Shop and the local copy of
+Callpay. Their last runs are in the sections above, with their dates.
+
+### The limits that are left
+
+Each is in the section of its part, under "What it still cannot do". The ones that were moved out of the
+phase are listed once in `ROADMAP.md`, under "Left for later" at the end of Phase 5:
+
+- SQL injection in a parameter inside `LIKE '%...%'` gets "could not tell".
+- Attack paths know six kinds of thing. Not a reachable address inside a network, not a secret that opens
+  something, and of nuclei only what the table names.
+- A link through being signed in is supported at best, by design.
+- The source link test does not look into pack files.
+- A specification that a script builds at run time is not found.
+- The choice of templates by technology covers five products, on Standard.
+- No report shows the labels or the comparison yet. That is Phase 9.
+- CVSS 4.0 and 2.0 vectors are not worked out.
+- The verification stage tests what a scanner reported. What no scanner reports is not looked for.
+- A retest of the recovery check or of the templates that change the target was not run against a target.
+
+### What comes next
+
+Phase 4B, in the build order of the roadmap. First "Correlation through the route inventory": a finding at
+an address is joined to the route in the source that answers it. Beside it, on the local copy of Callpay:
+reading with two test merchants, which is the first scan there that can show an attack path.

@@ -29,12 +29,22 @@ import type { FindingLocation } from "./types";
  * for a target that is on Deep, whose owner agreed to crafted requests when the target was put there.
  *
  * Not here, and why:
- *   writes, recovery,       they change the target. A person approves them for one scan, and a
- *   change-templates        retest asks for no approval.
+ *   writes, recovery,       they change the target. They are run again too, but only with a person's
+ *   change-templates        yes for that one retest (`CHANGES_THE_TARGET`).
  *   verify                  it tests again what the scanners of the same scan reported, and reports
  *                           nothing by itself.
  */
 export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "oob", "osv-scanner", "schemathesis", "session", "testssl", "trivy", "zap"];
+
+/**
+ * The steps that change the target: the write tests, the recovery check and the reviewed templates
+ * that make or change something. A retest runs them under every rule a scan runs them under: a target
+ * marked as disposable, a container whose containment was verified, what a person confirmed for the
+ * step, and that person's yes for this one retest, bound to what was shown. The worker checks all of
+ * it again before the first change. Without the yes nothing is queued: a retest of these has no half
+ * that only reads.
+ */
+export const CHANGES_THE_TARGET = ["change-templates", "recovery", "writes"];
 
 /** The steps that read the source folder and send nothing to the target. A retest of these alone has no crawl. */
 export const READS_THE_SOURCE = ["gitleaks", "osv-scanner", "syft", "trivy"];
@@ -47,7 +57,7 @@ export const READS_THE_SOURCE = ["gitleaks", "osv-scanner", "syft", "trivy"];
 export const RUNS_WITH: Readonly<Record<string, readonly string[]>> = { "osv-scanner": ["trivy"], session: ["access"] };
 
 /** The steps that compare people with each other. For these a retest signs in as everybody a scan signs in as. */
-export const COMPARES_PEOPLE = ["access", "session"];
+export const COMPARES_PEOPLE = ["access", "session", "writes"];
 
 const list = (words: string[]): string => (words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 const each = (words: Iterable<string>): string[] => [...new Set(words)].sort();
@@ -63,6 +73,8 @@ export type RetestPlan =
       signIn: string[];
       /** False: only the source is read, and nothing is sent to the target. */
       crawl: boolean;
+      /** The steps of `steps` that change the target. Not empty: the retest needs a person's yes before it is queued. */
+      changes: string[];
     }
   | { ok: false; why: string };
 
@@ -76,7 +88,7 @@ export function planRetest(reported: Sighting[], planned: string[], identities: 
   const own = reported.filter((one) => one.step !== SECOND_LOOK);
   if (own.length === 0 || own.some((one) => one.step === null)) return { ok: false, why: "Which step reported this finding is not known any more, so nothing can be run again for it. A scan of the target looks for it." };
   const steps = each(own.map((one) => one.step as string));
-  const cannot = steps.filter((step) => !RETESTED_ALONE.includes(step));
+  const cannot = steps.filter((step) => !RETESTED_ALONE.includes(step) && !CHANGES_THE_TARGET.includes(step));
   if (cannot.length > 0) return { ok: false, why: `The step${cannot.length === 1 ? "" : "s"} ${list(cannot)} reported this finding, and ${cannot.length === 1 ? "it" : "they"} cannot be run alone yet. A scan of the target looks for it.` };
   const also = each(steps.flatMap((step) => RUNS_WITH[step] ?? [])).filter((step) => !steps.includes(step));
   const run = [...steps, ...also];
@@ -89,9 +101,12 @@ export function planRetest(reported: Sighting[], planned: string[], identities: 
   // The steps that compare people need everybody. Any other step needs the people who saw the finding.
   const signIn = comparing.length > 0 ? each(identities) : people;
 
+  // A step that changes the target is planned only while the target is disposable and has what the step works with.
+  const unset = steps.filter((step) => CHANGES_THE_TARGET.includes(step) && !planned.includes(step));
+  if (unset.length > 0) return { ok: false, why: `The step${unset.length === 1 ? "" : "s"} ${list(unset)} reported this finding, and a scan of the target no longer runs ${unset.length === 1 ? "it" : "them"}: the target is not marked as disposable any more, or what the step${unset.length === 1 ? " works" : "s work"} with was removed.` };
   const missing = run.filter((step) => !planned.includes(step));
   if (missing.length > 0) return { ok: false, why: `The profile of the target no longer runs the step${missing.length === 1 ? "" : "s"} ${list(missing)}, which ${steps.some((step) => missing.includes(step)) ? "reported this finding" : `the step${steps.length === 1 ? "" : "s"} ${list(steps)} need${steps.length === 1 ? "s" : ""}`}.` };
-  return { ok: true, steps, also, signIn, crawl: run.some((step) => !READS_THE_SOURCE.includes(step)) };
+  return { ok: true, steps, also, signIn, crawl: run.some((step) => !READS_THE_SOURCE.includes(step)), changes: steps.filter((step) => CHANGES_THE_TARGET.includes(step)) };
 }
 
 /**
@@ -115,6 +130,10 @@ export function sayRetest(plan: Extract<RetestPlan, { ok: true }>, profile: stri
   if (run.includes("schemathesis")) lines.push("The API test looks for the specification of the API again and sends generated GET requests for up to a minute, as in a scan.");
   if (run.includes("oob")) lines.push("The out-of-band probe asks the target to fetch an address of a listener on this machine, for every parameter that takes an address, as in a Deep scan.");
   if (run.includes("session")) lines.push("The session test signs each account out and in again, as in a scan.");
+  if (run.includes("writes")) lines.push("The write tests make test records on the target, try to read, change and delete them as the others, and remove them at the end, as in a scan.");
+  if (run.includes("recovery")) lines.push("The recovery check resets the password of the throwaway account, as in a scan.");
+  if (run.includes("change-templates")) lines.push("The reviewed templates that change the target run again. On a target that has the flaw they make something new, or change or delete what is there, and Qaphela does not undo that.");
+  if (plan.changes.length > 0) lines.push("It changes the target, so it asks for your approval first, as a scan does. The worker checks the containment again before anything is changed.");
   return lines;
 }
 

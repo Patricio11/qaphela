@@ -7,6 +7,7 @@ import { SeverityMark } from "@/components/findings/severity";
 import { StatusControl } from "@/components/findings/status-control";
 import { RetestControl } from "@/components/findings/retest-control";
 import { Page, TopBar } from "@/components/shell/top-bar";
+import { systemClock } from "@/lib/clock";
 import { retestPlanOf, retestsOf } from "@/lib/scan/retest";
 import { sayRetest } from "@/lib/engine/retest";
 import { LocalTime } from "@/components/ui/local-time";
@@ -47,7 +48,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const detail = await findingDetail(getDb(), id);
   if (!detail) notFound();
   const { finding } = detail;
-  const [retest, retests] = await Promise.all([retestPlanOf(getDb(), id), retestsOf(getDb(), id)]);
+  const [retest, retests] = await Promise.all([retestPlanOf(getDb(), id, systemClock.now()), retestsOf(getDb(), id)]);
   const retestPlan = retest?.plan;
   // Impact (lib/engine/impact.ts): what a person labelled on the target, and the words that no tool supplies.
   const { labels, reach } = await reachOfFinding(getDb(), finding);
@@ -320,9 +321,13 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                         {line}
                       </p>
                     ))}
-                    <div>
-                      <RetestControl findingId={finding.id} />
-                    </div>
+                    {retest?.asks && "why" in retest.asks ? (
+                      <p className="break-words text-ink">It cannot be started now: {retest.asks.why}. The page of the target has the check of the containment.</p>
+                    ) : (
+                      <div>
+                        <RetestControl findingId={finding.id} {...(retest?.asks && "offer" in retest.asks ? { offer: retest.asks.offer } : {})} />
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p className="break-words text-ink-2">{retestPlan && !retestPlan.ok ? retestPlan.why : "This finding belongs to no target, so nothing can be run again for it."}</p>

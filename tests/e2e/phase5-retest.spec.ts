@@ -230,7 +230,8 @@ test("only one run of a target at a time, and nothing is started for a finding t
   // And the worker's own rule refuses a second retest.
   await page.goto(`/findings/${await findingOf(MAP)}`);
   await page.getByRole("button", { name: "Test this finding again" }).click({ timeout: 10_000 });
-  await expect(page.getByText("A scan or a retest of this target is already queued or running.")).toBeVisible();
+  // The notice is read out too, so its words are on the page twice for a moment.
+  await expect(page.getByText("A scan or a retest of this target is already queued or running.").first()).toBeVisible();
   await page.goto(`/scans/${running}`);
   await expect(scanStatus(page)).toContainText("Done", { timeout: 15 * 60_000 });
   const [count] = await query<{ n: string }>("select count(*) as n from scans c join projects p on p.id = c.project_id where p.name = $1 and c.status in ('queued', 'running')", [PROJECT]);

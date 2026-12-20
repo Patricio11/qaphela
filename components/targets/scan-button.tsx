@@ -52,7 +52,7 @@ export function ScanButton({ targetId, name, busy, offer }: { targetId: string; 
       <DialogTrigger asChild>{button}</DialogTrigger>
       <DialogContent title="This scan can change the target" description="You approve it for this one scan, or scan without it.">
         {/* Made again each time it opens, so no box is ever ticked already. */}
-        <Approve offer={offer} pending={pending} start={start} />
+        <Approve offer={offer} pending={pending} start={start} without="Scan without them" unticked="Tick this, or scan without the changes." />
       </DialogContent>
     </Dialog>
   );
@@ -102,7 +102,11 @@ export function OfferedTests({ tests }: { tests: ChangeOffer["tests"] }) {
   );
 }
 
-function Approve({ offer, pending, start }: { offer: ChangeOffer; pending: boolean; start: (approval?: ApprovalInput) => void }) {
+/**
+ * What is asked before anything is changed. `without`: the name of the way on that changes nothing, which the keyboard
+ * starts on. For a scan it scans without the changes. For a retest it starts nothing: `start` is then called with no approval.
+ */
+export function Approve({ offer, pending, start, without, unticked }: { offer: ChangeOffer; pending: boolean; start: (approval?: ApprovalInput) => void; without: string; unticked: string }) {
   const [noRealData, setNoRealData] = useState(false);
   const [approved, setApproved] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -139,13 +143,13 @@ function Approve({ offer, pending, start }: { offer: ChangeOffer; pending: boole
         <p className="text-ink">
           <span className="font-medium">Qaphela cannot see whether the data is a copy of real data.</span> Only you can say that.
         </p>
-        <Checkbox label={NO_REAL_DATA} checked={noRealData} onCheckedChange={setNoRealData} error={missing && !noRealData ? "Tick this, or scan without the changes." : undefined} />
-        <Checkbox label={APPROVE_CHANGES} checked={approved} onCheckedChange={setApproved} error={missing && !approved ? "Tick this, or scan without the changes." : undefined} />
+        <Checkbox label={NO_REAL_DATA} checked={noRealData} onCheckedChange={setNoRealData} error={missing && !noRealData ? unticked : undefined} />
+        <Checkbox label={APPROVE_CHANGES} checked={approved} onCheckedChange={setApproved} error={missing && !approved ? unticked : undefined} />
         <p className="text-[13px] text-ink-2">It ends after {VALID_MINUTES} minutes in the queue, or when the target, its recipes, the templates or its container change.</p>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         <Button autoFocus disabled={pending} onClick={() => start()}>
-          Scan without them
+          {without}
         </Button>
         <Button variant="primary" disabled={pending} onClick={() => (noRealData && approved ? start({ plan: offer.plan, fingerprint: offer.fingerprint, noRealData, approved }) : setMissing(true))}>
           Run these tests

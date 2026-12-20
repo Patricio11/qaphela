@@ -81,16 +81,21 @@ export function templateWords(one: ChangeTemplate): Pick<ChangeOffer["tests"][nu
   return { what: `Uses the flaw it looks for, and so makes something new on a target that has it. ${reviewed}`, leaves: `It leaves: ${fullStop(one.leaves)} Qaphela does not remove it.` };
 }
 
-/** `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run. */
-export async function changeOffer(db: Db, target: Target, now: Date): Promise<{ offer: ChangeOffer } | { why: string } | null> {
-  const plan = await changePlanOf(db, target);
+/**
+ * `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run.
+ * `steps`: for a retest, the steps it runs. Only their tests are shown, because only they run. The yes is still bound
+ * to everything a scan of the target would change, so a change to any of it ends the approval.
+ */
+export async function changeOffer(db: Db, target: Target, now: Date, steps?: string[]): Promise<{ offer: ChangeOffer } | { why: string } | null> {
+  const whole = await changePlanOf(db, target);
+  const plan = steps ? { ...whole, recipes: steps.includes("writes") ? whole.recipes : [], recovery: steps.includes("recovery") ? whole.recovery : null, templates: steps.includes("change-templates") ? whole.templates : [] } : whole;
   if (plan.recipes.length === 0 && !plan.recovery && plan.templates.length === 0) return null;
   const why = containmentProblem(target.containerName, target.containment, now);
   const { containment } = target;
   if (why || !containment?.fingerprint) return { why: why ?? "containment is not verified" };
   return {
     offer: {
-      plan: planDigest(plan),
+      plan: planDigest(whole),
       fingerprint: containment.fingerprint,
       baseUrl: target.baseUrl,
       container: containment.container,

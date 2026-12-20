@@ -161,15 +161,27 @@ login screen until Phase 11.
   severity. Migration 0022: run `npm run db:migrate`.
 - **Phase 5, five parts built 2026-12-20, approved 2026-12-20:** the specification of an API out of a page that shows
   one, the gaps of the normalisers, attack paths through a script and a session, a second method for SQL injection,
-  and a retest of what `schemathesis` and the out-of-band probe reported. `docs/completed/PHASE_5_PROGRESS.md` has a
+  and a retest of what `schemathesis` and the out-of-band probe reported. `docs/completed/PHASE_5_COMPLETE.md` has a
   section for each. `sqlmap` and `dalfox` were weighed and left out, and that was approved: do not add them.
-- **Phase 5, three more parts built 2026-12-20, waiting for review:** three more kinds of thing in attack paths
+- **Phase 5, three more parts built 2026-12-20, approved 2026-12-20:** three more kinds of thing in attack paths
   (being signed in, the source, an address), the tests of a link by the verification stage, and the labels in
   the list of findings. And a run on the real targets, with what it showed: "Run on the real targets" in
-  `docs/completed/PHASE_5_PROGRESS.md`. Two things to know from it. The second method for SQL injection cannot
-  verify a parameter inside `LIKE '%...%'`, which is how most searches are written: a known limit, not built.
+  `docs/completed/PHASE_5_COMPLETE.md`. Two things to know from it. The second method for SQL injection cannot
+  verify a parameter inside `LIKE '%...%'`, which is how most searches are written: a known limit, not built,
+  and listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
   And the local copy of Callpay has a second target on Standard, signed out, which found nothing above medium
   and no path: the next step there is reading with two test merchants.
+- **Phase 5, a retest of the steps that change the target** (built 2026-12-20, under the approval of that day to
+  close the phase with it). A finding that `writes`, `recovery` or `change-templates` reported can be tested
+  again alone (`CHANGES_THE_TARGET` in `lib/engine/retest.ts`). Such a retest is a scan that changes the target
+  in everything that matters: it is queued only with a person's yes for that one retest
+  (`createRetest` in `lib/scan/retest.ts`, with the same `approve` as a scan), and the worker checks the yes and
+  the containment again by the code that a scan runs through. Rules to keep when changing it:
+  - No yes, no retest. There is no half that only reads, and the server refuses for itself, whatever the page sent.
+  - The yes is bound to everything a scan of the target would change, not only to the step that runs. The dialog
+    shows only the tests of the step that runs, and only those are put into the configuration of the retest.
+  - `planFor` hands a recipe, the recovery check or a template only to a step that the retest names.
+  - A retest that reads carries no approval and is not marked as disposable, whatever was sent with it.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.
@@ -222,12 +234,14 @@ login screen until Phase 11.
     `lib/engine/normalisers/deps.ts`).
   - Trivy 0.69.4 to 0.69.6 were published by an attacker in March 2026 (GHSA-69fq-xp46-6x23). The image is pinned
     by digest, as every image is. Read the release's own page before changing it.
-- **Phase 5 is being built** on the branch `phase-5` (`docs/completed/PHASE_5_PROGRESS.md`). 4B comes after it.
+- **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
+  and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
+  4B comes next: correlation through the route inventory first.
   Built and approved: one weakness that several tools reported is shown once (2026-12-18), and the first part of
   the verification stage, both parts of attack paths, risk scoring, and the comparison of a scan with the
   scans before it with the Dashboard and its limits (places, scans that did not finish, a scan of one's
   own choice), and the retest of one finding (2026-12-19). The table at the head
-  of Phase 5 in `ROADMAP.md` says what is done, partly done and open.
+  of Phase 5 in `ROADMAP.md` says what each item holds.
   What to know before changing it:
   - **Two findings are the same weakness only when a line of the table says so** (`LINES` in
     `lib/engine/same-weakness.ts`). Nothing is worked out from titles. A new rule of a tool is joined to nothing
@@ -422,7 +436,8 @@ Windows host stays clean.
     `osv-scanner` (dependencies and config), `syft` (the SBOM), `gitleaks` (secrets).
   - *Network:* `naabu` and a service fingerprinter, on registered hosts only. `nmap` is on hold for
     its licence (roadmap Phase 8).
-  - *Verifiers only:* `dalfox`, `sqlmap` at its lowest risk settings, a headless browser.
+  - *Verifiers only:* a headless browser and our own conditions (`lib/engine/verify.ts`). `dalfox` and `sqlmap` were
+    weighed and left out in Phase 5.
   - *Config checks (our own code):* security headers, cookie flags, CORS, exposed `.git` and
     `.env`, directory listing, debug endpoints.
 - **The engine:** `lib/engine/` holds the normalisers, the fingerprint, the correlation and the

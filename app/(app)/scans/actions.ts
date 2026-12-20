@@ -50,13 +50,16 @@ export async function cancelScanAction(scanId: string): Promise<ActionResult> {
 /**
  * Run the checks of one finding again, without a whole scan. Only a finding id is accepted. The
  * retest goes to the same queue as a scan and is held to the same rules by the same worker.
+ * `approval`: the person's yes to the changes of this one retest, for a step that changes the target.
  */
-export async function retestFindingAction(findingId: string): Promise<ActionResult<{ scanId: string }>> {
+export async function retestFindingAction(findingId: string, approval?: ApprovalInput): Promise<ActionResult<{ scanId: string }>> {
   try {
     if (!Id.safeParse(findingId).success) return { ok: false, error: "No such finding." };
+    const given = Approval.optional().safeParse(approval);
+    if (!given.success) return { ok: false, error: "The approval could not be read, so nothing was started." };
     const health = await dockerHealth();
     if (health.state === "down") return { ok: false, error: "Blocked: Docker engine not reachable. Start Docker Desktop, then try again." };
-    const scanId = await createRetest(getDb(), systemClock, { findingId, userId: LOCAL_USER_ID });
+    const scanId = await createRetest(getDb(), systemClock, { findingId, userId: LOCAL_USER_ID, ...(given.data ? { approval: given.data } : {}) });
     const queue = await getSendQueue();
     await queue.send(QUEUES.scan, { scanId } satisfies ScanJob);
     revalidatePath("/", "layout");

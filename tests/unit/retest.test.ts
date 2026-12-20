@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ScanSeen, Sighting } from "@/lib/engine/diff";
-import { COMPARES_PEOPLE, planRetest, READS_THE_SOURCE, RETESTED_ALONE, retestOutcome, retestSeed, RUNS_WITH, sayRetest } from "@/lib/engine/retest";
+import { CHANGES_THE_TARGET, COMPARES_PEOPLE, planRetest, READS_THE_SOURCE, RETESTED_ALONE, retestOutcome, retestSeed, RUNS_WITH, sayRetest } from "@/lib/engine/retest";
 import { imagesFor, planFor, stepsFor, TOOLS } from "@/lib/scan/plan";
 
 const saw = (step: string | null, identity: string | null = null): Sighting => ({ findingId: "f", step, identity });
 const PLANNED = ["egress-proxy", "httpx", "katana", "exposure", "headers", "config", "gitleaks-scripts", "zap", "nuclei", "verify"];
 /** A scan with two identities and a source folder. */
 const FULL = stepsFor("standard", { identities: [{ id: "i1", label: "alice", role: "user" }, { id: "i2", label: "bob", role: "user" }] }).map((step) => step.tool);
-const visitor = (steps: string[], more: { also?: string[]; signIn?: string[]; crawl?: boolean } = {}) => ({ ok: true, steps, also: [], signIn: [], crawl: true, ...more });
+const visitor = (steps: string[], more: { also?: string[]; signIn?: string[]; crawl?: boolean; changes?: string[] } = {}) => ({ ok: true, steps, also: [], signIn: [], crawl: true, changes: [], ...more });
 
 describe("which steps a retest runs", () => {
   it("the steps that reported the finding, each once, in the same order every time", () => {
@@ -42,7 +42,7 @@ describe("which steps a retest runs", () => {
     // Seen signed out: the comparison still needs the others.
     expect(planRetest([saw("access")], FULL, ["bob", "alice"])).toEqual(visitor(["access"], { signIn: ["alice", "bob"] }));
     expect(planRetest([saw("access")], PLANNED)).toEqual({ ok: false, why: "The step access needs somebody to sign in as, and the target has no identity that is switched on." });
-    for (const step of COMPARES_PEOPLE) expect(RETESTED_ALONE).toContain(step);
+    for (const step of COMPARES_PEOPLE) expect([...RETESTED_ALONE, ...CHANGES_THE_TARGET]).toContain(step);
   });
 
   it("a step that works from what another leaves runs that one too", () => {
@@ -67,9 +67,47 @@ describe("which steps a retest runs", () => {
   });
 
   it("all the steps that reported it, or none: a step that cannot run alone stops the retest", () => {
-    expect(planRetest([saw("config"), saw("verify"), saw("change-templates")], PLANNED)).toEqual({ ok: false, why: "The step change-templates reported this finding, and it cannot be run alone yet. A scan of the target looks for it." });
-    expect(planRetest([saw("writes", "alice"), saw("recovery")], FULL, ["alice"])).toEqual({ ok: false, why: "The steps recovery and writes reported this finding, and they cannot be run alone yet. A scan of the target looks for it." });
+    expect(planRetest([saw("config"), saw("sign-in")], PLANNED)).toEqual({ ok: false, why: "The step sign-in reported this finding, and it cannot be run alone yet. A scan of the target looks for it." });
     expect(planRetest([saw("new-step")], PLANNED).ok).toBe(false);
+  });
+
+  it("a step that changes the target is run again only while a scan of the target runs it, and the plan says that it changes", () => {
+    const people = [{ id: "i1", label: "alice", role: "user" }, { id: "i2", label: "bob", role: "user" }];
+    const recipe = { id: "r", name: "Notes" } as never;
+    const template = { id: "t", path: "t.yaml" } as never;
+    const set = stepsFor("standard", { identities: people, writeRecipes: [recipe], recovery: {} as never, changeTemplates: [template] }).map((step) => step.tool);
+    // The write tests compare people, so everybody is signed in.
+    expect(planRetest([saw("writes", "alice")], set, ["alice", "bob"])).toEqual(visitor(["writes"], { signIn: ["alice", "bob"], changes: ["writes"] }));
+    expect(planRetest([saw("recovery")], set, ["alice", "bob"])).toEqual(visitor(["recovery"], { changes: ["recovery"] }));
+    expect(planRetest([saw("change-templates"), saw("config")], set)).toEqual(visitor(["change-templates", "config"], { changes: ["change-templates"] }));
+    expect(planRetest([saw("config")], set).ok && planRetest([saw("config")], set)).toMatchObject({ changes: [] });
+    // Not disposable any more, or the recipe is gone: a scan does not plan the step, so a retest does not either.
+    expect(planRetest([saw("writes", "alice")], FULL, ["alice", "bob"])).toEqual({ ok: false, why: "The step writes reported this finding, and a scan of the target no longer runs it: the target is not marked as disposable any more, or what the step works with was removed." });
+    expect(planRetest([saw("writes", "alice"), saw("recovery")], FULL, ["alice", "bob"])).toEqual({ ok: false, why: "The steps recovery and writes reported this finding, and a scan of the target no longer runs them: the target is not marked as disposable any more, or what the steps work with was removed." });
+    expect(planRetest([saw("writes")], set.filter((step) => step !== "sign-in"))).toEqual({ ok: false, why: "The step writes needs somebody to sign in as, and the target has no identity that is switched on." });
+
+    // The plan of the run: only the step that is named is handed what it works with, whatever else the configuration holds.
+    const all = { identities: people, writeRecipes: [recipe], recovery: {} as never, changeTemplates: [template] };
+    const tools = (steps: string[], signIn: string[] = []) => planFor("standard", { ...all, retest: { findingId: "f", steps, signIn } }).map((step) => step.tool);
+    expect(tools(["writes"], ["alice", "bob"])).toEqual(["httpx", "katana", "sign-in", "katana", "sign-in", "katana", "writes"]);
+    expect(tools(["recovery"])).toEqual(["httpx", "katana", "recovery"]);
+    expect(tools(["change-templates"])).toEqual(["httpx", "katana", "change-templates"]);
+    expect(tools(["config"])).toEqual(["httpx", "katana", "config"]);
+    expect(planFor("standard", { identities: people, retest: { findingId: "f", steps: ["writes"], signIn: ["alice", "bob"] } }).map((step) => step.tool)).not.toContain("writes");
+    expect(imagesFor("standard", { retest: { findingId: "f", steps: ["change-templates"] } }).map((image) => image.key).sort()).toEqual(["egressProxy", "httpx", "katana", "nuclei"]);
+
+    const said = (steps: Sighting[]) => {
+      const plan = planRetest(steps, set, ["alice", "bob"]);
+      return plan.ok ? sayRetest(plan, "standard") : [];
+    };
+    expect(said([saw("writes", "alice")])).toEqual([
+      "It crawls the target, starting also from the address of this finding, signs in as alice and bob and crawls as each of them, and runs the step writes.",
+      "The write tests make test records on the target, try to read, change and delete them as the others, and remove them at the end, as in a scan.",
+      "It changes the target, so it asks for your approval first, as a scan does. The worker checks the containment again before anything is changed.",
+    ]);
+    expect(said([saw("recovery")]).slice(1)).toEqual(["The recovery check resets the password of the throwaway account, as in a scan.", "It changes the target, so it asks for your approval first, as a scan does. The worker checks the containment again before anything is changed."]);
+    expect(said([saw("change-templates")])[1]).toContain("Qaphela does not undo that");
+    expect(said([saw("config")]).join(" ")).not.toContain("approval");
   });
 
   it("a step that the profile of the target no longer runs stops the retest", () => {
@@ -77,10 +115,13 @@ describe("which steps a retest runs", () => {
     expect(planRetest([saw("config"), saw("exposure")], ["httpx"])).toEqual({ ok: false, why: "The profile of the target no longer runs the steps config and exposure, which reported this finding." });
   });
 
-  it("every step that is run alone is a real step, and none of them changes the target or needs an approval", () => {
+  it("every step that is run alone without a yes is a real step, and none of them changes the target", () => {
     const everywhere = [...FULL, ...stepsFor("deep").map((step) => step.tool)];
     for (const step of RETESTED_ALONE) expect(everywhere).toContain(step);
     for (const not of ["writes", "recovery", "change-templates", "verify", "sign-in", "katana", "syft"]) expect(RETESTED_ALONE).not.toContain(not);
+    // The three that change the target, and no other: each is planned only from what a person confirmed for it.
+    expect(CHANGES_THE_TARGET).toEqual(["change-templates", "recovery", "writes"]);
+    for (const step of CHANGES_THE_TARGET) expect(everywhere).not.toContain(step);
     // A step that sends crafted requests is run again only where a scan runs it: on Deep, which the owner chose for the target.
     for (const tool of TOOLS.filter((one) => one.intrusive)) expect(tool.profiles).toEqual(["deep"]);
   });
