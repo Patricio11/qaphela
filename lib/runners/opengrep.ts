@@ -1,3 +1,4 @@
+import { type Pack, PACKS } from "@/lib/engine/stack";
 import { REPO_DIR, SKIPPED_DIRS } from "./trivy";
 
 /**
@@ -12,7 +13,16 @@ import { REPO_DIR, SKIPPED_DIRS } from "./trivy";
 
 /** Where the rules lie in the image. Opengrep names a rule by this path and its id, with dots. */
 export const RULES_DIR = "/opt/qaphela-rules";
-const RULE_PREFIX = `${RULES_DIR.slice(1).replace(/\//g, ".")}.`;
+/** Where the rules of the framework packs lie, one file for each pack (lib/engine/stack.ts). */
+export const PACKS_DIR = "/opt/qaphela-packs";
+/** The rules of each pack, by name. A test holds this list to the files of the image. */
+export const PACK_RULES: Record<Pack, readonly string[]> = {
+  nextjs: ["next-public-secret", "next-html-not-cleaned", "next-fetch-from-request", "next-action-without-check", "next-handler-without-check"],
+  laravel: ["laravel-model-unguarded", "laravel-request-into-model", "laravel-raw-query-joined", "laravel-blade-not-escaped", "laravel-csrf-off", "laravel-debug-on-by-default"],
+};
+const dotted = (folder: string) => `${folder.slice(1).replace(/\//g, ".")}.`;
+const RULE_PREFIX = dotted(RULES_DIR);
+const PACK_PREFIX = dotted(PACKS_DIR);
 /** Of one result, no more lines than this are printed. */
 export const MOST_LINES = 12;
 /** A file that is larger than this is not read: it is almost never written by a person. */
@@ -22,11 +32,13 @@ const MOST_FILE_BYTES = 1_000_000;
  * `--no-git-ignore`: a file that git ignores is still a file of the application when it lies there.
  * The source's own `.semgrepignore` and a `nosemgrep` comment are followed: the step says so.
  */
-export function opengrepCommand(): string[] {
+export function opengrepCommand(packs: readonly Pack[] = []): string[] {
   return [
     "scan",
     "--config",
     RULES_DIR,
+    // A pack is one file of the image, named by a list that is ours: nothing of the source or of the target is in this path.
+    ...PACKS.filter((pack) => packs.includes(pack)).flatMap((pack) => ["--config", `${PACKS_DIR}/${pack}.yaml`]),
     "--json",
     "--quiet",
     "--disable-version-check",
@@ -59,6 +71,11 @@ export interface SourceMatch {
   cwe: string;
   /** ERROR or WARNING, as the rule says. */
   level: string;
+  /** A rule of a framework pack: it is not about a value that is followed. */
+  pack?: boolean;
+  /** Why the finding has its severity and how sure the rule is, where the rule says so itself. */
+  rated?: string;
+  confidence?: string;
   /** The line where the value comes from the request, when Opengrep followed it. */
   sourceLine: number | null;
 }
@@ -100,8 +117,9 @@ export function parseOpengrep(stdout: string): OpengrepReport | null {
     const metadata = record(extra.metadata);
     const id = text(one.check_id, 200);
     // Only a rule of our own, by its place in the image. Anything else did not come from there.
-    if (!id.startsWith(RULE_PREFIX)) continue;
-    const rule = id.slice(RULE_PREFIX.length);
+    const pack = id.startsWith(PACK_PREFIX);
+    if (!id.startsWith(RULE_PREFIX) && !pack) continue;
+    const rule = id.slice((pack ? PACK_PREFIX : RULE_PREFIX).length);
     const file = inRepo(one.path);
     const startLine = line(record(one.start).line);
     if (!/^[a-z][a-z0-9-]*$/.test(rule) || file === null || startLine === 0) continue;
@@ -118,6 +136,9 @@ export function parseOpengrep(stdout: string): OpengrepReport | null {
       category: text(metadata.category, 40),
       cwe: text(metadata.cwe, 20),
       level: text(extra.severity, 20).toUpperCase(),
+      ...(pack ? { pack } : {}),
+      ...(text(metadata.rated, 600).trim() ? { rated: text(metadata.rated, 600).trim() } : {}),
+      ...(text(metadata.confidence, 10) ? { confidence: text(metadata.confidence, 10) } : {}),
       sourceLine: inRepo(source.path) === file ? line(record(source.start).line) || null : null,
     });
   }

@@ -185,7 +185,11 @@ export type ScanSummary = {
   source?: SourceSummary;
   /** What each identity's role was given as, and what the application says about it. Only where identities were compared. */
   roles?: RoleReport[];
+  /** The framework packs whose checks ran, and the signs by which each was picked (lib/engine/stack.ts). Empty: no sign of a framework that has a pack. Absent: the step did not run, or the scan is from before there were packs. */
+  packs?: PackRun[];
 };
+/** `rules`: how many rules of the pack read the source. `found`: how many places they reported. */
+export type PackRun = { pack: string; label: string; why: string[]; rules: number; found: number };
 /** `none`: the project has no source folder. `no-routes`: it has one, without routes that can be read. The lists are cut, the numbers are not. */
 export type SourceSummary = {
   state: "none" | "no-routes" | "read";

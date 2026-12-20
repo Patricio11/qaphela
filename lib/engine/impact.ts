@@ -208,7 +208,10 @@ const HOW: Record<string, (rule: string) => string> = {
   trivy: () => `Trivy read the packages and the configuration files of the project's source and compared them with a database of known vulnerabilities. ${NOTHING_SENT}`,
   "osv-scanner": () => `OSV-Scanner read the packages of the project's source and compared them with the OSV database. ${NOTHING_SENT}`,
   gitleaks: () => "gitleaks read text for the forms of known secrets: the project's source and its history, or the scripts that the target sends to a browser.",
-  opengrep: (rule) => `Opengrep read the project's source as text with Qaphela's own rule ${rule}, which follows a value from a request inside one file. ${NOTHING_SENT}`,
+  opengrep: (rule) =>
+    /^(next|laravel)-/.test(rule)
+      ? `Opengrep read the project's source as text with Qaphela's own rule ${rule}. It is one of the rules for ${rule.startsWith("next-") ? "Next.js" : "Laravel"}, which ran because the scan saw that the project is built on it. Such a rule reads one file. ${NOTHING_SENT}`
+      : `Opengrep read the project's source as text with Qaphela's own rule ${rule}, which follows a value from a request inside one file. ${NOTHING_SENT}`,
   schemathesis: () => "Schemathesis sent read-only requests made from the OpenAPI specification of the target and compared each answer with what the specification promises.",
   testssl: () => "testssl.sh opened TLS connections to the port and read what the server offers: protocols, ciphers and its certificate.",
   oob: () => "The out-of-band probe gave the target the address of a listener of Qaphela's own, inside the scan, and the listener was called.",

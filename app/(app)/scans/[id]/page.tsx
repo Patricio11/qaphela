@@ -199,6 +199,24 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                 <dd>Not approved, so this scan ran no test that changes something.</dd>
               </>
             ) : null}
+            {scan.summary?.packs ? (
+              <>
+                <dt className="text-ink-3">Framework checks</dt>
+                <dd className="break-words">
+                  {scan.summary.packs.length === 0 ? (
+                    <p>No sign of Next.js or Laravel was seen, in the source or on the running target. Only the general rules read the source.</p>
+                  ) : (
+                    <ul aria-label="Framework checks that ran">
+                      {scan.summary.packs.map((one) => (
+                        <li key={one.pack}>
+                          The {formatCount(one.rules)} rules for {one.label} read the source and reported {one.found === 0 ? "nothing" : `${formatCount(one.found)} place${one.found === 1 ? "" : "s"}`}. They ran because: {one.why.join(" ")}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </dd>
+              </>
+            ) : null}
             {sbom ? (
               <>
                 <dt className="text-ink-3">Packages</dt>

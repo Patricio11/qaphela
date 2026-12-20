@@ -1,0 +1,138 @@
+# Qaphela's own rules for Laravel. Written for this project, 2026-12-20.
+#
+# They run only when the scan saw that the project is a Laravel app (lib/engine/stack.ts). Each reads
+# one file for a mistake that this framework makes easy. A rule cannot see what stands in another file.
+#
+# A key in the source is not looked for here: the step that looks for secrets does that, and never
+# keeps the value. A rule here would show it as its evidence.
+#
+# metadata.rated is why the finding has its severity, in our own words.
+rules:
+  - id: laravel-model-unguarded
+    languages: [php]
+    severity: WARNING
+    message: A model lets every one of its columns be set from a list of values.
+    metadata:
+      category: access_control
+      cwe: CWE-915
+      rated: With an empty $guarded a model takes every column from a list, also the ones that say who owns a record or what somebody may do. Whether a request is ever handed to it whole is not known to the rule, so it is rated Medium.
+      fix: Name the columns that may be set in $fillable, and leave out the ones that say who owns a record or what somebody may do.
+    patterns:
+      - pattern-inside: |
+          class $C extends $PARENT { ... }
+      - pattern-regex: (protected|public)\s+\$guarded\s*=\s*(\[\s*\]|false)\s*;
+
+  - id: laravel-request-into-model
+    languages: [php]
+    severity: WARNING
+    message: Everything that a request holds is handed to a model.
+    metadata:
+      category: access_control
+      cwe: CWE-915
+      rated: The caller decides which fields the request holds. Handed over whole, it can set a column that no form shows, where the model allows it. Such a mistake is rated Medium.
+      fix: Hand over only the fields that were checked, as $request->validated() or $request->only([...]) gives them.
+    pattern-either:
+      - pattern: $MODEL::create($REQUEST->all())
+      - pattern: $MODEL::forceCreate($REQUEST->all())
+      - pattern: $OBJECT->update($REQUEST->all())
+      - pattern: $OBJECT->fill($REQUEST->all())
+      - pattern: $OBJECT->forceFill($REQUEST->all())
+      - pattern: $MODEL::create($REQUEST->input())
+      - pattern: $OBJECT->update($REQUEST->input())
+      - pattern: $OBJECT->fill($REQUEST->input())
+      - pattern: $MODEL::create(request()->all())
+      - pattern: $OBJECT->update(request()->all())
+      - pattern: $OBJECT->fill(request()->all())
+
+  - id: laravel-raw-query-joined
+    languages: [php]
+    severity: WARNING
+    message: A raw piece of a database query is joined together from a variable.
+    metadata:
+      category: injection
+      cwe: CWE-89
+      confidence: low
+      rated: A raw query is run as it is written. Where the variable comes from is not known to the rule, so it is rated Medium with low confidence. Where a value of a request reaches it, the rule for that says so by itself.
+      fix: Write a question mark in the raw text and pass the value in the list of bindings, which every raw method of Laravel takes.
+    patterns:
+      - pattern-either:
+          - pattern: DB::raw($SQL)
+          - pattern: DB::select($SQL, ...)
+          - pattern: DB::statement($SQL, ...)
+          - pattern: DB::unprepared($SQL)
+          - pattern: $Q->whereRaw($SQL, ...)
+          - pattern: $Q->orWhereRaw($SQL, ...)
+          - pattern: $Q->selectRaw($SQL, ...)
+          - pattern: $Q->orderByRaw($SQL, ...)
+          - pattern: $Q->havingRaw($SQL, ...)
+          - pattern: $Q->groupByRaw($SQL, ...)
+      # Where the value is of a request, the general rule for that reports this line, and with more to say.
+      - metavariable-regex:
+          metavariable: $SQL
+          regex: (?s)^(?!.*(\$request\b|\brequest\(\)|\$_(GET|POST|REQUEST|COOKIE)\b))
+      - metavariable-pattern:
+          metavariable: $SQL
+          patterns:
+            - pattern-either:
+                - pattern: $A . $B
+                - pattern: |
+                    "...{$X}..."
+                - pattern: |
+                    "...$X..."
+            - pattern-not: |
+                "..."
+            - pattern-not: |
+                "..." . "..."
+
+  - id: laravel-blade-not-escaped
+    languages: [generic]
+    severity: WARNING
+    message: A template shows a value without making it harmless.
+    metadata:
+      category: xss
+      cwe: CWE-79
+      confidence: low
+      rated: Between {!! and !!} Blade shows a value as HTML. Where the value comes from is not known to the rule, so it is rated Medium with low confidence.
+      fix: Show the value between {{ and }}, which makes it harmless. Where it must be HTML, clean it with a list of what is allowed before it is shown.
+    paths:
+      include:
+        - "*.blade.php"
+    patterns:
+      - pattern-regex: \{!!\s*[^!]*?\$[^!]*?!!\}
+      - pattern-not-regex: \{!!\s*(csrf_field|method_field|clean|purify|e|json_encode|Purifier::clean|Js::from|route|url|asset|config|__|trans)\s*\(
+      - pattern-not-regex: \{!!\s*\$\w+->(links|render|toHtml)\(
+
+  - id: laravel-csrf-off
+    languages: [php]
+    severity: WARNING
+    message: The check against forged requests is switched off for a whole group of addresses.
+    metadata:
+      category: config
+      cwe: CWE-352
+      rated: Laravel checks that a request that changes something comes from one of its own pages. An address with a star in the list of exceptions takes that check away from everything below it. Whether those addresses use a session is not known to the rule, so it is rated Medium.
+      fix: Name only the single addresses that another system calls, such as the message of a payment provider, and check their signature there.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              class $C extends $PARENT { ... }
+          - pattern-regex: \$except\s*=\s*\[[^\]]*['"]/?(\*|[\w-]+/\*)['"]
+      - patterns:
+          - pattern: |
+              $M->validateCsrfTokens(except: [..., "$PATH", ...])
+          - metavariable-regex:
+              metavariable: $PATH
+              regex: ^/?(\*|[\w-]+/\*)$
+
+  - id: laravel-debug-on-by-default
+    languages: [php]
+    severity: WARNING
+    message: The debug mode is on wherever nobody switches it off.
+    metadata:
+      category: config
+      cwe: CWE-489
+      rated: In debug mode an error page shows the code, the settings and the queries of the application. With true as the value for when nothing is set, a server where the setting was forgotten runs in it. Whether the running target does is not known to the rule, so it is rated Medium.
+      fix: Write false as the value for when APP_DEBUG is not set, and set it to true only on a developer's own computer.
+    paths:
+      include:
+        - "/config/*.php"
+    pattern-regex: "'debug'\\s*=>\\s*(env\\(\\s*'APP_DEBUG'\\s*,\\s*true\\s*\\)|true)\\s*,"

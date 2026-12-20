@@ -1,0 +1,137 @@
+# Qaphela's own rules for Next.js. Written for this project, 2026-12-20.
+#
+# They run only when the scan saw that the project is a Next.js app (lib/engine/stack.ts). Each reads
+# one file for a mistake that this framework makes easy. A rule cannot see what stands in another
+# file: a check in the middleware, or in a function that is called. Where a rule says that it saw no
+# check, it says that and no more, and its confidence is low.
+#
+# metadata.rated is why the finding has its severity, in our own words.
+rules:
+  - id: next-public-secret
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A setting whose name says that it is secret is read under a name that Next.js sends to every browser.
+    metadata:
+      category: secrets
+      cwe: CWE-200
+      rated: Next.js builds every setting whose name starts with NEXT_PUBLIC_ into the scripts that a visitor gets. A secret under such a name is public. Only the name was read, so it is rated Medium.
+      fix: Give the setting a name without NEXT_PUBLIC_, read it only in code that runs on the server, and replace the secret, because it has been sent out.
+    patterns:
+      - pattern: process.env.$NAME
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^NEXT_PUBLIC_.*(SECRET|PRIVATE|PASSWORD|PASSWD|TOKEN|CREDENTIAL|API_?KEY)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^(?!.*(PUBLISHABLE|PUBLIC_KEY|SITE_KEY|SITEKEY|ANON|CLIENT_ID|MAPS|ANALYTICS|PUBLIC_TOKEN|_URL$))
+
+  - id: next-html-not-cleaned
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A value is put into the page as HTML, and nothing in this place cleans it.
+    metadata:
+      category: xss
+      cwe: CWE-79
+      confidence: low
+      rated: dangerouslySetInnerHTML puts a text into the page as HTML, without what React does to make a text harmless. Where the text comes from is not known to the rule, so it is rated Medium with low confidence.
+      fix: Show the value as text. Where it must be HTML, pass it through a cleaner such as DOMPurify at this place, with a list of what is allowed.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              <$EL dangerouslySetInnerHTML={{__html: $X}} />
+          - pattern: |
+              <$EL dangerouslySetInnerHTML={{__html: $X}}>...</$EL>
+      - pattern-not: |
+          <$EL dangerouslySetInnerHTML={{__html: "..."}} />
+      - pattern-not: |
+          <$EL dangerouslySetInnerHTML={{__html: $P.sanitize(...)}} />
+      - pattern-not: |
+          <$EL dangerouslySetInnerHTML={{__html: sanitizeHtml(...)}} />
+      - pattern-not: |
+          <$EL dangerouslySetInnerHTML={{__html: sanitize(...)}} />
+      - pattern-not: |
+          <$EL dangerouslySetInnerHTML={{__html: JSON.stringify(...)}} />
+      - focus-metavariable: $X
+
+  - id: next-fetch-from-request
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The server fetches an address that the request supplies.
+    metadata:
+      category: ssrf
+      cwe: CWE-918
+      rated: A route handler or a server action fetches from where the caller says, so the server can be sent to an address inside its own network. Such a mistake is rated Medium.
+      fix: Do not fetch an address that a caller supplies. Where it is needed, compare its host with a list of what is allowed before the request is made.
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: new URL($REQ.url)
+          - pattern: await $REQ.json()
+          - pattern: await $REQ.formData()
+          - pattern: $FORM.get(...)
+    pattern-sanitizers:
+      - pattern: $ALLOWED.includes(...)
+      - pattern: $ALLOWED.has(...)
+      - pattern: $TABLE[$KEY]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios.get($URL, ...)
+              - pattern: axios.post($URL, ...)
+              - pattern: got($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: next-action-without-check
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A server action changes something, and no check of who calls it stands in the action.
+    metadata:
+      category: access_control
+      cwe: CWE-862
+      confidence: low
+      rated: Next.js gives every server action an address that anybody can call, whatever page shows its button. The rule saw a write and no call that it knows as a check of the caller. A check in a function that the action calls is not seen, so it is rated Medium with low confidence.
+      fix: Ask who the caller is at the start of the action, and whether that person may do this, before anything is changed.
+    patterns:
+      - pattern-inside: |
+          "use server";
+          ...
+      - pattern-either:
+          - pattern: export async function $F(...) { $...BODY }
+          - pattern: export const $F = async (...) => { $...BODY }
+      - metavariable-regex:
+          metavariable: $...BODY
+          regex: (?s).*\.(insert|update|delete|create|createMany|updateMany|deleteMany|upsert|destroy|save|remove|execute|query|run)\s*\(
+      - metavariable-regex:
+          metavariable: $...BODY
+          regex: (?s)^(?!.*\b(?i:auth|getSession|getServerSession|verifySession|currentUser|getCurrentUser|getUser|requireUser|requireAuth|requireSession|requireRole|requireAdmin|authorize|assertCan|checkPermission|can|protect)\s*\()
+
+  - id: next-handler-without-check
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A route handler changes something, and no check of who calls it stands in the handler.
+    metadata:
+      category: access_control
+      cwe: CWE-862
+      confidence: low
+      rated: The handler answers a method that changes something, and the rule saw a write and no call that it knows as a check of the caller. A check in the middleware or in a function that the handler calls is not seen, so it is rated Medium with low confidence.
+      fix: Ask who the caller is at the start of the handler, and whether that person may do this, before anything is changed. Where the middleware does it, make sure that the middleware covers this address.
+    paths:
+      include:
+        - "**/route.js"
+        - "**/route.ts"
+        - "/pages/api/**"
+        - "/src/pages/api/**"
+    patterns:
+      - pattern-either:
+          - pattern: export async function $M(...) { $...BODY }
+          - pattern: export const $M = async (...) => { $...BODY }
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(POST|PUT|PATCH|DELETE)$
+      - metavariable-regex:
+          metavariable: $...BODY
+          regex: (?s).*\.(insert|update|delete|create|createMany|updateMany|deleteMany|upsert|destroy|save|remove|execute|query|run)\s*\(
+      - metavariable-regex:
+          metavariable: $...BODY
+          regex: (?s)^(?!.*\b(?i:auth|getSession|getServerSession|verifySession|currentUser|getCurrentUser|getUser|requireUser|requireAuth|requireSession|requireRole|requireAdmin|authorize|assertCan|checkPermission|can|protect|verifySignature|constructEvent)\s*\()

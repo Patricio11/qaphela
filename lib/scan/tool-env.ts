@@ -1,5 +1,5 @@
 import type Docker from "dockerode";
-import type { IdentityRef, ScanConfig } from "@/db/schema";
+import type { IdentityRef, PackRun, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { ImportIndex } from "@/lib/engine/imports";
@@ -60,6 +60,8 @@ export interface ScanState {
   recovery?: RecoveryFacts;
   /** What httpx saw of the target's technology. The nuclei step chooses its templates by it and by the site map. Absent: nothing is known. */
   seen?: { technologies: string[]; headers: Record<string, string> };
+  /** The framework packs that the source rules ran with, and why each was picked. Absent: the step did not run. */
+  packs?: PackRun[];
 }
 
 /**

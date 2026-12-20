@@ -117,7 +117,7 @@ export const IMAGES = {
     kind: "local",
     key: "opengrep",
     // Opengrep v2.1.0 by checksum, with our own rules baked in (see its Dockerfile). `r1`: the first set of rules.
-    ref: "qaphela/opengrep:2.1.0-r1",
+    ref: "qaphela/opengrep:2.1.0-r2",
     context: "opengrep",
     purpose: "SAST: the source read with Qaphela's own rules for JavaScript, TypeScript and PHP",
   } satisfies LocalImage as LocalImage,

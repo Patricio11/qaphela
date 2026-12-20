@@ -13,5 +13,7 @@ FROM node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c
 ADD --checksum=sha256:d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 --chmod=0755 \
     https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_linux_x86 /usr/local/bin/opengrep
 COPY rules /opt/qaphela-rules
+# The rules for one framework each. A scan names the files of the packs that it picked (lib/engine/stack.ts).
+COPY packs /opt/qaphela-packs
 USER node
 ENTRYPOINT ["opengrep"]

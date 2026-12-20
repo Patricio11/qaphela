@@ -18,10 +18,20 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
-          - pattern: $REQUEST->input(...)
-          - pattern: $REQUEST->query(...)
-          - pattern: $REQUEST->get(...)
-          - pattern: $REQUEST->post(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQUEST->input(...)
+                  - pattern: $REQUEST->query(...)
+                  - pattern: $REQUEST->get(...)
+                  - pattern: $REQUEST->post(...)
+              # Only what is called a request: the last step of a query is called get too.
+              - metavariable-regex:
+                  metavariable: $REQUEST
+                  regex: (?i)^\$(request|req)$
+          - pattern: request()->input(...)
+          - pattern: request()->query(...)
+          - pattern: request()->get(...)
+          - pattern: request()->post(...)
     pattern-sanitizers:
       - pattern: intval(...)
       - pattern: (int) $X
@@ -60,10 +70,20 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
-          - pattern: $REQUEST->input(...)
-          - pattern: $REQUEST->query(...)
-          - pattern: $REQUEST->get(...)
-          - pattern: $REQUEST->post(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQUEST->input(...)
+                  - pattern: $REQUEST->query(...)
+                  - pattern: $REQUEST->get(...)
+                  - pattern: $REQUEST->post(...)
+              # Only what is called a request: the last step of a query is called get too.
+              - metavariable-regex:
+                  metavariable: $REQUEST
+                  regex: (?i)^\$(request|req)$
+          - pattern: request()->input(...)
+          - pattern: request()->query(...)
+          - pattern: request()->get(...)
+          - pattern: request()->post(...)
     pattern-sanitizers:
       - pattern: escapeshellarg(...)
     pattern-sinks:
@@ -97,10 +117,20 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
-          - pattern: $REQUEST->input(...)
-          - pattern: $REQUEST->query(...)
-          - pattern: $REQUEST->get(...)
-          - pattern: $REQUEST->post(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQUEST->input(...)
+                  - pattern: $REQUEST->query(...)
+                  - pattern: $REQUEST->get(...)
+                  - pattern: $REQUEST->post(...)
+              # Only what is called a request: the last step of a query is called get too.
+              - metavariable-regex:
+                  metavariable: $REQUEST
+                  regex: (?i)^\$(request|req)$
+          - pattern: request()->input(...)
+          - pattern: request()->query(...)
+          - pattern: request()->get(...)
+          - pattern: request()->post(...)
     pattern-sinks:
       - pattern-either:
           - pattern: eval(...)
@@ -125,10 +155,20 @@ rules:
           - pattern: $_POST
           - pattern: $_REQUEST
           - pattern: $_COOKIE
-          - pattern: $REQUEST->input(...)
-          - pattern: $REQUEST->query(...)
-          - pattern: $REQUEST->get(...)
-          - pattern: $REQUEST->post(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQUEST->input(...)
+                  - pattern: $REQUEST->query(...)
+                  - pattern: $REQUEST->get(...)
+                  - pattern: $REQUEST->post(...)
+              # Only what is called a request: the last step of a query is called get too.
+              - metavariable-regex:
+                  metavariable: $REQUEST
+                  regex: (?i)^\$(request|req)$
+          - pattern: request()->input(...)
+          - pattern: request()->query(...)
+          - pattern: request()->get(...)
+          - pattern: request()->post(...)
     pattern-sinks:
       - pattern: unserialize(...)
 
@@ -146,10 +186,20 @@ rules:
           - pattern: $_GET
           - pattern: $_POST
           - pattern: $_REQUEST
-          - pattern: $REQUEST->input(...)
-          - pattern: $REQUEST->query(...)
-          - pattern: $REQUEST->get(...)
-          - pattern: $REQUEST->post(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQUEST->input(...)
+                  - pattern: $REQUEST->query(...)
+                  - pattern: $REQUEST->get(...)
+                  - pattern: $REQUEST->post(...)
+              # Only what is called a request: the last step of a query is called get too.
+              - metavariable-regex:
+                  metavariable: $REQUEST
+                  regex: (?i)^\$(request|req)$
+          - pattern: request()->input(...)
+          - pattern: request()->query(...)
+          - pattern: request()->get(...)
+          - pattern: request()->post(...)
     pattern-sanitizers:
       - pattern: basename(...)
     pattern-sinks:

@@ -237,6 +237,13 @@ login screen until Phase 11.
 - **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
   and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
   4B was built on the branch `phase-4b` (`docs/completed/PHASE_4_COMPLETE.md`).
+- **Phase 6 has begun on the branch `phase-6`** (`docs/completed/PHASE_6_PROGRESS.md`). Built and approved
+  2026-12-20: the stack detector (`lib/engine/stack.ts`) and the source rules of the Next.js and Laravel packs
+  (`scanner-images/opengrep/packs`). Not built: the live checks of both packs, and 6B. To know before changing it:
+  - A new rule of a pack goes into its file, into `PACK_RULES` in `lib/runners/opengrep.ts`, and gets a planted
+    mistake with a safe twin in `tests/fixtures/pack-repo.mjs`. Then build the image and raise its `r` number.
+  - A rule of a pack names `rated`, and `confidence: low` where it only sees that something is missing.
+  - No rule may show a secret as its evidence.
 - **Phase 4 is closed: 4B, all three parts, built and approved 2026-12-20.** Opengrep with our own rules
   (`scanner-images/opengrep`, step `opengrep`), and the correlation through the route inventory
   (`lib/engine/correlate.ts`, links of the kind `correlates`), and the known-answer target
