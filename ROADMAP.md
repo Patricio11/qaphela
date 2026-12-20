@@ -1114,16 +1114,17 @@ two unrelated findings on the same target are not joined.
 ## Phase 6: Framework-aware checks (Next.js and Laravel first)
 *Goal: the checks that make it worth more than a generic scanner.*
 
-- [ ] **Next.js pack:** server actions reachable without auth, API route handlers missing
+- [x] **Next.js pack:** server actions reachable without auth, API route handlers missing
       authorisation, `NEXT_PUBLIC_` secrets, `dangerouslySetInnerHTML` sinks, unvalidated `fetch`
       targets (SSRF), middleware that does not cover a route, exposed source maps, debug and
       telemetry endpoints. Built as Opengrep rules plus targeted live checks.
-      *(Partly built, and that part approved 2026-12-20: five source rules. A secret under a `NEXT_PUBLIC_`
+      *(Built and approved 2026-12-20: five source rules. A secret under a `NEXT_PUBLIC_`
       name, HTML without a cleaner, a fetch of an address from the request, and a server action or a
       route handler that writes without a check of the caller. Approved the same day:
       one live check, for a development server. Left out on purpose: calling a server action,
-      which is no read. Not built: middleware that does not cover a route. Source maps are found
-      since 4A.
+      which is no read. Also middleware that does not cover a
+      route, as a step of its own that compares the route inventory with the matcher
+      (`lib/engine/middleware-gap.ts`). Source maps are found since 4A.
       `docs/completed/PHASE_6_PROGRESS.md`.)*
 - [x] **Laravel and PHP pack:** `APP_DEBUG=true` in production, exposed `.env`, mass-assignment on
       models, `DB::raw` and raw query concatenation, Blade `{!! !!}` unescaped output, missing CSRF

@@ -34,7 +34,7 @@ import type { FindingLocation } from "./types";
  *   verify                  it tests again what the scanners of the same scan reported, and reports
  *                           nothing by itself.
  */
-export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "oob", "opengrep", "osv-scanner", "schemathesis", "session", "testssl", "trivy", "zap"];
+export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "oob", "opengrep", "osv-scanner", "routes", "schemathesis", "session", "testssl", "trivy", "zap"];
 
 /**
  * The steps that change the target: the write tests, the recovery check and the reviewed templates
@@ -47,7 +47,7 @@ export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitl
 export const CHANGES_THE_TARGET = ["change-templates", "recovery", "writes"];
 
 /** The steps that read the source folder and send nothing to the target. A retest of these alone has no crawl. */
-export const READS_THE_SOURCE = ["gitleaks", "opengrep", "osv-scanner", "syft", "trivy"];
+export const READS_THE_SOURCE = ["gitleaks", "opengrep", "osv-scanner", "routes", "syft", "trivy"];
 
 /**
  * A step that is run too, because the step in front works from what it leaves: OSV-Scanner rates a

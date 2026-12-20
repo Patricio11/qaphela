@@ -20,7 +20,7 @@ import type { FindingLocation, Severity } from "./types";
  */
 
 /** The tools whose findings are read out of the source by a rule. Packages and secrets are not about the code of a route. */
-export const SOURCE_RULE_TOOLS = ["opengrep"];
+export const SOURCE_RULE_TOOLS = ["opengrep", "routes"];
 
 export interface Weakness {
   id: string;

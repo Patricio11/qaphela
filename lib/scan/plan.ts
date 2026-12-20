@@ -18,6 +18,7 @@ import { katanaStep } from "./tools/katana";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
 import { recoveryStep } from "./tools/recovery";
+import { routeChecksStep } from "./tools/routes";
 import { opengrepStep } from "./tools/sast";
 import { schemathesisStep } from "./tools/schemathesis";
 import { sessionStep } from "./tools/session";
@@ -57,6 +58,8 @@ export const TOOLS: PlannedTool[] = [
   { tool: "osv-scanner", title: () => "Check the packages of the source against the OSV database", image: IMAGES.osvScanner, profiles: SCANNING, critical: false, intrusive: false, run: osvStep },
   { tool: "gitleaks", title: () => "Look for secrets in the source and its history", image: IMAGES.gitleaks, profiles: SCANNING, critical: false, intrusive: false, run: gitleaksStep },
   { tool: "opengrep", title: () => "Read the source with Qaphela's own rules for mistakes in the code", image: IMAGES.opengrep, profiles: SCANNING, critical: false, intrusive: false, run: opengrepStep },
+  // No container: it works from the route inventory that the scan read when it started.
+  { tool: "routes", title: () => "Compare the routes of the source with what its middleware covers", image: IMAGES.egressProxy, profiles: SCANNING, critical: false, intrusive: false, run: routeChecksStep },
   { tool: "gitleaks-scripts", title: () => "Look for secrets in the scripts the target sends to a browser", image: IMAGES.gitleaks, profiles: SCANNING, critical: false, intrusive: false, run: scriptSecretsStep },
   {
     tool: "zap",

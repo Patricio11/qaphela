@@ -240,7 +240,8 @@ login screen until Phase 11.
 - **Phase 6 has begun on the branch `phase-6`** (`docs/completed/PHASE_6_PROGRESS.md`). Built and approved
   2026-12-20: the stack detector (`lib/engine/stack.ts`) and the source rules of the Next.js and Laravel packs
   (`scanner-images/opengrep/packs`). Built and approved 2026-12-20: the live checks of both packs
-  (`lib/runners/framework.ts`, run by the step `config`). Not built: middleware that does not cover a route, and 6B.
+  (`lib/runners/framework.ts`, run by the step `config`). Built and approved 2026-12-20: middleware that
+  does not cover a route (`lib/engine/middleware-gap.ts`, the step `routes`). Not built: 6B.
   To know before changing it:
   - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
     what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.

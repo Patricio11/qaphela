@@ -154,8 +154,8 @@ describe("where the steps are", () => {
     for (const profile of ["standard", "deep"] as const) {
       const plan = planFor(profile).map((one) => one.tool);
       expect(plan.indexOf("gitleaks")).toBe(plan.indexOf("osv-scanner") + 1);
-      // The source rules stand between the two: they read the source too.
-      expect(plan.indexOf("gitleaks-scripts")).toBe(plan.indexOf("gitleaks") + 2);
+      // The source rules and the routes against the middleware stand between the two: they read the source too.
+      expect(plan.indexOf("gitleaks-scripts")).toBe(plan.indexOf("gitleaks") + 3);
       expect(plan.indexOf("katana")).toBeLessThan(plan.indexOf("gitleaks-scripts"));
       expect(plan.indexOf("gitleaks-scripts")).toBeLessThan(plan.indexOf("zap"));
     }

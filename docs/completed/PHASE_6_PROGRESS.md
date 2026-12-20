@@ -66,8 +66,7 @@ records each part as it is built.
 ### What it still cannot do
 
 - **The live checks are the next section.**
-- **"Middleware that does not cover a route" is not built.** It needs the route inventory and the matcher of
-  the middleware together, not a rule over one file.
+- **"Middleware that does not cover a route" is the third section.**
 - **A check is known by its name.** A project that calls its own check `ensureMember()` gets the finding
   all the same, with low confidence. The list of names is in the rule.
 - **The rules were measured on the planted folders only.** No real Next.js or Laravel application has been
@@ -142,4 +141,61 @@ records each part as it is built.
 - **Telescope and Horizon are looked for at their usual addresses.** A project that moved them is not seen.
 - **Next.js has one live check.** Its debug and telemetry addresses are an application's own, and are not
   guessed.
-- **"Middleware that does not cover a route" is still not built.**
+
+---
+
+## Middleware that does not cover a route (built and approved 2026-12-20)
+
+### What was decided
+
+- **It is no rule over one file.** It needs the routes of the source and the matcher of the middleware
+  together, and the scan has both since Phase 3B. So it is a step of its own, `routes`, which works from the
+  inventory that the scan read when it started. No container, nothing run, nothing sent.
+- **A route that the middleware leaves out is not a finding by itself.** A sign-in page must be left out. A
+  route is reported only when all of this holds: the middleware itself asks who the caller is; its matcher
+  does not name the route; the route changes something, or lies beside routes that are covered; no check
+  of the caller stands in its file, nor in a layout around a page; and its address is not one that must be
+  open (signing in, a message of another system, a health check).
+- **"Beside" means the same first folder of the address,** and under `/api` the first two, since every
+  handler of an app lies under `/api`.
+- **How sure it is.** For a route that changes something, two facts are established: the middleware does not
+  run, and the file has no check. That is medium. That a page beside covered pages needs a check is an
+  assumption: low. A check in a function that the route calls is not seen, and the finding says so.
+- **One handler is shown once.** The rule that reads one file reports the same handler and cannot know the
+  middleware. Its finding stands behind this one, by a line of the table of one weakness that is about a
+  file of the source and about no server.
+- **The identity of the finding is the route and its file,** not its code: it is about where the route
+  stands, and stays the same finding when the code is edited.
+
+### What was built
+
+- `lib/engine/middleware-gap.ts`, pure: what counts as asking who the caller is, the comparison, and the
+  finding with the lines where the route answers as its evidence.
+- `lib/scan/tools/routes.ts`: the step, on Standard and Deep after the source rules. It is retested without
+  a crawl, as the other steps that read the source are.
+- `lib/engine/same-weakness.ts`: a line can be about a file of the source. A file is never joined to an
+  address.
+- Its findings are read as the code of a route by the correlation of 4B, so an access finding of the same
+  CWE at that route on the running target is joined to it.
+
+### How it was proven
+
+- Planted in the Next.js folder of `tests/fixtures/pack-repo.mjs`: a middleware with a matcher, two routes
+  that must be reported, and four that must not be (a layout that checks, a handler that checks, the sign-in
+  page, a handler that only reads).
+- `tests/unit/middleware-gap.test.ts`, 14 tests, among them the planted folder read the way a scan reads it.
+- `tests/e2e/phase6-packs.spec.ts`, with the worker, 3 passed: the scan of the Next.js folder reported the
+  two planted routes and no other, the finding of the one-file rule for `/api/orders` stands behind the one
+  that knows the middleware, and the page shows the matcher and the lines where the route answers.
+- Run again with the new step in every scan: `phase4b-opengrep.spec.ts`, `phase4b-known-answers.spec.ts`
+  and `phase5-same-weakness.spec.ts` (6 passed).
+
+### What it still cannot do
+
+- **A check is known by its name,** in the middleware and in the route. The list of names is in the file.
+- **A check in a function that the route calls is not seen.**
+- **Only Next.js.** Laravel says which middleware a route has in its route files, which the inventory of 3F
+  reads for another purpose. That comparison is not built.
+- **What the middleware does is not followed.** A middleware that asks who the caller is only on some of its
+  addresses counts as checking on all of them.
+- **Measured on the planted folder only.**

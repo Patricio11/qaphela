@@ -54,6 +54,6 @@ describe("a mistake in the source and the same mistake on the running target", (
   });
 
   it("only the source rules are read as code of a route: a package or a secret is about no route", () => {
-    expect(SOURCE_RULE_TOOLS).toEqual(["opengrep"]);
+    expect(SOURCE_RULE_TOOLS).toEqual(["opengrep", "routes"]);
   });
 });

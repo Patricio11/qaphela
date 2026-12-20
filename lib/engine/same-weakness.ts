@@ -28,6 +28,9 @@ const RANK: Record<string, number> = {
   testssl: 2,
   // nuclei's templates for these say that something is so, at the first address they tried.
   nuclei: 3,
+  // For the lines about a file of the source. The check that knows the routes and the middleware says more than a rule over one file.
+  routes: 0,
+  opengrep: 1,
 };
 
 interface Line {
@@ -43,8 +46,9 @@ interface Line {
    *   name    the parameter, which is the name of the cookie. A finding that names none is covered by any that does.
    *   route   the route of the address
    *   folder  the folder that holds `.git`. An address outside a `.git` folder is not compared at all.
+   *   file    the file of the source. Such a line is about findings in the source, and about no server.
    */
-  same: "site" | "name" | "route" | "folder";
+  same: "site" | "name" | "route" | "folder" | "file";
 }
 
 export const LINES: readonly Line[] = [
@@ -56,6 +60,7 @@ export const LINES: readonly Line[] = [
   { weakness: "git-folder", label: "the .git folder can be downloaded", same: "folder", rules: ["config:git-folder", "zap:40035", "nuclei:git-config"] },
   { weakness: "env-file", label: "a file of settings can be downloaded", same: "route", rules: ["config:env-file", "zap:40034", "zap:40035"] },
   { weakness: "laravel-debug", label: "Laravel in debug mode", same: "site", rules: ["config:laravel-debug", "nuclei:laravel-debug-enabled"] },
+  { weakness: "next-handler-open", label: "a route handler that changes something without a check of the caller", same: "file", rules: ["routes:next-middleware-gap", "opengrep:next-handler-without-check"] },
   { weakness: "directory-listing", label: "a folder lists its files", same: "route", rules: ["config:directory-listing", "zap:10033", "zap:0"] },
 ];
 
@@ -110,6 +115,8 @@ function pathOf(location: FindingLocation): string | null {
 
 /** The part that must be equal for this line. Null: the finding cannot be compared on it. */
 function partOf(line: Line, location: FindingLocation): string | null {
+  // A file is compared only on a line about files, and an address never on one.
+  if (line.same === "file" || location.kind === "file") return line.same === "file" && location.kind === "file" ? location.value.replace(/\\/g, "/").replace(/^\.?\/+/, "") : null;
   if (line.same === "site" || line.same === "name") return "";
   const path = pathOf(location);
   if (path === null) return null;
@@ -132,7 +139,8 @@ interface Placed extends Reported {
 export function sameWeakness(findings: readonly Reported[]): SameWeakness[] {
   const groups = new Map<string, { line: Line; members: Placed[] }>();
   for (const finding of findings) {
-    const server = serverOf(finding.location);
+    // A finding in a file of the source is about no server: all of them stand in one place, the source.
+    const server = finding.location.kind === "file" ? "the source" : serverOf(finding.location);
     if (server === null) continue;
     for (const line of LINES) {
       // A tool this file does not rank is joined to nothing, also under a rule name that is in the table.

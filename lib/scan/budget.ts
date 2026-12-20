@@ -27,6 +27,6 @@ export function readBudget(typed: string | undefined): { value: number | null } 
 }
 
 /** Steps that send nothing to the target: they read the source folder, or what the scan has stored. They run when the budget is used up. */
-export const SENDS_NOTHING = new Set(["syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "exposure"]);
+export const SENDS_NOTHING = new Set(["syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "routes", "exposure"]);
 
 export const BUDGET_SKIP = (limit: number) => `Not run: the scan had sent the ${limit.toLocaleString("en-US")} requests it may send to this target. The target was not checked for what this step looks for.`;

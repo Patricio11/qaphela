@@ -99,6 +99,74 @@ export async function DELETE(request: Request) {
 `,
 };
 
+/**
+ * For the check of what the middleware covers (lib/engine/middleware-gap.ts). The middleware asks who
+ * the caller is and names where it runs. Left out by it:
+ *   /api/orders          deletes, and has no check of its own           reported
+ *   /dashboard/billing   lies beside pages that are covered             reported, less sure
+ *   /dashboard/help      a layout around it asks who the caller is      nothing to report
+ *   /api/orders-safe     asks who the caller is itself                  nothing to report
+ *   /login               open on purpose                                nothing to report
+ *   /api/preview         only reads, and lies beside nothing covered    nothing to report
+ */
+const NEXT_ROUTES = {
+  "middleware.ts": `import { NextResponse, type NextRequest } from "next/server";
+import { getToken } from "next-auth/jwt";
+
+export async function middleware(request: NextRequest) {
+  const token = await getToken({ req: request });
+  if (!token) return NextResponse.redirect(new URL("/login", request.url));
+  return NextResponse.next();
+}
+
+export const config = { matcher: ["/dashboard", "/dashboard/settings/:path*", "/api/admin/:path*"] };
+`,
+  "app/login/page.tsx": `export default function Login() {
+  return <form method="post" action="/api/auth/callback/credentials"><input name="email" /><button>Sign in</button></form>;
+}
+`,
+  "app/dashboard/page.tsx": `export default function Dashboard() {
+  return <h1>Dashboard</h1>;
+}
+`,
+  "app/dashboard/settings/page.tsx": `export default function Settings() {
+  return <h1>Settings</h1>;
+}
+`,
+  "app/dashboard/billing/page.tsx": `import { db } from "@/lib/db";
+
+export default async function Billing() {
+  const invoices = await db.invoices.findMany();
+  return <ul>{invoices.map((one) => <li key={one.id}>{one.total}</li>)}</ul>;
+}
+`,
+  "app/dashboard/help/layout.tsx": `import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
+
+export default async function HelpLayout({ children }: { children: React.ReactNode }) {
+  if (!(await auth())) redirect("/login");
+  return <section>{children}</section>;
+}
+`,
+  "app/dashboard/help/page.tsx": `export default function Help() {
+  return <h1>Help</h1>;
+}
+`,
+  "app/api/admin/users/route.ts": `import { db } from "@/lib/db";
+
+export async function GET() {
+  return Response.json(await db.users.findMany());
+}
+`,
+};
+Object.assign(NEXT, NEXT_ROUTES);
+
+/** What the check of the middleware must report in the Next.js folder, and nothing else. */
+export const PLANTED_GAPS = [
+  { route: "/api/orders", file: "app/api/orders/route.ts", line: 7, why: "changes", confidence: "medium" },
+  { route: "/dashboard/billing", file: "app/dashboard/billing/page.tsx", line: 3, why: "beside", confidence: "low" },
+];
+
 const LARAVEL = {
   "composer.json": `{ "name": "planted/laravel", "require": { "php": "^8.2", "laravel/framework": "^11.0" } }\n`,
   artisan: `#!/usr/bin/env php\n<?php\n`,

@@ -181,7 +181,7 @@ describe("the parts", () => {
   it("has no rule in a line twice, and every rule names its tool", () => {
     for (const line of LINES) {
       expect(new Set(line.rules).size).toBe(line.rules.length);
-      for (const rule of line.rules) expect(rule).toMatch(/^(headers|session|config|zap|httpx|testssl|nuclei):\S+$/);
+      for (const rule of line.rules) expect(rule).toMatch(/^(headers|session|config|zap|httpx|testssl|nuclei|routes|opengrep):\S+$/);
     }
     expect(new Set(LINES.map((line) => line.weakness)).size).toBe(LINES.length);
   });

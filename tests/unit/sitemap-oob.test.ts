@@ -150,8 +150,8 @@ describe("scan plan", () => {
 
   it("runs intrusive steps on Deep only, and starts every scan with the proxy", () => {
     expect(names("recon")).toEqual(["httpx", "katana", "testssl"]);
-    expect(names("standard")).toEqual(["httpx", "katana", "testssl", "syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "gitleaks-scripts", "zap", "nuclei", "schemathesis"]);
-    expect(names("deep")).toEqual(["httpx", "katana", "testssl", "syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "gitleaks-scripts", "zap", "nuclei", "schemathesis", "oob"]);
+    expect(names("standard")).toEqual(["httpx", "katana", "testssl", "syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "routes", "gitleaks-scripts", "zap", "nuclei", "schemathesis"]);
+    expect(names("deep")).toEqual(["httpx", "katana", "testssl", "syft", "trivy", "osv-scanner", "gitleaks", "opengrep", "routes", "gitleaks-scripts", "zap", "nuclei", "schemathesis", "oob"]);
     for (const tool of TOOLS.filter((t) => t.intrusive)) expect(tool.profiles).toEqual(["deep"]);
     for (const profile of ["recon", "standard", "deep"] as const) expect(stepsFor(profile)[0]?.tool).toBe("egress-proxy");
     expect(stepsFor("standard").find((s) => s.tool === "zap")?.title).toContain("passive only");
