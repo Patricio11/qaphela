@@ -2,6 +2,7 @@ import { type Dirent, promises as fs } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 import { readLaravel } from "@/lib/engine/laravel-changes";
+import type { GuardedRoute } from "@/lib/engine/laravel-gap";
 import { nextBasePath, nextRoutes, type SourceFile, type SourceRoute } from "@/lib/engine/routes";
 import { type Allowance, guardFor, isAllowed, packageOf, type Place, Reader, readPlaces } from "@/lib/engine/source-changes";
 import { EVERYWHERE, rewritesOf } from "@/lib/engine/source-paths";
@@ -52,6 +53,8 @@ export interface SourceReading {
   rewrites: { elsewhere: number; unclear: number; middleware: boolean };
   /** Only of a Laravel app. */
   laravel?: LaravelFacts;
+  /** Every route of a Laravel app with the middleware that stands before its handler. */
+  guarded?: GuardedRoute[];
   /** The same of a Yii app. `apps`: the folders that each hold an application, where there are several. */
   yii?: LaravelFacts & { apps: string[] };
   /** Files that belong to a route and were not read: too large, or not readable. */
@@ -430,6 +433,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     allowed: allowances.filter(still),
     lapsed: allowances.filter((one) => !still(one)),
     rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
+    ...(laravel ? { guarded: laravel.guarded } : {}),
     ...(laravel && php ? { laravel: { missed: laravel.missed, elsewhere: laravel.elsewhere, packages: php.packages, crowded } } : {}),
     ...(yii ? { yii: { missed: yii.missed, elsewhere: yii.elsewhere, packages: yii.modules, crowded, apps: yii.apps } } : {}),
     unread: [...unread].sort(),

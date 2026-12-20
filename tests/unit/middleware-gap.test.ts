@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { foundLines } from "@/lib/engine/impact";
-import { checksCaller, GAP_RULE, gapDrafts, type GapInput, middlewareChecksCaller, middlewareGaps } from "@/lib/engine/middleware-gap";
+import { asksCaller, bodyOf, checksCaller, GAP_RULE, gapDrafts, type GapInput, middlewareChecksCaller, middlewareGaps, narrowing } from "@/lib/engine/middleware-gap";
 import { READS_THE_SOURCE, RETESTED_ALONE } from "@/lib/engine/retest";
 import type { SourceRoute } from "@/lib/engine/routes";
 import { type Reported, sameWeakness } from "@/lib/engine/same-weakness";
 import { SENDS_NOTHING } from "@/lib/scan/budget";
 import { planFor } from "@/lib/scan/plan";
 import { readSource } from "@/lib/scan/source-routes";
-import { gapInputOf } from "@/lib/scan/tools/routes";
+import { gapInputOf, localImports } from "@/lib/scan/tools/routes";
 import { PLANTED_GAPS, writePackRepo } from "../fixtures/pack-repo.mjs";
 
 const route = (template: string, methods: string[] = ["GET"], kind: "page" | "handler" = "handler"): SourceRoute => ({ template, methods, file: `app${template}/${kind === "page" ? "page.tsx" : "route.ts"}`, kind });
@@ -77,6 +77,86 @@ describe("a route that the middleware does not cover", () => {
   });
 });
 
+describe("a function of the project that a file calls", () => {
+  const session = 'import { getServerSession } from "next-auth";\nexport async function requireMember() {\n  const session = await getServerSession();\n  if (!session) throw new Error("no");\n  return session;\n}\nexport const log = (name: string) => console.log(name);\nexport default function plain() { return 1; }\n';
+
+  it("is read for a check where the file calls it, by the name it has there", () => {
+    expect(asksCaller("await requireMember();", [{ name: "requireMember", defined: "requireMember", text: session }])).toBe(true);
+    expect(asksCaller("await mustBeIn();", [{ name: "mustBeIn", defined: "requireMember", text: session }])).toBe(true);
+    expect(asksCaller("const guard = async () => getServerSession();\nawait member();", [{ name: "member", defined: "default", text: "export default async function () { return getServerSession(); }" }])).toBe(true);
+    expect(asksCaller("await ensure();", [{ name: "ensure", defined: "ensure", text: "export const ensure = async () => { const s = await auth(); if (!s) throw 1; };" }])).toBe(true);
+  });
+
+  it("is not taken for a check when it is only imported, checks nothing, or another function of its file does", () => {
+    expect(asksCaller("// requireMember() is not called here\nconst x = 1;", [{ name: "requireMember", defined: "requireMember", text: session }])).toBe(false);
+    expect(asksCaller("log('x');", [{ name: "log", defined: "log", text: session }])).toBe(false);
+    expect(asksCaller("plain();", [{ name: "plain", defined: "default", text: session }])).toBe(false);
+    expect(asksCaller("tools.requireMember;", [{ name: "requireMember", defined: "requireMember", text: session }])).toBe(false);
+  });
+
+  it("its body is cut out of its file, and a name that is not written there gives nothing", () => {
+    expect(bodyOf(session, "requireMember")).toContain("getServerSession()");
+    expect(bodyOf(session, "log")).not.toContain("getServerSession");
+    expect(bodyOf(session, "missing")).toBeNull();
+  });
+
+  it("the imports of a file are followed into the project only, never into a package", () => {
+    const text = 'import React from "react";\nimport type { A } from "./types";\nimport helper, { requireMember as must, type B, log } from "@/lib/session";\nimport { up } from "../../up";\nimport { out } from "../../../../out";\n';
+    expect(localImports(text, "app/api/x/route.ts")).toEqual([
+      { name: "helper", defined: "default", from: ["lib/session", "src/lib/session"] },
+      { name: "must", defined: "requireMember", from: ["lib/session", "src/lib/session"] },
+      { name: "log", defined: "log", from: ["lib/session", "src/lib/session"] },
+      { name: "up", defined: "up", from: ["app/up"] },
+    ]);
+  });
+});
+
+describe("a middleware whose own conditions say where it checks", () => {
+  const admin = route("/admin/users", ["GET"], "page");
+  const billing = route("/billing/pay", ["POST"]);
+  const pricing = route("/pricing/change", ["POST"]);
+  const only = 'export async function middleware(request) {\n  if (request.nextUrl.pathname.startsWith("/admin")) {\n    const token = await getToken({ req: request });\n    if (!token) return NextResponse.redirect(new URL("/login", request.url));\n  }\n  return NextResponse.next();\n}';
+  const turned = 'export async function middleware(request) {\n  const { pathname } = request.nextUrl;\n  if (!pathname.startsWith("/admin") && !pathname.startsWith("/account")) return NextResponse.next();\n  const token = await getToken({ req: request });\n  if (!token) return NextResponse.redirect(new URL("/login", request.url));\n}';
+  const open = 'export async function middleware(request) {\n  if (request.nextUrl.pathname.startsWith("/pricing")) return NextResponse.next();\n  const session = await auth();\n  if (!session) return Response.json({}, { status: 401 });\n}';
+
+  it("reads a check under a condition, the same written the other way round, and an address that is let through", () => {
+    expect(narrowing(only)).toEqual({ only: ["/admin"], open: [] });
+    expect(narrowing(turned)).toEqual({ only: ["/account", "/admin"], open: [] });
+    expect(narrowing(open)).toEqual({ only: [], open: ["/pricing"] });
+    expect(narrowing(CHECKING)).toEqual({ only: [], open: [] });
+    // A condition that neither checks nor lets through says nothing.
+    expect(narrowing('if (pathname.startsWith("/old")) return NextResponse.rewrite(new URL("/new", request.url));')).toEqual({ only: [], open: [] });
+  });
+
+  it("a route that the middleware runs for and does not check is reported, less surely, and says why", () => {
+    const given = input([admin, billing], [admin, billing]);
+    const got = middlewareGaps({ ...given, middleware: given.middleware && { ...given.middleware, text: only } });
+    expect(got).toMatchObject({ state: "compared", covered: 1, left: 1 });
+    expect(got.gaps).toEqual([{ route: billing, why: "changes", methods: ["POST"], only: ["/admin"] }]);
+    const [draft] = gapDrafts({ ...given, middleware: given.middleware && { ...given.middleware, text: only } }, got.gaps);
+    expect(draft).toMatchObject({ confidence: "low", title: "The middleware checks the caller and does not do so for /billing/pay: app/billing/pay/route.ts" });
+    expect(draft?.description).toContain("middleware.ts runs for the route /billing/pay, in app/billing/pay/route.ts, and its check of the caller does not: by its own conditions it checks only at addresses that start with /admin.");
+  });
+
+  it("reads a condition that is a function of the same file, and takes a language in front of the address off", () => {
+    const listed = 'function isProtected(pathname: string): boolean {\n  return pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname.startsWith("/admin/");\n}\nexport default function proxy(request) {\n  if (isProtected(request.nextUrl.pathname)) {\n    const cookie = getSessionCookie(request);\n    if (!cookie) return NextResponse.redirect(new URL("/sign-in", request.url));\n  }\n  return NextResponse.next();\n}';
+    expect(narrowing(listed)).toEqual({ only: ["/admin", "/dashboard"], open: [] });
+    const [board, jobs, privacy, signIn, save] = [route("/{locale}/dashboard/jobs", ["GET"], "page"), route("/{locale}/dashboardish", ["GET"], "page"), route("/{locale}/privacy", ["GET"], "page"), route("/{locale}/sign-in", ["POST"]), route("/{locale}/save", ["POST"])];
+    const all = [board, jobs, privacy, signIn, save];
+    const given = input(all, all);
+    const got = middlewareGaps({ ...given, middleware: given.middleware && { ...given.middleware, text: listed } });
+    // The language is no folder that pages share, so a page is not beside the dashboard. The sign-in page is open under any language.
+    expect(got).toMatchObject({ state: "compared", covered: 1 });
+    expect(got.gaps.map((gap) => [gap.route.template, gap.why])).toEqual([["/{locale}/save", "changes"]]);
+  });
+
+  it("a route that the middleware lets through by name is open on purpose, and is not counted as covered", () => {
+    const given = input([admin, pricing], [admin, pricing]);
+    const got = middlewareGaps({ ...given, middleware: given.middleware && { ...given.middleware, text: open } });
+    expect(got).toMatchObject({ state: "compared", covered: 1, left: 1, gaps: [] });
+  });
+});
+
 describe("what counts as asking who the caller is", () => {
   it("a call of a known name, and a middleware that is handed on from a library or sends to the sign-in page", () => {
     expect(checksCaller("const { userId } = await auth();")).toBe(true);
@@ -109,7 +189,7 @@ describe("on the planted Next.js source, read the way a scan reads it", () => {
     const drafts = gapDrafts(input, result.gaps);
     expect(drafts.map((one) => ({ file: one.location.value, line: one.location.kind === "file" ? one.location.line : 0, confidence: one.confidence }))).toEqual(PLANTED_GAPS.map(({ file, line, confidence }) => ({ file, line, confidence })));
     expect(result.gaps.map((gap) => [gap.route.template, gap.why])).toEqual(PLANTED_GAPS.map((one) => [one.route, one.why]));
-    const orders = drafts[0];
+    const orders = drafts.find((one) => one.location.value === "app/api/orders/route.ts");
     expect(orders).toMatchObject({ tool: "routes", ruleId: GAP_RULE, category: "access_control", cwe: "CWE-862", severity: "medium", title: "The middleware checks the caller and does not run for /api/orders: app/api/orders/route.ts" });
     expect(orders?.description).toContain("middleware.ts checks who the caller is, and runs at: /dashboard, /dashboard/settings and below, /api/admin and below. The route /api/orders, in app/api/orders/route.ts, is not among those addresses. It answers DELETE, which changes something.");
     expect(orders?.evidence).toMatchObject({ kind: "code", path: "app/api/orders/route.ts", startLine: 7 });
@@ -120,7 +200,16 @@ describe("on the planted Next.js source, read the way a scan reads it", () => {
   it("the finding stays the same one when the code of the route is edited", () => {
     const result = middlewareGaps(input);
     const edited = { ...input, texts: new Map([...input.texts, ["app/api/orders/route.ts", `// a comment\n${input.texts.get("app/api/orders/route.ts")}`]]) };
-    expect(gapDrafts(edited, middlewareGaps(edited).gaps)[0]?.fingerprint).toBe(gapDrafts(input, result.gaps)[0]?.fingerprint);
+    expect(gapDrafts(edited, middlewareGaps(edited).gaps)[1]?.fingerprint).toBe(gapDrafts(input, result.gaps)[1]?.fingerprint);
+    expect(gapDrafts(input, result.gaps)[1]?.location.value).toBe("app/api/orders/route.ts");
+  });
+
+  it("a check in a function of the project that the route calls is seen, and a function that checks nothing is not taken for one", () => {
+    expect(input.helpers?.get("app/api/refunds/route.ts")?.map((one) => one.name)).toEqual(["requireMember"]);
+    expect(asksCaller(input.texts.get("app/api/refunds/route.ts") ?? "", input.helpers?.get("app/api/refunds/route.ts"))).toBe(true);
+    expect(asksCaller(input.texts.get("app/api/exports/route.ts") ?? "", input.helpers?.get("app/api/exports/route.ts"))).toBe(false);
+    // Without the step into the function, the route would be reported.
+    expect(middlewareGaps({ ...input, helpers: new Map() }).gaps.map((gap) => gap.route.template)).toContain("/api/refunds");
   });
 });
 
@@ -148,6 +237,6 @@ describe("where the step stands", () => {
     expect(SENDS_NOTHING.has("routes")).toBe(true);
     expect(READS_THE_SOURCE).toContain("routes");
     expect(RETESTED_ALONE).toContain("routes");
-    expect(foundLines([{ tool: "routes", ruleId: GAP_RULE, identity: null }], { verification: "unverified" }).join(" ")).toContain("compared the routes of the project's source with the matcher of its middleware");
+    expect(foundLines([{ tool: "routes", ruleId: GAP_RULE, identity: null }], { verification: "unverified" }).join(" ")).toContain("compared the routes of the project's source with the middleware that runs before them");
   });
 });

@@ -1,6 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { gapDrafts, type GapInput, middlewareGaps } from "@/lib/engine/middleware-gap";
+import { type GuardedRoute, laravelGapDrafts, laravelGaps } from "@/lib/engine/laravel-gap";
+import { gapDrafts, type GapInput, type Helper, middlewareGaps } from "@/lib/engine/middleware-gap";
+import { maskSource } from "@/lib/engine/source-text";
 import type { PathPattern } from "@/lib/engine/source-paths";
 import type { SourceReading } from "../source-routes";
 import { plural, storedSentence, type ToolStep } from "../tool-env";
@@ -15,6 +17,28 @@ function sayPattern(pattern: PathPattern): string {
   const one = (route: string, rest?: string) => (rest ? `${route.replace(/\/\{[^}]+\}$/, "") || "/"} and below` : route);
   const except = (pattern.except ?? []).map((other) => one(other.route, other.rest));
   return `${all ? "every address" : one(pattern.route, pattern.rest)}${except.length > 0 ? ` but not ${except.join(", ")}` : ""}`;
+}
+
+const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js"];
+const MOST_HELPERS = 40;
+
+/** What a file imports by name from the project itself: `./lib`, `../auth`, `@/lib/auth`, `~/lib/auth`. A package is not followed. */
+export function localImports(text: string, file: string): { name: string; defined: string; from: string[] }[] {
+  const out: { name: string; defined: string; from: string[] }[] = [];
+  const { text: plain } = maskSource(text);
+  for (const match of plain.matchAll(/\bimport\s+(?!type\b)([\w$]+\s*,\s*)?(?:([\w$]+)|\{([^}]*)\})\s+from\s+["']([^"']+)["']/g)) {
+    const spec = match[4] ?? "";
+    const folder = path.posix.dirname(file);
+    // `@/` is what Next.js sets up: the root of the project, or its `src` folder.
+    const from = spec.startsWith(".") ? [path.posix.join(folder, spec)] : /^[@~]\//.test(spec) ? [spec.slice(2), `src/${spec.slice(2)}`] : [];
+    if (from.length === 0 || from.some((one) => one.startsWith(".."))) continue;
+    for (const one of [match[1]?.replace(/[\s,]/g, ""), match[2]]) if (one) out.push({ name: one, defined: "default", from });
+    for (const part of (match[3] ?? "").split(",")) {
+      const [defined, name = defined] = part.trim().replace(/^type\s+.*/, "").split(/\s+as\s+/);
+      if (defined && name) out.push({ name: name.trim(), defined: defined.trim(), from });
+    }
+  }
+  return out;
 }
 
 /** What the comparison needs, read from the folder: the routes of Next.js, the middleware, and the text of each file. */
@@ -36,37 +60,84 @@ export async function gapInputOf(folder: string, source: SourceReading): Promise
   for (const route of routes) await read(route.file);
   for (const files of around.values()) for (const file of files) await read(file);
   if (place) await read(place.file);
+
+  // The functions of the project that each of those files imports, for the one step that is followed.
+  const helpers = new Map<string, Helper[]>();
+  const modules = new Map<string, string | null>();
+  const open = async (from: string[]): Promise<string | null> => {
+    for (const base of from) {
+      for (const extension of EXTENSIONS) {
+        const file = base.replace(/\.jsx?$/, "") + extension;
+        if (file.split("/").some((part) => part === ".." || part === "")) continue;
+        if (!modules.has(file)) {
+          const at = path.join(folder, file);
+          const stat = await fs.stat(/* turbopackIgnore: true */ at).catch(() => null);
+          modules.set(file, stat?.isFile() && stat.size <= MOST_BYTES ? await fs.readFile(/* turbopackIgnore: true */ at, "utf8").catch(() => null) : null);
+        }
+        const found = modules.get(file);
+        if (found !== null && found !== undefined) return found;
+      }
+    }
+    return null;
+  };
+  for (const [file, text] of texts) {
+    const found: Helper[] = [];
+    for (const one of localImports(text, file).slice(0, MOST_HELPERS)) {
+      const written = await open(one.from);
+      if (written !== null) found.push({ name: one.name, defined: one.defined, text: written });
+    }
+    if (found.length > 0) helpers.set(file, found);
+  }
   return {
     routes,
     middleware: place && texts.has(place.file) ? { file: place.file, text: texts.get(place.file) ?? "", runsAt: (place.patterns ?? []).map(sayPattern), covers: place.routes } : null,
     texts,
     around,
+    helpers,
   };
 }
 
 /**
- * Compare the routes of a Next.js source with what its middleware covers (lib/engine/middleware-gap.ts).
+ * Compare the routes of a Next.js source with what its middleware covers (lib/engine/middleware-gap.ts),
+ * and the routes of a Laravel source with the middleware that each carries (lib/engine/laravel-gap.ts).
  * It works from the route inventory that the scan read when it started, and opens the files of the
  * routes as text. Nothing is run, and nothing is sent to the target.
  */
 export const routeChecksStep: ToolStep = async (env) => {
   const folder = await sourceFolder(env, "its routes compared with its middleware");
+  const guarded = env.state.source?.guarded;
+  const [next, laravel] = [await nextStep(env, folder), guarded && guarded.length > 0 ? await laravelStep(env, guarded) : null];
+  if (next === null && laravel === null) return { summary: "The source has no routes of Next.js or Laravel, so there is no middleware to compare them with.", value: undefined };
+  return { summary: [next, laravel].filter(Boolean).join(" "), value: undefined };
+};
+
+/** The routes of a Laravel app against the middleware that each carries (lib/engine/laravel-gap.ts). */
+const laravelStep = async (env: Parameters<ToolStep>[0], guarded: readonly GuardedRoute[]): Promise<string> => {
+  const result = laravelGaps(guarded);
+  if (result.state !== "compared") {
+    env.log.system("No route of Laravel carries middleware that is known as a check of the caller, so a route without it is not reported for that.");
+    return `${plural(guarded.length, "route")} of Laravel read. None carries middleware that checks who the caller is, as far as a rule can see, so nothing was compared.`;
+  }
+  for (const template of result.unread.slice(0, 20)) env.log.system(`Not compared, because its handler is not in the source: ${template}.`);
+  for (const gap of result.gaps) env.log.system(`No middleware that checks the caller, and no check in its handler: ${gap.route.template} (${gap.route.handler?.file}).`);
+  const stored = await env.store(laravelGapDrafts(result.gaps));
+  return `${plural(guarded.length, "route")} of Laravel read with the middleware of each. ${result.covered} carry middleware that checks the caller. Of the ${result.left} that do not, ${result.gaps.length === 0 ? "none is" : `${result.gaps.length} ${result.gaps.length === 1 ? "is" : "are"}`} reported: ${result.gaps.length === 0 ? "each is open on purpose, changes nothing, or checks the caller itself" : "they change something or lie beside guarded routes, and no check stands in their handler"}. ${storedSentence(stored)}`;
+};
+
+const nextStep = async (env: Parameters<ToolStep>[0], folder: string): Promise<string | null> => {
   const input = env.state.source ? await gapInputOf(folder, env.state.source) : null;
   const routes = input?.routes ?? [];
-  if (!input || routes.length === 0) return { summary: "The source has no routes of Next.js, so there is no middleware to compare them with.", value: undefined };
+  if (!input || routes.length === 0) return null;
   const result = middlewareGaps(input);
-  if (result.state === "none") return { summary: `${plural(routes.length, "route")} of Next.js read, and the source has no middleware. Whether each route checks its caller is for the source rules to say.`, value: undefined };
+  if (result.state === "none") return `${plural(routes.length, "route")} of Next.js read, and the source has no middleware. Whether each route checks its caller is for the source rules to say.`;
   const mw = input.middleware;
   env.log.system(`${mw?.file} runs at: ${mw?.runsAt.join(", ")}. That is ${result.covered} of the ${plural(routes.length, "route")}.`);
   if (result.state === "no-check") {
     env.log.system("No call that is known as a check of the caller stands in the middleware, so a route that it leaves out is not reported for that.");
-    return { summary: `${plural(routes.length, "route")} of Next.js read. The middleware does not check who the caller is, as far as a rule can see, so nothing was compared.`, value: undefined };
+    return `${plural(routes.length, "route")} of Next.js read. The middleware does not check who the caller is, as far as a rule can see, so nothing was compared.`;
   }
   for (const template of result.unread.slice(0, 20)) env.log.system(`Not compared, because its file could not be read: ${template}.`);
   for (const gap of result.gaps) env.log.system(`Left out by the middleware, and no check in its file: ${gap.route.template} (${gap.route.file}).`);
   const stored = await env.store(gapDrafts(input, result.gaps));
-  return {
-    summary: `${plural(routes.length, "route")} of Next.js compared with the middleware, which checks the caller and runs for ${result.covered} of them. Of the ${result.left} that it leaves out, ${result.gaps.length === 0 ? "none is" : `${result.gaps.length} ${result.gaps.length === 1 ? "is" : "are"}`} reported: ${result.gaps.length === 0 ? "each is open on purpose, changes nothing, or checks the caller itself" : "they change something or lie beside covered routes, and no check stands in their file"}. ${storedSentence(stored)}`,
-    value: undefined,
-  };
+  return `${plural(routes.length, "route")} of Next.js compared with the middleware, which checks the caller and runs for ${result.covered} of them. Of the ${result.left} that it leaves out, ${result.gaps.length === 0 ? "none is" : `${result.gaps.length} ${result.gaps.length === 1 ? "is" : "are"}`} reported: ${result.gaps.length === 0 ? "each is open on purpose, changes nothing, or checks the caller itself" : "they change something or lie beside covered routes, and no check stands in their file"}. ${storedSentence(stored)}`;
 };

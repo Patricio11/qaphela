@@ -199,3 +199,85 @@ records each part as it is built.
 - **What the middleware does is not followed.** A middleware that asks who the caller is only on some of its
   addresses counts as checking on all of them.
 - **Measured on the planted folder only.**
+
+Four of these five were taken up after this part was approved. See the next part.
+
+## The limits of the middleware check, taken up (built and approved 2026-12-20)
+
+### What was decided
+
+- **A function of the project that a route calls is followed one step, and no further.** Where the file of
+  a route, a layout or the middleware imports a function from the project (`./`, `../`, `@/`, `~/`) and
+  calls it, the body of that function is read for a call that is known as a check. A function that is
+  imported and not called counts for nothing. A package is never followed. Two steps deep is not followed,
+  and the finding says so.
+- **Where a middleware puts its own check is read from its conditions.** `if (pathname.startsWith("/admin"))`
+  with a check under it means: the check holds under `/admin` only. The same written the other way round,
+  `if (!pathname.startsWith("/admin")) return NextResponse.next()`, means the same. A condition that is a
+  function of the same file, `if (isProtected(pathname))`, stands for the addresses that function names.
+  A route that the middleware runs for and does not check is reported like one the matcher leaves out, and
+  never more than low sure: the reading of an `if` is an assumption.
+- **An address that the middleware lets through by name is open because a person wrote so.** It is not
+  counted as covered, and it is not reported.
+- **Laravel gets the same comparison, by its own means.** Laravel names the middleware of a route in the
+  route files, on a group, or in the controller. So the rule `routes:laravel-route-without-auth` reads
+  every route with what stands before its handler, and reports a route that carries no middleware that
+  checks the caller (`auth`, `auth:sanctum`, `verified`, `can`, `role`, `signed` and the classes behind
+  them), in an app where other routes do. The route must change something, or lie beside routes that are
+  guarded. It is not reported when its method, the constructor of its class, or a form request that it takes
+  asks who the caller is. A form request whose `authorize()` only returns true asks nothing.
+- **One address that one file answers is one finding.** `PUT` and `DELETE` of one resource are not two.
+- **A language in front of the address is no folder.** `/[locale]/dashboard` is `/dashboard` for the
+  comparison. This came from the measurement on a real application, below.
+
+### What was built
+
+- `lib/engine/middleware-gap.ts`: `asksCaller` and `bodyOf` (the one step into a function), `narrowing`
+  and `checkedAt` (the conditions of the middleware). Five names of sign-in libraries were added to the
+  list of checks: `getSessionCookie`, `getCookieCache`, `getIronSession`, `getKindeServerSession`, `getAuth`.
+- `lib/scan/tools/routes.ts`: `localImports`, and the step now does both comparisons in one run.
+- `lib/engine/laravel-gap.ts`, pure: what counts as middleware that checks the caller, what counts as a
+  check in a handler, the comparison, and the finding with the lines of the controller method as evidence.
+- `lib/engine/laravel-changes.ts`: `readLaravel` hands out every route with its middleware (of the group,
+  of the controller, of every request) and where its handler is written.
+
+### How it was proven
+
+- Planted in `tests/fixtures/pack-repo.mjs`. Next.js: a route whose check stands in a function it calls
+  (not reported) and a route whose called function checks nothing (reported). Laravel: a route file with
+  one group under `auth` and `verified`, three routes that must be reported and six that must not be.
+- `tests/unit/middleware-gap.test.ts`, 23 tests, and `tests/unit/laravel-gap.test.ts`, 12 tests.
+- `npm run check`: 73 files, 1,568 tests, lint and build.
+- **Measured on real applications, read only.** The Next.js comparison was run over the source of four
+  Next.js applications on this machine. Nothing was scanned, stored or sent.
+  - Two have a middleware that checks nothing (one sets a header, one sets a content policy). The rule
+    said so and compared nothing. That is right.
+  - One has no middleware. Nothing compared.
+  - One, with 152 routes, checks for a session cookie under four folders, by a function of its own file,
+    with a language in front of every page. The first run read it as checking nothing, because the call of
+    its sign-in library was not known. With the name known it reported 37 routes, 36 of them wrong: every
+    page under `/[locale]` was taken to lie beside the dashboard. With the language taken off, it reports
+    one route: a handler that answers POST, PUT and DELETE and is open on purpose. A person would mark that
+    one as accepted.
+  - On none of the four did the step into a called function change the result.
+- `tests/e2e/phase6-packs.spec.ts`, with the worker, 3 passed: the scan of the Next.js folder reported the
+  three planted routes and not the one whose check stands in a called function, and the scan of the Laravel
+  folder reported the three planted routes outside the group and no other, with the controller method on
+  the page of the finding.
+- Run again with the changed step: `phase6-live`, `phase4b-known-answers`, `phase4b-opengrep`,
+  `phase4b-correlate` and `phase5-same-weakness` (10 passed).
+
+### What it still cannot do
+
+- **A check is known by its name.** That holds for both frameworks.
+- **A check two steps deep is not seen,** and in Laravel a check in a function that the method calls is
+  not followed at all.
+- **`only()` and `except()` on the middleware of a controller are not read.** Middleware that a controller
+  names for some of its methods counts for all of them, so a route can be missed. It is never wrongly
+  reported for that.
+- **A matcher that is a regular expression with an exception** (`/((?!api).*)`) is read as every address.
+- **A condition of a middleware that is a list** (`protectedPaths.some(...)`) is not read. The middleware
+  then counts as checking wherever it runs.
+- **The Laravel comparison was measured on the planted folder only.** No Laravel application is on this
+  machine.
+- **Route files that a package adds** are not in the list, as in 3F.

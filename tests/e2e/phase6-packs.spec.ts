@@ -3,7 +3,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { PLANTED_GAPS, PLANTED_GENERAL, PLANTED_PACKS, writePackRepo } from "../fixtures/pack-repo.mjs";
+import { PLANTED_GAPS, PLANTED_GENERAL, PLANTED_LARAVEL_GAPS, PLANTED_PACKS, writePackRepo } from "../fixtures/pack-repo.mjs";
 import { leftovers, query, registerTarget, removeProject, scanStatus, startScan, useProject } from "./helpers";
 
 /**
@@ -107,7 +107,8 @@ test("a Next.js source gets the rules for Next.js, picked by the source alone, a
   await expect(page.getByRole("list", { name: "Framework checks that ran" }).getByRole("listitem")).toHaveText(["The 5 rules for Next.js read the source and reported 5 places. The 1 check for Next.js asked the running target, and none found what they look for. They ran because: package.json names the package next."]);
   await page.screenshot({ path: "screenshots/phase-6/p6-packs-scan.png", fullPage: true });
 
-  // The routes against the middleware: the two planted routes that it leaves out, and no other.
+  // The routes against the middleware: the planted routes that it leaves out, and no other. A route whose
+  // check stands in a function of the project that it calls (/api/refunds) is not among them.
   const routesStep = (await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'routes'", [scanId]))[0];
   expect(routesStep?.status, routesStep?.summary).toBe("done");
   expect(routesStep?.summary).toContain("compared with the middleware, which checks the caller and runs for 3 of them.");
@@ -116,12 +117,13 @@ test("a Next.js source gets the rules for Next.js, picked by the source alone, a
   // The rule that reads one file reported the same handler. It stands behind the finding that knows the middleware, and the list shows the handler once.
   const handler = found.find((one) => one.rule === "opengrep:next-handler-without-check");
   const behind = await query<{ front: string; about: string }>("select related_finding_id as front, about from finding_links where finding_id = $1 and kind = 'duplicates'", [handler?.id]);
-  expect(behind).toEqual([{ front: gaps[0]?.id, about: "a route handler that changes something without a check of the caller" }]);
-  await page.goto(`/findings/${gaps[0]?.id}`);
+  const orders = gaps.find((one) => one.location.value === "app/api/orders/route.ts");
+  expect(behind).toEqual([{ front: orders?.id, about: "a route handler that changes something without a check of the caller" }]);
+  await page.goto(`/findings/${orders?.id}`);
   await expect(page.getByText("The middleware checks the caller and does not run for /api/orders: app/api/orders/route.ts").first()).toBeVisible();
   await expect(page.getByText(/middleware\.ts checks who the caller is, and runs at: \/dashboard, \/dashboard\/settings and below, \/api\/admin and below\./).first()).toBeVisible();
   await expect(page.getByText("export async function DELETE").first()).toBeVisible();
-  await expect(page.getByText(/compared the routes of the project's source with the matcher of its middleware/).first()).toBeVisible();
+  await expect(page.getByText(/compared the routes of the project's source with the middleware that runs before them/).first()).toBeVisible();
   await page.screenshot({ path: "screenshots/phase-6/p6-middleware-gap.png", fullPage: true });
 
   // The page of a finding shows the code, says that the rule is of a pack, and what the rule cannot see.
@@ -176,11 +178,23 @@ test("a Laravel source behind a target that answers like Next.js gets both packs
   ]);
   // Two signs, both of the running target: httpx reads the header too.
   expect(packs?.[0]?.why).toEqual(["httpx named Next.js on the running target.", "The running target answers with the header x-powered-by: Next.js."]);
-  expect(packs?.[1]?.why).toEqual(["composer.json names the package laravel/framework."]);
+  expect(packs?.[1]?.why).toEqual(["composer.json names the package laravel/framework.", "The source has artisan and bootstrap/app.php."]);
   const log = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'opengrep'", [scanId])).map((one) => one.line).join("\n");
   expect(log).toContain("The rules for Next.js run too: httpx named Next.js on the running target. The running target answers with the header x-powered-by: Next.js. The source folder shows no sign of it, so it may be another application than the one that runs.");
   await page.goto(`/scans/${scanId}`);
   await expect(page.getByRole("list", { name: "Framework checks that ran" }).getByRole("listitem")).toHaveText([/^The 5 rules for Next\.js read the source and reported nothing\./, /^The 6 rules for Laravel read the source and reported 6 places\./]);
+
+  // The routes of Laravel against the middleware that each carries: the planted routes outside the group, and no other.
+  const routesStep = (await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'routes'", [scanId]))[0];
+  expect(routesStep?.status, routesStep?.summary).toBe("done");
+  expect(routesStep?.summary).toContain("9 routes of Laravel read with the middleware of each. 3 carry middleware that checks the caller. Of the 6 that do not, 3 are reported");
+  const gaps = (await query<Found>("select distinct f.id, o.rule_id as rule, f.severity, f.confidence, f.verification, f.location from findings f join observations o on o.finding_id = f.id where o.scan_id = $1 and o.tool = 'routes'", [scanId])).sort((a, b) => a.location.value.localeCompare(b.location.value) || (a.location.line ?? 0) - (b.location.line ?? 0));
+  expect(gaps.map((one) => ({ file: one.location.value, line: one.location.line, confidence: one.confidence, severity: one.severity, rule: one.rule }))).toEqual(PLANTED_LARAVEL_GAPS.map(({ file, line, confidence }) => ({ file, line, confidence, severity: "medium", rule: "routes:laravel-route-without-auth" })));
+  await page.goto(`/findings/${gaps[0]?.id}`);
+  await expect(page.getByText("No middleware checks the caller for /invoices/{invoice}: app/Http/Controllers/InvoiceController.php").first()).toBeVisible();
+  await expect(page.getByText(/check who the caller is with middleware: auth, verified\. The route \/invoices\/\{invoice\}, written in routes\/web\.php/).first()).toBeVisible();
+  await expect(page.getByText("public function destroy").first()).toBeVisible();
+  await page.screenshot({ path: "screenshots/phase-6/p6-laravel-gap.png", fullPage: true });
 
   const blade = found.find((one) => one.rule === "opengrep:laravel-blade-not-escaped");
   await page.goto(`/findings/${blade?.id}`);

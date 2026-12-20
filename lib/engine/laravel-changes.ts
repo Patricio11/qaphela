@@ -1,3 +1,4 @@
+import type { GuardedRoute } from "./laravel-gap";
 import { type Handler, laravelRoutes, type LaravelRoute } from "./laravel-routes";
 import { argsOf, fullName, itemsOf, literal, maskBlade, type PhpClass, type PhpFile, PhpIndex, type PhpMethod } from "./php-source";
 import type { SourceFile, SourceRoute } from "./routes";
@@ -619,6 +620,8 @@ export interface LaravelSource {
   elsewhere: number;
   /** Installed packages whose code was followed. */
   packagesRead: string[];
+  /** Every route as it is defined, with the middleware that stands before its handler (laravel-gap.ts). */
+  guarded: GuardedRoute[];
 }
 
 /** A write that more routes than this come to is listed once. */
@@ -683,6 +686,40 @@ export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, i
       }),
     );
   };
+
+  /** Where a handler is written, with the code that could ask who the caller is. */
+  const texts = new Map(php.map((file) => [file.path, file.text]));
+  const lineAt = (text: string, at: number) => text.slice(0, Math.max(0, at)).split("\n").length;
+  const written = (handler: Handler): GuardedRoute["handler"] => {
+    const where = (file: PhpFile, at: number, name: string, code: string, requests: string[]) => {
+      const line = lineAt(file.masked.code, at);
+      const snippet = (texts.get(file.path) ?? file.masked.text).split(/\r?\n/).slice(line - 1, line + 7).join("\n");
+      return { name, file: file.path, line, snippet, code, requests };
+    };
+    if (handler.kind === "closure") return where(handler.file, handler.file.masked.code.indexOf(handler.code.code), "a closure", handler.code.code, []);
+    if (handler.kind !== "method") return null;
+    const cls = index.find(handler.cls);
+    if (!cls || !texts.has(cls.file.path)) return null;
+    const family = [...index.family(cls)];
+    const owner = family.find((each) => each.methods.get(handler.method.toLowerCase())?.body);
+    const method = owner?.methods.get(handler.method.toLowerCase());
+    if (!owner || !method?.body) return null;
+    const requests = [...method.params.code.matchAll(/([\w\\]+)\s+\$\w+/g)].flatMap((match) => {
+      const taken = index.find(fullName(owner.file, match[1] ?? ""));
+      const body = [...index.family(taken)].map((each) => each.methods.get("authorize")?.body).find(Boolean);
+      return body ? [body.code] : [];
+    });
+    const made = family.map((each) => each.methods.get("__construct")?.body?.code ?? "").join("\n");
+    const at = new RegExp(`\\bfunction\\s+${handler.method.replace(/\W/g, "")}\\s*\\(`, "i").exec(owner.file.masked.code)?.index ?? 0;
+    return where(owner.file, at, `${cls.name}@${handler.method}`, `${method.body.code}\n${made}`, requests);
+  };
+  const everywhere = always.flatMap((each) => classesBehind(each));
+  const guarded = defined
+    .filter((one) => one.handler.kind === "method" || one.handler.kind === "closure")
+    .map((one): GuardedRoute => {
+      const own = [...one.middleware, ...ofController(one.handler)];
+      return { template: one.template, methods: one.methods, file: one.file, middleware: [...new Set([...own, ...own.flatMap((each) => classesBehind(each)), ...everywhere])], handler: written(one.handler) };
+    });
 
   const merged = new Map<string, { route: SourceRoute; gets: LaravelRoute[] }>();
   let elsewhere = 0;
@@ -757,5 +794,6 @@ export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, i
     missed,
     elsewhere,
     packagesRead: [...new Set(index.packageFiles.flatMap((file) => phpPackageOf(file) ?? []))],
+    guarded,
   };
 }
