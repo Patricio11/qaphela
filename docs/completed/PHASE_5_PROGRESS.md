@@ -1090,3 +1090,70 @@ The item carried from Phase 2. Egress proxy 0.23.0, migration 0021 (one column o
 - **A step that meets the limit runs to its own end,** with every further request refused. Only then are the later
   steps skipped.
 - **A scan that was queued before this was built has no limit.**
+
+## Impact on the finding page (built 2026-12-20, waiting for review)
+
+Migration 0022 (one table, `route_labels`). No change to the proxy, to a scanner or to a scan.
+
+### What was decided
+
+- **Only a person says what matters.** On the page of a target a route is labelled Payments, Personal data or Admin,
+  with a note. Qaphela proposes no label and reads none out of a name: `/admin` is not Admin until a person says so.
+- **A route is a path and everything under it, by whole parts.** `/admin` holds `/admin/users` and not
+  `/administrator`. A part in braces, or a star, stands for any one part: `/orders/{id}/pay`.
+- **A finding reaches a label in two ways and no other.** It is at the route. Or the links of attack paths lead from
+  it to a finding that is, forward only and in at most six steps. Such a path is as sure as its weakest link, and of
+  several paths the surest counts.
+- **Nothing is reached by likeness.** Not by category, not by a word in a title, not by being on the same target.
+  A finding of a file, a package or a host is at no route.
+- **A finding that reaches nothing says so, and says that this does not make it harmless.**
+- **No label moves a severity.** The rating (`lib/engine/risk.ts`) does not read the labels.
+- **Nothing is stored but the labels.** What a finding reaches is worked out when the page is shown, so a label that
+  is added or removed holds for every finding at once.
+- **The new words come from tables a person wrote, or from the stored evidence.** How each tool comes to a finding
+  (`HOW`), and what a weakness of each category allows in general (`ABUSE`). The second is about the kind and never
+  about the target, and the page says so.
+- **A command is given only for a request that reads** (GET, HEAD, OPTIONS, without a body), with the headers that
+  are the request's own. Never a cookie, an authorization header or a key. None when a secret was redacted from the
+  request, because the command would not be the same request. None for a request that can change something.
+
+### What was built
+
+- `lib/engine/impact.ts`, pure: `onRoute`, `reachOf`, `sayReach`, `foundLines`, `abuseLines`, `reproduce`,
+  `checkFixLines`.
+- `route_labels` and `lib/targets/labels.ts`: at most 50 labels on a target, each adding and removing in the audit
+  log (`target.route_labelled`, `target.route_label_removed`).
+- The page of a target has the panel "What matters on this target": the form, and of each label how many findings
+  are at it and how many more lead to it.
+- The page of a finding has five new panels: "How it was found", "How it could be abused", "What it reaches on this
+  target", "How to reproduce it safely" and "How to check the fix". What was there stays: what it is, the evidence,
+  why this severity, what it leads to, how to fix it.
+
+### How it was proven
+
+- 36 unit tests in `tests/unit/impact.test.ts`: what a route holds, the trace with one link, with several, with
+  a surer way round and in a circle, every sentence, and the command for each form of request that is stored.
+- `tests/e2e/phase5-impact.spec.ts`: a whole Standard scan of the app of the attack paths, signed in as two
+  accounts. Before any label, the page of the locker that opened says how it was found, how it could be abused, and
+  that nobody has said what matters. Its command is one `curl` of the locker's address, with no password, cookie or
+  token in it.
+- Then a person labels `/lockers/{id}` as Personal data. Three findings are at it and three more lead to it. The
+  locker says that it is at the route, the notice board that it leads there in one step, the shelf in two, each by a
+  path that is proven at every step, and the card that it reaches nothing and is not thereby harmless. What is no
+  path is refused at its field, and the same label twice is refused. No severity moved. With the label removed, the
+  locker reaches nothing again.
+- `npm run check` passes: 1382 unit tests in 61 files, and a clean build.
+
+### What it still cannot do
+
+- **The list of findings and the Dashboard do not show the labels,** and nothing can be filtered or sorted by them.
+  Only the page of a finding and the page of a target say what is reached.
+- **Attack paths are joined only by the identifier of a record** (see above), so "leads to" is as narrow as they
+  are. A script in a page that could act on a payment route is not traced to it.
+- **A label is a path of the target's address.** A finding of the source, of a package or of a port reaches nothing,
+  even when the file is the code of a labelled route.
+- **The words on abuse are one paragraph for each of thirteen categories.** They do not know the rule that
+  reported the finding. What the tool itself says is in "What it is".
+- **The command is the request of one evidence,** a visitor's before one that needs a session. For a finding that
+  showed only in the difference between two answers, one request does not show it: the evidence does.
+- **Three kinds of label, and no more.** A project cannot add its own.

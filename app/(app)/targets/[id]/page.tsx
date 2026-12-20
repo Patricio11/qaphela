@@ -6,6 +6,7 @@ import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityD
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
 import { ScanButton } from "@/components/targets/scan-button";
+import { RemoveRouteLabelButton, RouteLabelForm } from "@/components/targets/route-labels";
 import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
 import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
@@ -17,10 +18,12 @@ import type { HandSignIn } from "@/db/schema";
 import { systemClock } from "@/lib/clock";
 import { changeOffer } from "@/lib/containment/check";
 import { byContainer } from "@/lib/containment/verify";
+import { LABEL_WORD } from "@/lib/engine/impact";
 import { formatCount } from "@/lib/format";
 import { KIND_INFO, MAX_IDENTITIES, sendsInClear } from "@/lib/identities/validate";
 import { allowancesOf } from "@/lib/scan/allowances";
 import { isLive } from "@/lib/scan/progress";
+import { labelCounts, labelsOf } from "@/lib/targets/labels";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { countForPerson } from "@/lib/writes/changes";
 import { NO_KEY, vaultReady } from "@/lib/vault";
@@ -58,6 +61,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   if (!detail) notFound();
   const { target, identities, imports, lastScan } = detail;
   const allowances = await allowancesOf(getDb(), id);
+  const [labels, reached] = await Promise.all([labelsOf(getDb(), id), labelCounts(getDb(), id)]);
   const waiting = await countForPerson(getDb(), { targetId: id, baseUrl: target.baseUrl });
   const { containment } = target;
   const changes = await changeOffer(getDb(), target, systemClock.now());
@@ -232,6 +236,37 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             </ul>
           </Panel>
         ) : null}
+
+        <Panel aria-label="What matters on this target">
+          <PanelHeader
+            title="What matters on this target"
+            note="Label the routes where payments, personal data or admin functions are. Each finding then says whether it is at such a route, or leads to one through an attack path. Only you label: Qaphela does not guess what a route is for, and a label changes no severity."
+          />
+          <div className="flex flex-col gap-3 px-5 py-4">
+            <RouteLabelForm targetId={target.id} />
+          </div>
+          {labels.length > 0 ? (
+            <ul className="border-t border-rule">
+              {labels.map((one) => {
+                const count = reached.get(one.id) ?? { at: 0, leads: 0 };
+                return (
+                  <li key={one.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-rule px-5 py-3 last:border-b-0">
+                    <div className="min-w-0 flex-1 basis-72">
+                      <h3 className="break-all text-ink">
+                        <span className="font-medium">{LABEL_WORD[one.kind]}</span> <span className="font-mono text-[13px]">{one.route}</span>
+                      </h3>
+                      {one.note ? <p className="break-words text-ink-2">{one.note}</p> : null}
+                      <p className="text-[13px] text-ink-2">
+                        {formatCount(count.at)} {count.at === 1 ? "finding is" : "findings are"} at it{count.leads > 0 ? `, and ${formatCount(count.leads)} more ${count.leads === 1 ? "leads" : "lead"} to it` : ""}. Labelled <LocalTime iso={one.labelledAt.toISOString()} />
+                      </p>
+                    </div>
+                    <RemoveRouteLabelButton id={one.id} route={one.route} word={LABEL_WORD[one.kind]} />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </Panel>
 
         <Panel aria-label="Recorded traffic">
           <PanelHeader title="Recorded traffic" note="Requests you recorded in your own browser or in Burp. The next scan starts its crawl from the pages in them." />

@@ -153,6 +153,12 @@ login screen until Phase 11.
   image). Every scan has a request budget (`lib/scan/budget.ts`): the proxy refuses what is over it, and signing in and
   the removal of test records are never counted. Egress proxy 0.23.0 and migration 0021: run `npm run db:migrate` and
   `npm run images:build`, and start the worker again.
+- **Phase 5, impact on the finding page** (built 2026-12-20, waiting for review). A person labels the routes of a
+  target that matter (Payments, Personal data, Admin) on the page of the target. A finding says whether it is at such
+  a route or leads to one through attack paths (`lib/engine/impact.ts`, pure, and `lib/targets/labels.ts`). The same
+  file holds the words for "How it was found", "How it could be abused", "How to reproduce it safely" and "How to
+  check the fix". A new tool needs a line in `HOW` there, and a new category a line in `ABUSE`. No label moves a
+  severity. Migration 0022: run `npm run db:migrate`.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.

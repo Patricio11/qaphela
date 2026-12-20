@@ -12,6 +12,7 @@ import { systemClock } from "@/lib/clock";
 import { dockerHealth } from "@/lib/docker/client";
 import { saveIdentity } from "@/lib/identities/store";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
+import { addLabel, removeLabel } from "@/lib/targets/labels";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
 import { VaultError } from "@/lib/vault";
 
@@ -203,6 +204,34 @@ export async function removeImportAction(targetId: string, importId: string): Pr
     if (!removed) return { ok: false, error: "No such import." };
     await logAction(db, systemClock, { action: "traffic.removed", subjectType: "target", subjectId: targetId, projectId: removed.projectId, userId: LOCAL_USER_ID, detail: { fileName: removed.fileName, kept: removed.kept } });
     revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+const Label = z.object({ targetId: Id, kind: z.string().max(40), route: z.string().max(2000), note: z.string().max(2000) });
+
+/** Label a route of the target for what matters there. A finding then says whether it reaches the route. */
+export async function addRouteLabelAction(input: z.input<typeof Label>): Promise<ActionResult> {
+  try {
+    const parsed = Label.safeParse(input);
+    if (!parsed.success) return { ok: false, error: "The request could not be read." };
+    const done = await addLabel(getDb(), systemClock, { ...parsed.data, userId: LOCAL_USER_ID });
+    if (!done.ok) return { ok: false, error: done.error, ...(done.field ? { fieldErrors: { [done.field]: done.error } } : {}) };
+    revalidatePath(`/targets/${done.targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function removeRouteLabelAction(id: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(id).success) return { ok: false, error: "The request could not be read." };
+    const done = await removeLabel(getDb(), systemClock, { id, userId: LOCAL_USER_ID });
+    if (!done.ok) return { ok: false, error: done.error };
+    revalidatePath(`/targets/${done.targetId}`);
     return { ok: true, value: undefined };
   } catch (error) {
     return failure(error);

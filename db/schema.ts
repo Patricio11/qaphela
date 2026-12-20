@@ -41,6 +41,7 @@ import type {
   StepStatus,
   Verification,
 } from "@/lib/engine/types";
+import type { LabelKind } from "@/lib/engine/impact";
 import type { RoleReport } from "@/lib/engine/roles";
 import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
@@ -441,6 +442,26 @@ export const guardAllowances = pgTable(
     allowedAt: at("allowed_at").notNull(),
   },
   (t) => [uniqueIndex("guard_allowances_target_place_idx").on(t.targetId, t.place)],
+);
+
+/**
+ * What a person said matters on a target, by route: payments, personal data, admin (ROADMAP, Phase 5, impact).
+ * Only a person writes here. A finding says whether it reaches such a route (`lib/engine/impact.ts`), and no label moves a severity.
+ */
+export const routeLabels = pgTable(
+  "route_labels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => targets.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<LabelKind>().notNull(),
+    /** A path: `/checkout`, `/orders/{id}/pay`. Everything at it and under it. */
+    route: text("route").notNull(),
+    note: text("note"),
+    labelledBy: uuid("labelled_by").references(() => users.id),
+    labelledAt: at("labelled_at").notNull(),
+  },
+  (t) => [uniqueIndex("route_labels_target_kind_route_idx").on(t.targetId, t.kind, t.route)],
 );
 
 /** How one kind of record is made, read, changed and deleted, as proposed and then confirmed by a person (Phase 3D). Nothing is sent from one that is not confirmed. */

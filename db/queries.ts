@@ -516,3 +516,7 @@ export async function targetTrends(db: Db, projectId: string) {
     scans: [...list].reverse().map((scan) => ({ id: scan.id, at: scan.at, profile: scan.profile, ...trendCount(scan.kept, today.get(scan.id) ?? {}) })),
   }));
 }
+
+/** Every tool rule that reported a finding, with each identity it was seen as. For the words on how it was found (lib/engine/impact.ts). */
+export const sightingsOf = (db: Db, findingId: string) =>
+  db.selectDistinct({ tool: observations.tool, ruleId: observations.ruleId, identity: observations.identity }).from(observations).where(eq(observations.findingId, findingId));

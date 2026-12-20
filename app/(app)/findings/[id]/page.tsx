@@ -12,11 +12,13 @@ import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { RichText } from "@/components/ui/rich-text";
 import { getDb } from "@/db/client";
-import { findingDetail } from "@/db/queries";
+import { findingDetail, sightingsOf } from "@/db/queries";
+import { abuseLines, checkFixLines, foundLines, LABEL_WORD, reproduce, sayNoReach, sayReach } from "@/lib/engine/impact";
 import { sayExploited } from "@/lib/engine/kev";
 import { alsoLooked } from "@/lib/engine/risk";
 import { CATEGORY_WORD, locationText, STATUS_WORD } from "@/lib/findings/view";
 import { formatCount } from "@/lib/format";
+import { reachOfFinding } from "@/lib/targets/labels";
 
 export const metadata = { title: "Finding" };
 
@@ -46,6 +48,14 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const { finding } = detail;
   const [retest, retests] = await Promise.all([retestPlanOf(getDb(), id), retestsOf(getDb(), id)]);
   const retestPlan = retest?.plan;
+  // Impact (lib/engine/impact.ts): what a person labelled on the target, and the words that no tool supplies.
+  const { labels, reach } = await reachOfFinding(getDb(), finding);
+  // Every sighting, not only the evidence that is shown: who saw it is all who ever did.
+  const sightings = await sightingsOf(getDb(), id);
+  const found = foundLines(sightings, finding);
+  const abuse = abuseLines(finding, sightings, reach.length);
+  const again = reproduce(finding, detail.evidence);
+  const checkFix = checkFixLines(retestPlan ?? null, finding);
   const tools = [...new Set([...detail.evidence.map((e) => e.tool), ...detail.sameWeakness.flatMap((other) => other.tools)])];
   const looked = alsoLooked(
     { ...finding, severity: finding.baseSeverity ?? finding.severity, reasons: finding.baseSeverityReasons ?? finding.severityReasons },
@@ -88,6 +98,17 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
               <div className="px-5 py-4">
                 <Prose text={finding.description} />
               </div>
+            </Panel>
+
+            <Panel aria-label="How it was found">
+              <PanelHeader title="How it was found" />
+              <ul className="flex list-disc flex-col gap-1 py-4 pr-5 pl-10 text-ink">
+                {found.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
             </Panel>
 
             {finding.knownExploited ? (
@@ -176,6 +197,44 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
               </Panel>
             ) : null}
 
+            <Panel aria-label="How it could be abused">
+              <PanelHeader title="How it could be abused" note="About a weakness of this kind, not about this target." />
+              <div className="flex flex-col gap-2 px-5 py-4">
+                {abuse.map((line, index) => (
+                  <p key={line} className={index === 0 ? "break-words text-ink" : "break-words text-ink-2"}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel aria-label="What it reaches on this target">
+              <PanelHeader
+                title="What it reaches on this target"
+                note="Only what a person labelled on the target, and only by where a finding is or by an attack path. A label changes no severity."
+                action={<Link href={`/targets/${finding.targetId}`} className="font-medium whitespace-nowrap">Labels of the target</Link>}
+              />
+              {reach.length === 0 ? (
+                <p className="break-words px-5 py-4 text-ink-2">{sayNoReach(finding.location, labels)}</p>
+              ) : (
+                <ul className="flex flex-col">
+                  {reach.map((one) => (
+                    <li key={`${one.how} ${one.label.id} ${one.to?.id ?? ""}`} className="flex flex-col gap-1 border-b border-rule px-5 py-3 last:border-b-0">
+                      <p className="break-words text-ink">
+                        <span className="font-medium">{LABEL_WORD[one.label.kind]}.</span> {sayReach(one)}
+                      </p>
+                      {one.label.note ? <p className="break-words text-[13px] text-ink-2">The note with the label: {one.label.note}</p> : null}
+                      {one.to ? (
+                        <p className="break-words text-[13px] text-ink-2">
+                          The finding there: <Link href={`/findings/${one.to.id}`}>{one.to.title}</Link> <span className="font-mono break-all">{locationText(one.to.location)}</span>
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+
             {detail.leadsTo.length + detail.ledFrom.length > 0 ? (
               <Panel>
                 <PanelHeader title="What it leads to" note="Joined only where a check saw one finding give exactly what the other needs. Being in a path does not change this severity." action={<Link href="/findings/paths" className="font-medium whitespace-nowrap">All attack paths</Link>} />
@@ -198,11 +257,34 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
               </Panel>
             ) : null}
 
+            <Panel aria-label="How to reproduce it safely">
+              <PanelHeader title="How to reproduce it safely" note="Only a request that reads, and never with a credential in it." />
+              <div className="flex flex-col gap-2 px-5 py-4">
+                {again.command ? <EvidenceBlock evidence={{ kind: "text", text: again.command }} source="command" /> : null}
+                {again.lines.map((line, index) => (
+                  <p key={line} className={index === 0 && !again.command ? "break-words text-ink" : "break-words text-ink-2"}>
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </Panel>
+
             <Panel>
               <PanelHeader title="How to fix it" />
               <div className="px-5 py-4">
                 <Prose text={finding.remediation} />
               </div>
+            </Panel>
+
+            <Panel aria-label="How to check the fix">
+              <PanelHeader title="How to check the fix" />
+              <ul className="flex list-disc flex-col gap-1 py-4 pr-5 pl-10 text-ink">
+                {checkFix.map((line) => (
+                  <li key={line} className="break-words">
+                    {line}
+                  </li>
+                ))}
+              </ul>
             </Panel>
 
             {finding.references.length > 0 ? (

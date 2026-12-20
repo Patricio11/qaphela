@@ -796,7 +796,7 @@ findings connect. Built after Phase 4A.*
 | The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address, and how a page shows the text of a record that the scan made (built 2026-12-19, waiting for review). Left out: a browser for ZAP's stored-script rule 40014. Open: `dalfox`, `sqlmap` |
 | Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
 | Send less | Built 2026-12-19, waiting for review: on Standard, nuclei's templates about five products run only where the scan saw a sign of the product, and every scan has a request budget that the egress proxy holds it to. Open: the same choice for more products, and for Deep |
-| Impact on the finding page | Open |
+| Impact on the finding page | Built 2026-12-20, waiting for review: the page says how a finding was found, how its kind can be abused, how to see it again safely and how to check a fix, and a person labels the routes that matter, to which findings are traced. Open: the labels in the list of findings and in a report |
 | Retest | Partly, approved 2026-12-19. Built: a retest of a finding of four of our own checks, as a visitor. Open: what ZAP, nuclei, the access and session checks and the source steps reported |
 | API documentation pages | Open |
 | One normaliser per tool (the gaps) | Open |
@@ -916,6 +916,23 @@ findings connect. Built after Phase 4A.*
       abused, what it leads to, how to reproduce it safely, how to fix it and how to check the fix. A
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela
       traces which findings reach it and never guesses business impact.
+      - *(Built 2026-12-20, waiting for review. **Labels:** on the page of a target a person labels
+        a route as Payments, Personal data or Admin, with a note. A route is a path and everything
+        under it, by whole parts, and a part in braces or a star stands for any one part
+        (`/orders/{id}/pay`). A finding reaches a label in two ways and no other: it is at the
+        route, or attack-path links lead from it to a finding that is, in at most six steps. Such a
+        path is called as sure as its weakest link. A finding that reaches nothing says so, and
+        says that this does not make it harmless. Nothing is stored but the labels, and no label
+        moves a severity (`lib/engine/impact.ts`, `lib/targets/labels.ts`, migration 0022).*
+      - ***The words of the page that no tool supplies,** each from a table that a person wrote or
+        from the evidence as it was stored. "How it was found": how each tool that reported it
+        comes to a finding, who was signed in, and whether a second method tested it. "How it
+        could be abused": what a weakness of its category allows in general, who can reach it,
+        and that its worth on this target is not guessed. "How to reproduce it safely": one
+        `curl` command, only for a request that reads, never with a credential, and none when
+        a secret was redacted from the request. "How to check the fix": the retest where one can
+        run, and otherwise a scan and its comparison, which shows a fix only where the scan
+        looked.)*
 - [ ] **Retest:** run one finding's check again, without a whole scan.
       *(Partly built, approved 2026-12-19. The page of a finding has "Test this finding again". It
       crawls the target as a visitor, starting also from the address of the finding, and then runs only the
