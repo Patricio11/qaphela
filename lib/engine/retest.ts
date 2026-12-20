@@ -24,14 +24,17 @@ import type { FindingLocation } from "./types";
  * So ZAP on the Deep profile runs its active scan in a retest too. That is said before the retest
  * is started (`sayRetest`), and the request budget of the target holds for it.
  *
+ * The API test (`schemathesis`) looks for its specification again and sends its generated GET
+ * requests. The out-of-band probe (`oob`) is a step of the Deep profile alone, so it is run again only
+ * for a target that is on Deep, whose owner agreed to crafted requests when the target was put there.
+ *
  * Not here, and why:
- *   schemathesis, oob       not built yet.
  *   writes, recovery,       they change the target. A person approves them for one scan, and a
  *   change-templates        retest asks for no approval.
  *   verify                  it tests again what the scanners of the same scan reported, and reports
  *                           nothing by itself.
  */
-export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "osv-scanner", "session", "testssl", "trivy", "zap"];
+export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitleaks-scripts", "headers", "httpx", "nuclei", "oob", "osv-scanner", "schemathesis", "session", "testssl", "trivy", "zap"];
 
 /** The steps that read the source folder and send nothing to the target. A retest of these alone has no crawl. */
 export const READS_THE_SOURCE = ["gitleaks", "osv-scanner", "syft", "trivy"];
@@ -109,6 +112,8 @@ export function sayRetest(plan: Extract<RetestPlan, { ok: true }>, profile: stri
   const run = [...plan.steps, ...plan.also];
   if (run.includes("zap") && profile === "deep") lines.push("On the Deep profile ZAP runs its active scan too, as in a scan: it sends crafted requests and can take a quarter of an hour or longer.");
   if (run.includes("nuclei") && profile === "deep") lines.push("On the Deep profile nuclei runs every reviewed template, as in a scan.");
+  if (run.includes("schemathesis")) lines.push("The API test looks for the specification of the API again and sends generated GET requests for up to a minute, as in a scan.");
+  if (run.includes("oob")) lines.push("The out-of-band probe asks the target to fetch an address of a listener on this machine, for every parameter that takes an address, as in a Deep scan.");
   if (run.includes("session")) lines.push("The session test signs each account out and in again, as in a scan.");
   return lines;
 }

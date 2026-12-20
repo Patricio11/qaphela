@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findings, findingStatusHistory, observations } from "@/db/schema";
 import type { Clock } from "@/lib/clock";
+import { declaredBy } from "@/lib/engine/path-facts";
 import { rate, signalsOf } from "@/lib/engine/risk";
 import type { ObservationDraft } from "@/lib/engine/types";
 
@@ -79,7 +80,8 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         const seenSignedOut = seenAs !== null && existing.lastSeenScanId === target.scanId;
         await tx
           .update(findings)
-          .set({ ...(seenSignedOut ? {} : described), lastSeenScanId: target.scanId, updatedAt: now, ...(reopened ? { status: "new" as const } : {}) })
+          // Its words stay. But a check that proved it signed in has proved it: that is not lost because a visitor's check saw it first.
+          .set({ ...(seenSignedOut ? (draft.verification === "verified" ? { verification: "verified" as const } : {}) : described), lastSeenScanId: target.scanId, updatedAt: now, ...(reopened ? { status: "new" as const } : {}) })
           .where(eq(findings.id, existing.id));
         if (reopened) {
           await tx.insert(findingStatusHistory).values({
@@ -123,7 +125,8 @@ export async function persistObservations(db: Db, clock: Clock, target: PersistT
         toolSeverity: draft.toolSeverity,
         evidence: draft.evidence,
         identity: seenAs,
-        facts: draft.facts ?? null,
+        // What the check said itself, or what the table says of its rule (lib/engine/path-facts.ts).
+        facts: draft.facts ?? declaredBy(draft.ruleId, draft.location) ?? null,
         createdAt: now,
       });
       result.observations++;

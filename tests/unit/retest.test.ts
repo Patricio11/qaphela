@@ -67,7 +67,7 @@ describe("which steps a retest runs", () => {
   });
 
   it("all the steps that reported it, or none: a step that cannot run alone stops the retest", () => {
-    expect(planRetest([saw("config"), saw("schemathesis")], PLANNED)).toEqual({ ok: false, why: "The step schemathesis reported this finding, and it cannot be run alone yet. A scan of the target looks for it." });
+    expect(planRetest([saw("config"), saw("verify"), saw("change-templates")], PLANNED)).toEqual({ ok: false, why: "The step change-templates reported this finding, and it cannot be run alone yet. A scan of the target looks for it." });
     expect(planRetest([saw("writes", "alice"), saw("recovery")], FULL, ["alice"])).toEqual({ ok: false, why: "The steps recovery and writes reported this finding, and they cannot be run alone yet. A scan of the target looks for it." });
     expect(planRetest([saw("new-step")], PLANNED).ok).toBe(false);
   });
@@ -78,9 +78,29 @@ describe("which steps a retest runs", () => {
   });
 
   it("every step that is run alone is a real step, and none of them changes the target or needs an approval", () => {
-    for (const step of RETESTED_ALONE) expect(FULL).toContain(step);
-    for (const not of ["schemathesis", "oob", "writes", "recovery", "change-templates", "verify", "sign-in", "katana", "syft"]) expect(RETESTED_ALONE).not.toContain(not);
-    for (const tool of TOOLS.filter((one) => one.intrusive)) expect(RETESTED_ALONE).not.toContain(tool.tool);
+    const everywhere = [...FULL, ...stepsFor("deep").map((step) => step.tool)];
+    for (const step of RETESTED_ALONE) expect(everywhere).toContain(step);
+    for (const not of ["writes", "recovery", "change-templates", "verify", "sign-in", "katana", "syft"]) expect(RETESTED_ALONE).not.toContain(not);
+    // A step that sends crafted requests is run again only where a scan runs it: on Deep, which the owner chose for the target.
+    for (const tool of TOOLS.filter((one) => one.intrusive)) expect(tool.profiles).toEqual(["deep"]);
+  });
+
+  it("the API test and the out-of-band probe run alone too, the probe only on a Deep target", () => {
+    const retest = (steps: string[]) => ({ retest: { findingId: "f", steps } });
+    const deep = stepsFor("deep").map((step) => step.tool);
+    const standard = stepsFor("standard").map((step) => step.tool);
+    expect(planRetest([saw("schemathesis")], standard)).toEqual(visitor(["schemathesis"]));
+    expect(planRetest([saw("oob")], deep)).toEqual(visitor(["oob"]));
+    expect(planRetest([saw("oob")], standard)).toEqual({ ok: false, why: "The profile of the target no longer runs the step oob, which reported this finding." });
+    expect(planFor("deep", retest(["oob"])).map((step) => step.tool)).toEqual(["httpx", "katana", "oob"]);
+    expect(planFor("standard", retest(["schemathesis"])).map((step) => step.tool)).toEqual(["httpx", "katana", "schemathesis"]);
+    expect(imagesFor("deep", retest(["oob"])).map((image) => image.key).sort()).toEqual(["egressProxy", "httpx", "katana", "oob"]);
+    const plan = planRetest([saw("oob"), saw("schemathesis")], deep);
+    expect(plan.ok && sayRetest(plan, "deep")).toEqual([
+      "It crawls the target, starting also from the address of this finding, and runs the steps oob and schemathesis.",
+      "The API test looks for the specification of the API again and sends generated GET requests for up to a minute, as in a scan.",
+      "The out-of-band probe asks the target to fetch an address of a listener on this machine, for every parameter that takes an address, as in a Deep scan.",
+    ]);
   });
 });
 
@@ -155,6 +175,7 @@ describe("the plan of a retest", () => {
   it("never writes, whatever else the configuration says, and signs in as nobody it does not name", () => {
     const withAll = planFor("deep", { ...retest(["session"], { also: ["access"], signIn: ["alice"] }), identities: PEOPLE, writeRecipes: [{}] as never, recovery: {} as never, changeTemplates: [{}] as never });
     for (const not of ["writes", "recovery", "change-templates", "verify", "oob", "schemathesis"]) expect(withAll.map((step) => step.tool)).not.toContain(not);
+    // And with every step named that a retest can name, nothing but GET, HEAD, OPTIONS and, on Deep, POST can leave: that is the proxy's rule, not the plan's.
     expect(withAll.every((step) => step.identity === undefined || step.identity.label === "alice")).toBe(true);
   });
 

@@ -1,4 +1,5 @@
 import { cookieDrafts, toDraft } from "./header-checks";
+import { sessionNeeds } from "./path-facts";
 import type { ObservationDraft } from "./types";
 
 /**
@@ -115,7 +116,9 @@ export function sessionDrafts(facts: CheckedSession, who: { label: string; check
       response: "The signed-in page. (Not stored.)",
     });
   }
-  return out;
+  // For attack paths: a session that does not end at sign-out is worth more to whoever holds its cookie.
+  const held = sessionNeeds(check.origin, facts.cookies.filter((one) => one.needed).map((one) => one.name));
+  return out.map((draft) => (draft.ruleId === "session:logout" && held ? { ...draft, facts: held } : draft));
 }
 
 /** What the test of the second sign-in step found, as the proxy says it. */

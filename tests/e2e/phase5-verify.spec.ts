@@ -89,9 +89,13 @@ test("a Deep scan verifies what is so and refutes what only looks so", async ({ 
   for (const row of all.filter((one) => !one.rules.some((rule) => rule.startsWith("verifier:")))) expect(["unverified", "verified"], row.title).toContain(row.verification);
 
   // The browser went through the proxy, to the target and nowhere else, and the mark is the only script that was sent.
-  const marked = app.opened.filter((one) => one.includes("dataset.qaphela"));
+  const marked = app.opened.filter((one) => one.includes("dataset.qaphela") && !one.includes("dataset.qaphelaCookies"));
   expect(marked.length).toBe(2);
   for (const one of marked) expect(one).toMatch(/^GET \/(search|notes)\?q=/);
+  // Where the script ran, the page was loaded once more to see which cookies a script reads there. Nowhere else.
+  const looked = app.opened.filter((one) => one.includes("dataset.qaphelaCookies"));
+  expect(looked.length).toBe(1);
+  expect(looked[0]).toMatch(/^GET \/search\?q=/);
   const requests = await proxyRequests(scanId);
   // The container of the browser has no way out but the proxy, and the proxy let nothing through to another host.
   expect(requests.filter((one) => one.decision === "allow" && !(one.host === "localhost" && one.port === PORT))).toEqual([]);

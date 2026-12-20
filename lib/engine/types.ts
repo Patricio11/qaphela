@@ -61,7 +61,7 @@ export const LINK_STATES = ["proven", "supported", "unproven"] as const;
 export type LinkState = (typeof LINK_STATES)[number];
 
 /** What an attacker can hold. Only what a check can compare exactly is in the list. */
-export const FACT_KINDS = ["identifier"] as const;
+export const FACT_KINDS = ["identifier", "script", "session"] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 
 /** One thing a finding gives an attacker, or needs from one. */
@@ -77,6 +77,11 @@ export interface Fact {
 export interface Facts {
   gives?: Fact[];
   needs?: Fact[];
+  /**
+   * What a second method saw the gain of this finding used for, in the same scan: the browser that
+   * ran the script of a finding read these cookies. A link to a finding that gives one of them is proven.
+   */
+  shown?: Fact[];
 }
 
 export const SITE_MAP_KINDS = ["page", "api", "form", "script", "asset", "other"] as const;

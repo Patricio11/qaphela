@@ -1,5 +1,5 @@
 import { envNames, looksLikeGitConfig } from "@/lib/runners/config";
-import type { FindingLocation, ObservationDraft, Verification } from "./types";
+import type { Facts, FindingLocation, ObservationDraft, Verification } from "./types";
 
 /**
  * The verification stage: what a scanner reported is tested again by another method, before anyone
@@ -23,7 +23,7 @@ import type { FindingLocation, ObservationDraft, Verification } from "./types";
 
 export const TOOL = "verifier";
 
-export type Method = "file" | "script";
+export type Method = "file" | "script" | "sql";
 
 /** A form that the content of a file has, whatever status and words came with it. */
 type Form = "git-config" | "git-head" | "env" | "openapi" | "metrics";
@@ -43,6 +43,8 @@ const GIT_FORMS = [
 
 export const LINES: readonly Line[] = [
   { rules: ["zap:40012"], method: "script" },
+  // ZAP's rules for SQL injection: the general one, and the ones for MySQL, Hypersonic, Oracle, PostgreSQL, SQLite and SQL Server.
+  { rules: ["zap:40018", "zap:40019", "zap:40020", "zap:40021", "zap:40022", "zap:40024", "zap:40027"], method: "sql" },
   { rules: ["nuclei:git-config", "zap:40035"], method: "file", forms: [...GIT_FORMS, { path: /\/\.env[^/]*$/, form: "env" }] },
   { rules: ["zap:40034"], method: "file", forms: [{ path: /\/\.env[^/]*$/, form: "env" }] },
   { rules: ["nuclei:openapi", "nuclei:swagger-api"], method: "file", forms: [{ path: /./, form: "openapi" }] },
@@ -65,7 +67,9 @@ export interface Candidate {
 
 export type Probe =
   | { method: "file"; fingerprint: string; url: string; form: Form; rule: string }
-  | { method: "script"; fingerprint: string; url: string; param: string; expected: string; rule: string };
+  | { method: "script"; fingerprint: string; url: string; param: string; expected: string; rule: string }
+  /** `url`: the address as the scanner sent it. `base`: the harmless start of what it sent in `param`. */
+  | { method: "sql"; fingerprint: string; url: string; param: string; base: string; rule: string };
 
 export interface Plan {
   probes: Probe[];
@@ -77,6 +81,77 @@ export interface Plan {
 export const MOST_SCRIPTS = 20;
 /** The most files a scan fetches again. */
 export const MOST_FILES = 60;
+/** The most parameters a scan tests again for SQL injection. Each one is ten requests at most. */
+export const MOST_SQL = 10;
+
+/**
+ * The harmless start of what a scanner sent in a parameter: `tea' AND '1'='1' -- ` starts with `tea`,
+ * and `7 AND 1=1` with `7`. A scanner adds to the value the page was crawled with, so this is
+ * that value, or nothing where it sent only its own text.
+ */
+export function sqlBase(sent: string): string {
+  return /^[A-Za-z0-9_.@-]{0,60}/.exec(sent)?.[0] ?? "";
+}
+
+/**
+ * The value of a parameter in an address the crawl saw as a visitor, for the same page. Only a plain
+ * value is taken: letters, digits and a few signs, as `sqlBase` takes them. Null: none is known.
+ */
+export function crawledValue(crawled: readonly string[], at: string, param: string): string | null {
+  let page: URL;
+  try {
+    page = new URL(at);
+  } catch {
+    return null;
+  }
+  const values: string[] = [];
+  for (const one of crawled) {
+    try {
+      const url = new URL(one);
+      const value = url.searchParams.get(param);
+      if (url.origin === page.origin && url.pathname === page.pathname && value !== null && /^[A-Za-z0-9_.@-]{1,60}$/.test(value)) values.push(value);
+    } catch {
+      // Not an address.
+    }
+  }
+  return values.sort()[0] ?? null;
+}
+
+export interface SqlAsk {
+  /** "plain": the value alone. Otherwise the kind of the value and whether the condition added to it is true. */
+  id: "plain" | "text-true" | "text-false" | "number-true" | "number-false";
+  /** What is sent in the parameter. */
+  value: string;
+  url: string;
+}
+
+/**
+ * What the second method for SQL injection asks: the value alone, the value with a condition that is
+ * always true, and with one that is never true. Once written as the end of a text in quotes, and,
+ * where the value is a number, once as a number. The conditions compare two constants: they read
+ * nothing from any table, change nothing, and wait for nothing. Null: the address has no such parameter.
+ */
+export function sqlAsks(probe: Extract<Probe, { method: "sql" }>): SqlAsk[] | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(probe.url);
+  } catch {
+    return null;
+  }
+  if (!parsed.searchParams.has(probe.param)) return null;
+  const ask = (id: SqlAsk["id"], value: string): SqlAsk => {
+    const url = new URL(parsed);
+    url.searchParams.set(probe.param, value);
+    return { id, value, url: url.toString() };
+  };
+  const { base } = probe;
+  return [
+    ask("plain", base),
+    ask("text-true", `${base}' AND '1'='1`),
+    ask("text-false", `${base}' AND '1'='2`),
+    ...(/^\d+$/.test(base) ? [ask("number-true", `${base} AND 1=1`), ask("number-false", `${base} AND 1=2`)] : []),
+  ];
+}
 
 /** The call that scanners put in a script to show that it runs. It is replaced, never sent. */
 const ALERT = /\balert\s*\(\s*(?:1|document\.domain|document\.cookie|['"`][^'"`]{0,40}['"`])?\s*\)/i;
@@ -103,15 +178,24 @@ export function markerUrl(url: string, param: string, numbers: [number, number])
   return { url: parsed.toString(), expected: String(a * b) };
 }
 
+/** What an address has in a parameter. Null: it is not an address, or has no such parameter. */
+function safeParam(url: string, param: string): string | null {
+  try {
+    return new URL(url).searchParams.get(param);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What to test, from what the scan reported. `numbers` makes the two numbers of a page. A script is
  * tried only when `scripts` is true: loading a page with a script in its address is a crafted
  * request, which only a Deep scan sends.
  */
-export function planVerification(candidates: readonly Candidate[], options: { scripts: boolean; numbers: () => [number, number] }): Plan {
+export function planVerification(candidates: readonly Candidate[], options: { scripts: boolean; numbers: () => [number, number]; crawled?: readonly string[] }): Plan {
   const probes: Probe[] = [];
   const left: string[] = [];
-  let [files, scripts] = [0, 0];
+  let [files, scripts, sqls] = [0, 0, 0];
   for (const one of [...candidates].sort((a, b) => a.fingerprint.localeCompare(b.fingerprint))) {
     const { location } = one;
     const hit = LINES.flatMap((line) => one.rules.filter((rule) => line.rules.some((known) => ruleIs(rule, known))).map((rule) => ({ line, rule })))[0];
@@ -141,6 +225,31 @@ export function planVerification(candidates: readonly Candidate[], options: { sc
       files += 1;
       const url = new URL(location.value);
       probes.push({ method: "file", fingerprint: one.fingerprint, url: `${url.origin}${url.pathname}`, form, rule });
+      continue;
+    }
+    if (line.method === "sql") {
+      // A condition in a parameter is a crafted request too, which only a Deep scan sends.
+      if (!options.scripts) {
+        left.push(`Not tested again: ${rule} at ${path}. A condition is sent in a parameter on a Deep scan only.`);
+        continue;
+      }
+      const sent = location.param ? safeParam(location.value, location.param) : null;
+      if (sent === null || !location.param) {
+        left.push(`Not tested again: ${rule} at ${path}. The parameter the scanner used is not in the address, and this step only reads.`);
+        continue;
+      }
+      if (sqls >= MOST_SQL) {
+        left.push(`Not tested again: ${rule} at ${path}. This step tests ${MOST_SQL} parameters at most for SQL injection.`);
+        continue;
+      }
+      // The value the page was crawled with is the one that shows something. A scanner often sends only its own text.
+      const base = crawledValue(options.crawled ?? [], location.value, location.param) ?? sqlBase(sent);
+      if (base === "") {
+        left.push(`Not tested again: ${rule} at ${path}. No value of the parameter ${location.param} is known that the page shows something for, and a condition added to nothing says nothing.`);
+        continue;
+      }
+      sqls += 1;
+      probes.push({ method: "sql", fingerprint: one.fingerprint, url: location.value, param: location.param, base, rule });
       continue;
     }
     if (!options.scripts) {
@@ -231,6 +340,74 @@ export function judgeFile(probe: Extract<Probe, { method: "file" }>, answer: Fil
   };
 }
 
+export interface SqlAnswer {
+  status: number;
+  body: string;
+  /** Why the answer is not the target's: the proxy refused, or nothing came. */
+  blocked?: string;
+}
+
+/**
+ * An answer as the second method compares it: its status and its text, without the value that was
+ * sent wherever the page shows it again. A page that says "Results for tea' AND '1'='2" differs from
+ * one that says "'1'='1" by nothing but its own echo, and that is no sign of anything.
+ */
+export function sqlShape(answer: SqlAnswer, sent: string, base = ""): string {
+  let text = answer.body;
+  // The value alone goes out of every page too, after the longer forms. Otherwise a short value such
+  // as 1 is cut out of the page of the value alone wherever a 1 stands, and not out of the others.
+  const forms = new Set<string>();
+  for (const one of [sent, base]) {
+    for (const form of [one, encodeURIComponent(one), encodeURIComponent(one).replace(/%20/g, "+"), one.replace(/ /g, "+"), ...written(one)]) forms.add(form);
+  }
+  for (const form of [...forms].filter((one) => one.length > 0).sort((a, b) => b.length - a.length)) text = text.split(form).join("");
+  return `${answer.status}\n${text}`;
+}
+
+/** The value as a page may write it into HTML: with its quotes and its ampersands as entities. */
+function written(sent: string): string[] {
+  const amp = sent.replace(/&/g, "&amp;");
+  return ["&#39;", "&#x27;", "&apos;", "&#039;"].map((quote) => amp.replace(/'/g, quote));
+}
+
+/**
+ * The second method for SQL injection, judged. `answers`: for each thing that was asked, the two
+ * answers it got, one in each round.
+ *
+ * Verified: with the condition that is always true the page is the page of the value alone, and with
+ * the one that is never true it is another page, both times. Only a database that worked the
+ * condition out can answer so. Anything else is "could not tell", and never "refuted": a scanner
+ * also finds an injection by an error message or by a delay, and this method repeats neither.
+ */
+export function judgeSql(probe: Extract<Probe, { method: "sql" }>, asks: readonly SqlAsk[], answers: ReadonlyMap<SqlAsk["id"], readonly [SqlAnswer, SqlAnswer]>): Verdict {
+  const asked = [`GET ${probe.url.split("?")[0]} with the parameter ${probe.param}, ${asks.length} values, each twice`, "Signed in: no"];
+  const blocked = [...answers.values()].flat().find((one) => one.blocked || one.status === 0);
+  if (blocked || asks.some((ask) => !answers.has(ask.id))) return { reason: `A second method could not tell: ${blocked?.blocked ?? "no answer"}.`, evidence: [...asked, "No answer of the target to every request."] };
+  const shapes = new Map(asks.map((ask) => [ask.id, (answers.get(ask.id) ?? []).map((answer) => sqlShape(answer, ask.value, probe.base))]));
+  const said = asks.map((ask) => `${probe.param}=${ask.value}: status ${(answers.get(ask.id) ?? []).map((one) => one.status).join(" and ")}, ${(answers.get(ask.id) ?? []).map((one) => one.body.length).join(" and ")} characters`);
+  const [plainA, plainB] = shapes.get("plain") ?? [];
+  if (plainA === undefined || plainA !== plainB) {
+    return { reason: "A second method could not tell: the page was not the same when it was asked for twice with the same value, so a difference would say nothing.", evidence: [...asked, ...said] };
+  }
+  for (const kind of ["text", "number"] as const) {
+    const [yes, no] = [shapes.get(`${kind}-true`), shapes.get(`${kind}-false`)];
+    if (!yes || !no) continue;
+    const steady = yes[0] === yes[1] && no[0] === no[1];
+    if (steady && yes[0] === plainA && no[0] !== plainA) {
+      const [truth, lie] = kind === "text" ? ["' AND '1'='1", "' AND '1'='2"] : [" AND 1=1", " AND 1=2"];
+      return {
+        verification: "verified",
+        reason: `Verified by a second method: the parameter ${probe.param} is worked out by the database. With a condition that is always true the page stayed the same, and with one that is never true it changed, twice each.`,
+        evidence: [...asked, ...said, `Added to the value: ${truth} gave the page of the value alone, and ${lie} gave another page. Only a database that worked the condition out answers so.`, "The conditions compare two constants. Nothing was read from a table, and no content of a page was kept."],
+      };
+    }
+  }
+  return {
+    reason: `A second method could not tell: a condition that is always true and one that is never true made no difference to the page that this step can see. The scanner may have found it by an error message or by a delay, which this step does not repeat.`,
+    evidence: [...asked, ...said],
+  };
+}
+
 /**
  * What a browser made of the page with the mark in its address. `dom` is the page as the browser
  * had it after its scripts ran, or null when it showed none.
@@ -274,14 +451,15 @@ export type Stored = Pick<ObservationDraft, "fingerprint" | "title" | "category"
  * could not tell, the finding says "not verified" again: a verdict of an earlier scan is not carried
  * past a test that could not repeat it.
  */
-export function verdictDraft(stored: Stored, probe: Probe, verdict: Verdict): ObservationDraft {
+export function verdictDraft(stored: Stored, probe: Probe, verdict: Verdict, facts?: Facts): ObservationDraft {
   return {
     ...stored,
     tool: TOOL,
-    ruleId: `${TOOL}:${probe.method === "file" ? "second-fetch" : "browser"}`,
+    ruleId: `${TOOL}:${probe.method === "file" ? "second-fetch" : probe.method === "sql" ? "conditions" : "browser"}`,
     toolSeverity: null,
     evidence: { kind: "text", text: [verdict.reason, "", ...verdict.evidence].join("\n") },
     verification: verdict.verification ?? "unverified",
     seenAs: null,
+    ...(facts ? { facts } : {}),
   };
 }

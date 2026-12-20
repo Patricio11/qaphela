@@ -3,7 +3,9 @@ import { eq, inArray } from "drizzle-orm";
 import { findings, observations } from "@/db/schema";
 import { IMAGES } from "@/lib/docker/images";
 import { runContainer } from "@/lib/docker/run";
-import { type Candidate, judgeFile, judgeScript, planVerification, type Stored, TOOL, verdictDraft, type Verdict } from "@/lib/engine/verify";
+import { cookieProbeUrl, cookiesRead, scriptAt, sessionIn } from "@/lib/engine/path-facts";
+import type { Facts } from "@/lib/engine/types";
+import { type Candidate, judgeFile, judgeScript, judgeSql, planVerification, type SqlAnswer, type SqlAsk, sqlAsks, type Stored, TOOL, verdictDraft, type Verdict } from "@/lib/engine/verify";
 import { browserName, CHROMIUM, dumpDomCommand } from "@/lib/runners/chromium";
 import { inScope } from "@/lib/scope";
 import { askAs } from "../ask";
@@ -33,7 +35,13 @@ export const verifyStep: ToolStep = async (env) => {
     return { fingerprint: row.fingerprint, location: row.location, rules: [...new Set(own.map((one) => one.ruleId))].sort(), signedInOnly: own.every((one) => one.identity !== null) };
   });
 
-  const plan = planVerification(candidates, { scripts: env.profile === "deep", numbers: () => [randomInt(10_007, 99_991), randomInt(10_007, 99_991)] });
+  const plan = planVerification(candidates, {
+    scripts: env.profile === "deep",
+    numbers: () => [randomInt(10_007, 99_991), randomInt(10_007, 99_991)],
+    // What the crawl saw as a visitor, for the value a page shows something for. Nothing else is taken from
+    // the crawl: this step asks only where a finding is, so it is not in HANDED_THE_CRAWL (lib/engine/diff.ts).
+    crawled: env.state.siteMap.filter((one) => one.method === "GET" && !one.identity && inside(one.url)).map((one) => one.url),
+  });
   for (const line of plan.left) env.log.system(line);
   if (plan.probes.length === 0) throw new StepSkip("Not run: the scanners reported nothing that a second method is built for. Such a finding says \"not verified\".");
 
@@ -50,19 +58,15 @@ export const verifyStep: ToolStep = async (env) => {
     const stored = rows.find((row) => row.fingerprint === probe.fingerprint);
     if (!stored) continue;
     let verdict: Verdict;
-    if (!inside(probe.url)) {
-      verdict = { reason: "A second method could not tell: the address is outside the scope.", evidence: [`GET ${probe.url}`, "Not sent."] };
-    } else if (probe.method === "file") {
-      verdict = judgeFile(probe, await askAs(env, null, probe.url));
-    } else {
-      // The page is the target's and is read by nothing but the check for the mark. It is not written to the log.
-      const run = await runContainer(
+    let facts: Facts | undefined;
+    const load = (url: string) =>
+      runContainer(
         {
           scanId: env.scanId,
           network: env.network,
           image: IMAGES.katana.ref,
           entrypoint: [CHROMIUM],
-          cmd: dumpDomCommand({ url: probe.url, proxyUrl: env.proxy.proxyUrl }),
+          cmd: dumpDomCommand({ url, proxyUrl: env.proxy.proxyUrl }),
           env: { HOME: "/tmp" },
           memoryMb: 2048,
           cpus: 2,
@@ -74,8 +78,42 @@ export const verifyStep: ToolStep = async (env) => {
         },
         env.docker,
       );
+    if (!inside(probe.url)) {
+      verdict = { reason: "A second method could not tell: the address is outside the scope.", evidence: [`GET ${probe.url}`, "Not sent."] };
+    } else if (probe.method === "file") {
+      verdict = judgeFile(probe, await askAs(env, null, probe.url));
+    } else if (probe.method === "sql") {
+      // Two rounds of the same reads, as a visitor: the value alone, and with a condition that is true and one that is not.
+      const asks = sqlAsks(probe) ?? [];
+      const answers = new Map<SqlAsk["id"], [SqlAnswer, SqlAnswer]>();
+      const first: SqlAnswer[] = [];
+      for (const ask of asks) first.push(await askAs(env, null, ask.url));
+      for (const [index, ask] of asks.entries()) {
+        if (env.signal.aborted) throw new StepError("Cancelled.");
+        const one = first[index];
+        if (one) answers.set(ask.id, [one, await askAs(env, null, ask.url)]);
+      }
+      // The pages are the target's and are only compared with each other. None is kept or written to the log.
+      verdict = judgeSql(probe, asks, answers);
+    } else {
+      // The page is the target's and is read by nothing but the check for the mark. It is not written to the log.
+      const run = await load(probe.url);
       if (env.signal.aborted) throw new StepError("Cancelled.");
       verdict = judgeScript(probe, run.timedOut || run.exitCode !== 0 ? null : run.stdout, browser);
+      // The script runs. For attack paths, the same page once more: which cookies can a script of it read?
+      // The browser is a visitor's and new, so they are cookies the target gave to this one page load. Only names are kept.
+      const again = verdict.verification === "verified" ? cookieProbeUrl(probe.url, probe.param) : null;
+      if (again !== null) {
+        const second = await load(again);
+        if (env.signal.aborted) throw new StepError("Cancelled.");
+        const names = cookiesRead(second.timedOut || second.exitCode !== 0 ? null : second.stdout);
+        const origin = new URL(probe.url).origin;
+        facts = { gives: [scriptAt(origin)], ...(names && names.length > 0 ? { shown: names.map((name) => sessionIn(origin, name)) } : {}) };
+        verdict = {
+          ...verdict,
+          evidence: [...verdict.evidence, names === null ? "Loaded once more, to see which cookies the script can read: the browser could not tell." : names.length === 0 ? "Loaded once more: the script could read no cookie of the page." : `Loaded once more: the script could read the ${names.length === 1 ? "cookie" : "cookies"} ${names.join(", ")}. No value was kept.`],
+        };
+      }
     }
     counts[verdict.verification ?? "undecided"] += 1;
     const where = new URL(probe.url);
@@ -84,7 +122,7 @@ export const verifyStep: ToolStep = async (env) => {
     // What the first tool said, not what the rating made of it: the verdict is rated when it is stored.
     const [severity, severityReasons] = [stored.baseSeverity ?? stored.severity, stored.baseSeverityReasons ?? stored.severityReasons];
     const kept: Stored = { fingerprint, title, category, cwe, severity, severityReasons, confidence, location, description, remediation, references, ...(cvssVector ? { cvssVector } : {}) };
-    drafts.push(verdictDraft(kept, probe, verdict));
+    drafts.push(verdictDraft(kept, probe, verdict, facts));
   }
 
   await env.store(drafts);

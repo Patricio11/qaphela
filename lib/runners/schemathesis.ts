@@ -34,8 +34,15 @@ export const OPENAPI_WELL_KNOWN = [
 /** What a specification document looks like, for httpx to match on the response body. */
 export const OPENAPI_BODY_PATTERN = `["']?(openapi|swagger)["']?\\s*:\\s*["']?[23]`;
 
+/** Where a specification that was read out of a documentation page is put in the container, read-only. */
+export const SPEC_DIR = "/spec";
+export const SPEC_FILE = `${SPEC_DIR}/openapi.json`;
+
 export interface SchemathesisOptions {
-  specUrl: string;
+  /** The address of the specification. Absent: it is the file `SPEC_FILE`, and `base` says where its paths are. */
+  specUrl?: string;
+  /** For a specification in a file: the address its paths are under, on the registered origin. */
+  base?: string;
   /** The registered origin. Requests go here whatever `servers` the specification names. */
   origin: string;
   proxyUrl: string;
@@ -45,7 +52,8 @@ export interface SchemathesisOptions {
 const SAFE = /^[A-Za-z0-9:/._~%?&=+@,;-]+$/;
 
 export function schemathesisCommand(options: SchemathesisOptions): { entrypoint: string[]; cmd: string[] } {
-  for (const value of [options.specUrl, options.origin, options.proxyUrl]) {
+  if ((options.specUrl === undefined) === (options.base === undefined)) throw new Error("schemathesis is given the address of a specification, or the base address for one in a file, and not both.");
+  for (const value of [options.specUrl ?? options.base ?? "", options.origin, options.proxyUrl]) {
     if (!SAFE.test(value)) throw new Error("A URL holds characters that cannot be passed to schemathesis.");
   }
   const script = [
@@ -54,8 +62,8 @@ export function schemathesisCommand(options: SchemathesisOptions): { entrypoint:
     'printf "%s" "$QAPHELA_CA" > /tmp/ca.pem',
     [
       "schemathesis run",
-      `'${options.specUrl}'`,
-      `--origin '${options.origin}'`,
+      // A file has no address of its own, so it is told where its paths are.
+      ...(options.specUrl === undefined ? [SPEC_FILE, `--url '${options.base}'`] : [`'${options.specUrl}'`, `--origin '${options.origin}'`]),
       `--proxy '${options.proxyUrl}'`,
       "--tls-verify /tmp/ca.pem",
       "--include-method GET",

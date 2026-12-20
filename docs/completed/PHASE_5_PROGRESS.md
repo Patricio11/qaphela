@@ -955,7 +955,7 @@ All of it is my choice. The owner read it in the report and approved it on 2026-
 - **That the counts are kept, and that only scans without them are asked for, is proven by the whole scans
   only.** No unit test reaches the database.
 
-## The verification stage, second part: how a page shows the text of a record (built 2026-12-19, waiting for review)
+## The verification stage, second part: how a page shows the text of a record (built 2026-12-19, approved 2026-12-20)
 
 Stored cross-site scripting, by another road than a scanner's finding. Egress proxy 0.22.0, no migration, no new
 image: the browser is the Chromium of the crawler's image, as in the first part.
@@ -1017,7 +1017,7 @@ image: the browser is the Chromium of the crawler's image, as in the first part.
   removed. The marker is 96 random bits.
 - **The note on a Deep scan's page is proven by the build only.** No whole Deep scan was run for it.
 
-## Send less: templates by technology, and a request budget (built 2026-12-19, waiting for review)
+## Send less: templates by technology, and a request budget (built 2026-12-19, approved 2026-12-20)
 
 The item carried from Phase 2. Egress proxy 0.23.0, migration 0021 (one column on `targets`), no new image.
 
@@ -1091,7 +1091,7 @@ The item carried from Phase 2. Egress proxy 0.23.0, migration 0021 (one column o
   steps skipped.
 - **A scan that was queued before this was built has no limit.**
 
-## Impact on the finding page (built 2026-12-20, waiting for review)
+## Impact on the finding page (built 2026-12-20, approved 2026-12-20)
 
 Migration 0022 (one table, `route_labels`). No change to the proxy, to a scanner or to a scan.
 
@@ -1158,7 +1158,7 @@ Migration 0022 (one table, `route_labels`). No change to the proxy, to a scanner
   showed only in the difference between two answers, one request does not show it: the evidence does.
 - **Three kinds of label, and no more.** A project cannot add its own.
 
-## Retest, second part: the scanners, the signed-in steps and the source (built 2026-12-20, waiting for review)
+## Retest, second part: the scanners, the signed-in steps and the source (built 2026-12-20, approved 2026-12-20)
 
 The first part ran four of our own checks alone, as a visitor. Most findings of a real scan had no button: what
 ZAP, nuclei, the access check, the session check and the source steps reported. This part opens those.
@@ -1258,3 +1258,229 @@ The owner asked which of the limits of this part could be taken away. Three coul
 - **Deep was run on a small app.** On Juice Shop the active scan took up to 17 minutes in a scan, and a retest
   there was not run.
 - **Not run on a real target:** crAPI, Juice Shop and the local copy of Callpay.
+
+## API documentation pages (built 2026-12-20, waiting for review)
+
+On Juice Shop the API test was skipped: its specification is not a file of its own, it stands in a script of
+the page `/api-docs`. This part reads it out of such a page.
+
+### What was decided
+
+- **A page is read, not run.** No browser loads the page. The step fetches the page as a visitor, the scripts
+  that set the page up (four at most) and the links the page names, and reads the text. A specification that a
+  script builds at run time is not found, and the step says so.
+- **Only JSON is taken out of a script.** After one of the names that Swagger UI and its relatives use
+  (`swaggerDoc`, `spec`, `definition`, `openapi_spec`, `apiSpec`), the braces are matched with their strings
+  respected, and the text must parse as JSON and be a specification (`isSpecification`). A JavaScript object
+  that is not JSON is left.
+- **A link out of a page stays in scope.** A link to a specification on another host is logged and not fetched.
+- **The base comes from the specification, on the registered origin only** (`baseOf`): Swagger 2 `basePath`,
+  OpenAPI 3 the first server on that origin. A server on another host is never used.
+- **A specification out of a page is handed to schemathesis as a file.** It is written to a temporary folder,
+  mounted read-only at `/spec`, and removed when the step ends, also when it fails.
+- **An answer that is a script or a page is not a specification.** The old probe matched on the text of the
+  body, so it took `/api-docs/swagger-ui-init.js` for one. It now leaves answers whose content type is
+  JavaScript or HTML to the reader of pages.
+
+### What was built
+
+- `lib/engine/api-docs.ts` (new, pure): `looksLikeDocsPage`, `DOCS_WELL_KNOWN`, `readDocs`,
+  `inlineSpecification`, `isSpecification`, `baseOf`, `getOperations`.
+- `lib/runners/schemathesis.ts`: a run takes the address of a specification or, new, a base address with the
+  specification as a file. Both or neither is an error.
+- `lib/scan/tools/schemathesis.ts`: `docsCandidates`, `specFromDocs`. The step is skipped with "no OpenAPI
+  specification was found on the target. The crawl, the usual paths and the pages that show an API were
+  checked.", and also when the specification of a page has no GET operation.
+- `tests/fixtures/docs-app.mjs`: an API with its specification in a set-up script, behind a link, or nowhere.
+
+### How it was proven
+
+- `tests/unit/api-docs.test.ts`, 15 tests: braces in strings, a script that is not JSON, a link out of scope,
+  a server on another host, a page that only looks like documentation.
+- `tests/e2e/phase5-api-docs.spec.ts`, 3 tests, 5.8 minutes, through the interface with the worker and Docker:
+  the specification in a script is found and the API test runs against it, the one behind a link too, and the
+  target with none is skipped with the sentence above. The first run failed and showed the fault of the old
+  probe that is named above.
+
+### What it still cannot do
+
+- **A specification that a script builds or fetches at run time.** That needs a browser.
+- **YAML inside a script.** JSON only. A linked YAML file is handed to schemathesis by its address as before.
+- **Not run on Juice Shop again.** The fixture has the same shape as its page. A scan of Juice Shop itself was
+  not run in this part.
+
+## One normaliser per tool: the gaps (built 2026-12-20, waiting for review)
+
+Every tool had its normaliser, its fixture and its test. This part looked at what the stored scans hold for what
+the normalisers said badly, and closed what it found.
+
+### What was decided
+
+- **The identity of a finding does not move.** The fingerprint hashes the category, so `zapCategory` is a closed
+  table: a new line in it would orphan every stored finding of that kind. What a finding is *shown* as is a
+  second table, `SHOWN_AS`, that the fingerprint never reads.
+- **Left as they are, on purpose.** nuclei's robots.txt and security.txt stay in "other". A schemathesis
+  finding stays "other" with no CWE, and so does a trivy configuration finding that names none: no CWE is
+  invented. CWE-20 stays "other", since it says too little to be a kind.
+
+### What was built
+
+- `lib/engine/normalisers/testssl.ts`: an id such as `cert_trust <cert#2>` is read as its check (`checkOf`), so
+  the second certificate of a server gets the same title and fix text as the first, with "(certificate 2)". The
+  dates of a chain certificate are no finding. Titles for the wildcard, the expiry of a chain certificate and
+  its OCSP answer. A date inside an unknown title becomes "a date", so the title does not change every day. The
+  rule id and the fingerprint keep the full id.
+- `lib/engine/normalisers/zap.ts`: `zapShownCategory`: CWE 550, 1295, 215, 210, 211 and 756 are shown as
+  information leaks, 598 as authentication, 345 as headers.
+
+### How it was proven
+
+- `tests/unit/normaliser-gaps.test.ts`, with the existing tests of the runners: for each line, the shown
+  category changes and the fingerprint is the one it was before.
+
+### What it still cannot do
+
+- **It closes what the stored scans showed.** A check of a tool that no stored scan holds may still be said
+  badly. The stored scans are of the fixtures, Juice Shop and crAPI.
+
+## Wider attack paths: a script and a session (built 2026-12-20, waiting for review)
+
+A path could be joined through one kind of thing, the identifier of a record. This part adds two: a script that
+runs in a page of an origin, and a session of an origin that stands in a cookie.
+
+### What was decided
+
+- **Findings of scanners can stand in a path, by a table a person wrote** (`lib/engine/path-facts.ts`). ZAP's
+  reflected and stored script rules and our stored-script check give "a script in a page of this origin". A
+  session cookie without HttpOnly needs that script and gives the session. A session that signing out does not
+  end needs the session. No rule guesses: a rule that is not in the table declares nothing.
+- **Proven means seen, in one scan.** The link from the script to the cookie is proven only when the browser
+  of the verification stage ran the script and that script read that very cookie. So after a verified script
+  the page is loaded once more with a script that writes `document.cookie` into the page, and the step keeps
+  the names of the cookies. No value is kept.
+- **A link into a session is at most supported.** No check takes a session from one browser to another, and
+  none will without a person's approval. The page says so.
+- **A check that proved a finding signed in has proved it.** A visitor's check that saw the same finding first
+  in the scan kept its own words, and the "verified" of the signed-in check was dropped with them. It is kept
+  now (`lib/scan/persist.ts`). The words still stay those of the first check.
+
+### What was built
+
+- `lib/engine/types.ts`: the kinds `script` and `session`, and `shown` on the facts of an observation: what a
+  check saw being used.
+- `lib/engine/path-facts.ts` (new, pure): `RUNS_A_SCRIPT`, `COOKIE_SCRIPTS_READ`, `declaredBy`, `sessionNeeds`,
+  `cookieProbeUrl`, `cookiesRead` (names only, 20 at most).
+- `lib/engine/paths.ts`: `judgeHeld` for the new kinds. `lib/engine/session-findings.ts`: the sign-out finding
+  declares the cookies it needs. `lib/scan/tools/verify.ts`: the second load and its line of evidence.
+  `lib/engine/verify.ts`: `verdictDraft` carries facts. `app/(app)/findings/paths/page.tsx`: the wording.
+- `tests/fixtures/header-app.mjs`: an option `search`, off by default, with a page that shows what was asked.
+
+### How it was proven
+
+- `tests/unit/path-facts.test.ts`, with the existing tests of paths and of the verification stage.
+- `tests/e2e/phase5-paths-wider.spec.ts`, 4.1 minutes: a Deep scan of the harbour with the search page, signed in as carol.
+  ZAP finds the script, the session check finds the cookie and the sign-out. One path of three steps: the first
+  link proven, with "that script read the cookie sid, in one scan", the second supported. No value of a session
+  is in anything the scan stored. The first run showed both links unproven, which is the fault in
+  `persist.ts` named above.
+
+### What it still cannot do
+
+- **A role, a secret and a reachable address are not kinds yet.**
+- **A missing link is not sent back to verification as a test.** The one test that exists, the second load, is
+  always run after a verified script.
+- **A cookie with HttpOnly that a script cannot read gives no link**, which is right, and the page does not say
+  that it looked.
+- **nuclei's findings declare nothing yet.** The table has ZAP's rules and our own.
+
+## The rest of the verification stage: SQL injection (built 2026-12-20, waiting for review)
+
+### What was decided
+
+- **`sqlmap` and `dalfox` were weighed and left out. This needs the review of a person.** The roadmap named
+  both. `sqlmap`, also at its lowest settings, sends many requests of many kinds, among them ones that wait and
+  ones that join tables, and its answer is a log to be parsed. The question here is narrow: does the database
+  work out what stands in the parameter. Two constants answer it, with six to ten requests, no new image, and
+  nothing read. `dalfox` would supply a payload for the browser check, which already has one: the scanner's
+  own, changed into a mark.
+- **The method.** The parameter is asked with its value alone, with a condition added that is always true
+  (`' AND '1'='1`), and with one that is never true (`' AND '1'='2`). A value that is a number is also tried
+  as a number (` AND 1=1`, ` AND 1=2`). Every value is asked twice. Verified: the true condition gives the page
+  of the value alone and the false one gives another page, both times. The page is compared without the echo
+  of what was sent, in every way a page writes it.
+- **Never refuted.** A scanner also finds an injection by an error message or by a delay, and this method
+  repeats neither. Where it sees no difference the finding stays "not verified", with the reason.
+- **Deep only, as a visitor, GET only.** A condition in a parameter is a crafted request. A form that is sent
+  with POST is left, and so is a finding that was only seen signed in. Ten parameters at most.
+- **The value comes from the crawl.** ZAP reported both injections of the fixture with a single quote as what
+  it sent. A condition added to nothing shows nothing. So the value is the one the crawl saw for that page as a
+  visitor, and else the harmless start of what the scanner sent. With neither, the finding is left and the log
+  says why.
+
+### What was built
+
+- `lib/engine/verify.ts`: the line for ZAP's rules 40018 to 40022, 40024 and 40027, `sqlBase`, `crawledValue`,
+  `sqlAsks`, `sqlShape`, `judgeSql`, the rule id `verifier:conditions`.
+- `lib/scan/tools/verify.ts`: the requests, through the proxy, counted in the budget of the scan.
+- `tests/fixtures/sql-app.mjs`: a shop over a real SQLite database in memory, with a query that takes a text
+  and one that takes a number, a page that only shows what it was asked, and a repaired copy.
+
+### How it was proven
+
+- `tests/unit/verify-sql.test.ts`: the judge runs against the real database of the fixture. Both
+  injections are verified, the repaired copy and the page that only echoes are "could not tell", a page that
+  is never the same twice is "could not tell", and nothing but GET was sent. This test found a fault: a value
+  as short as `1` was cut out of the plain page wherever a 1 stood, and not out of the others.
+- `tests/e2e/phase5-verify-sql.spec.ts`, 3.0 minutes, through the interface with the worker and Docker: a
+  Deep scan of the shop. ZAP reported both injections, and the stage verified both: the text with
+  `tea' AND '1'='1` and `tea' AND '1'='2`, the number with `1 AND 1=1` (the page of 1) and `1 AND 1=2` (404).
+  No name of a product is in what was kept, and nothing went to another host. The first run verified neither,
+  which is why the value now comes from the crawl.
+- `tests/e2e/phase5-verify.spec.ts` was run again and passes, with one more assertion: where a script ran, the
+  page is loaded once more for the cookies, and nowhere else.
+
+### What it still cannot do
+
+- **An injection that shows only by an error or by a delay** is not verified. It stays "not verified".
+- **A parameter in a form that is sent with POST, in a header or in a cookie** is left.
+- **A page that changes with every request** cannot be judged, and the step says so.
+- **A database that needs another form of condition** (a value in double quotes, inside brackets) is not
+  verified. More forms mean more requests, and were left until a real target needs them.
+- **Proven on SQLite only.** Not run on Juice Shop, crAPI or the local copy of Callpay.
+
+## Retest, third part: the API test and the out-of-band probe (built 2026-12-20, waiting for review)
+
+### What was decided
+
+- **Both run whole, as in a scan.** `schemathesis` looks for the specification again, also in a page, and
+  sends generated GET requests for up to a minute. The out-of-band probe asks the target to fetch an address of
+  the listener on this machine, for every parameter that takes an address. The page says each before the button.
+- **The probe is on Deep only.** A finding of it on a target that is no longer Deep has no button, as for the
+  other steps that only Deep runs.
+- **The steps that change the target stay out.** They need a person's yes for one scan, and a retest has no
+  page for that yet.
+
+### What was built
+
+- `lib/engine/retest.ts`: `oob` and `schemathesis` in `RETESTED_ALONE`, and two sentences in `sayRetest`.
+
+### How it was proven
+
+- `tests/unit/retest.test.ts`, 34 tests.
+- `tests/e2e/phase5-retest-last.spec.ts`, 3 tests, 8.8 minutes: a Deep scan of the planted app (4.6 minutes),
+  then a retest of a finding of the probe (the crawl and the probe, the server calls the listener again, 1.3
+  minutes) and of a finding of the API test (the crawl and schemathesis, which finds the specification again,
+  2.2 minutes).
+
+### What it still cannot do
+
+- **A retest of a step that changes the target.**
+- **A schemathesis finding can differ from run to run,** since its requests are generated. A retest that does
+  not see it again says "not seen", which for this tool is weaker than for the others. The page does not say
+  that yet.
+
+## Checks after the five parts (2026-12-20)
+
+- The whole unit suite, with `npm run check`. `tests/e2e/phase5-paths.spec.ts` was run again after the change
+  in `persist.ts`: 5 passed, 23.5 minutes.
+- Not run again: the other end-to-end files of Phases 1 to 5.

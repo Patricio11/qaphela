@@ -50,9 +50,35 @@ const CWE_CATEGORY: [number[], Category][] = [
   [[16, 829, 15, 436, 444, 1022, 601], "config"],
 ];
 
+/**
+ * The category that goes into the identity of a finding (`fingerprint`). This table is closed: a
+ * weakness that is moved in it, or added to it, gets a new identity, and every stored finding of it
+ * would be a finding nobody has seen again beside a new one. A better category goes into `SHOWN_AS`.
+ */
 export function zapCategory(cwe: number | null): Category {
   if (cwe === null) return "other";
   return CWE_CATEGORY.find(([ids]) => ids.includes(cwe))?.[1] ?? "other";
+}
+
+/**
+ * Weaknesses that the table above leaves in "other", with the category a finding of them is shown
+ * under. Found in stored scans: ZAP's error disclosure rules, its session id in an address and its
+ * missing Content-Type. The identity of the finding does not change.
+ */
+const SHOWN_AS: [number[], Category][] = [
+  // An error message, a stack trace or debug output that says how the server is built.
+  [[550, 1295, 215, 210, 211, 756], "info_leak"],
+  // A session id where it is logged, kept in history and sent on in a Referer.
+  [[598], "auth"],
+  // A header that says what an answer is, missing or not to be relied on.
+  [[345], "headers"],
+];
+
+/** The category a finding of this weakness is shown under. */
+export function zapShownCategory(cwe: number | null): Category {
+  const identity = zapCategory(cwe);
+  if (identity !== "other" || cwe === null) return identity;
+  return SHOWN_AS.find(([ids]) => ids.includes(cwe))?.[1] ?? "other";
 }
 
 function confidenceOf(alert: ZapAlert): Confidence {
@@ -100,7 +126,7 @@ function fromProxy(instance: ZapInstance): boolean {
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()} [...]` : text);
 
 function draft(alert: ZapAlert, instance: ZapInstance, fp: string, extraDescription: string): ObservationDraft {
-  const category = zapCategory(alert.cwe);
+  const category = zapShownCategory(alert.cwe);
   const { severity, reasons } = severityOf(alert, instance);
   const other = instance.otherInfo.trim();
   // The CVE numbers ZAP itself names for this alert: in its name, its text, its references, or what it adds

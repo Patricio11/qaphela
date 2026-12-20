@@ -50,7 +50,35 @@ const thing = (fact: Fact) => (fact.of ? `the identifier of a record (${fact.of}
 const name = (reader: string | null) => reader ?? "a visitor";
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** The origin of a "script" or "session" fact, which is the first word of its value. */
+const originIn = (fact: Fact) => fact.value.split(" ")[0] ?? fact.value;
+
+/**
+ * A link through a script that runs in the pages of an origin, or through a cookie that holds a
+ * session. Nobody reads a record here, so the rule of the identifier does not fit: such a link is
+ * proven only when a second method saw the one used for the other (`shown`), and a link through a
+ * session is never proven, because no check takes a session from one browser to another.
+ */
+function judgeHeld(from: Reported, gave: Said, to: Reported, needed: Said, fact: Fact): Pick<Link, "state" | "about"> {
+  const cookie = (fact.kind === "session" ? fact.of : needed.facts.gives?.find((one) => one.kind === "session")?.of) ?? "a cookie";
+  const said = fact.kind === "script" ? `A script that an attacker gets into a page of ${originIn(fact)} can read the cookie ${cookie}, which is not kept from scripts` : `A script can read the cookie ${cookie} of ${originIn(fact)}, and the session of the next finding is held in that cookie`;
+  if (from.gone || to.gone) {
+    const which = from.gone && to.gone ? "either finding" : from.gone ? "the first finding" : "the second finding";
+    return { state: "unproven", about: `${said}. The last scan that looked did not see ${which} again, so this path may be closed. It stays until the finding is closed or seen again.` };
+  }
+  if (!from.verified || !to.verified) {
+    const which = !from.verified && !to.verified ? "Neither finding is" : !from.verified ? "The first finding is not" : "The second finding is not";
+    return { state: "unproven", about: `${said}. ${which} verified, so this is a possibility and no more.` };
+  }
+  if (fact.kind === "session") return { state: "supported", about: `${said}. Both findings are verified. No check takes a session from one browser to another, so that the one is used for the other was not seen.` };
+  // The browser that ran the script of the first finding wrote down which cookies it could read.
+  const read = from.said.some((one) => (one.facts.shown ?? []).some((shown) => (needed.facts.gives ?? []).some((given) => given.kind === shown.kind && given.value === shown.value)));
+  if (read && from.scanId === to.scanId) return { state: "proven", about: `A browser ran the script of the first finding in a page of ${originIn(fact)}, and that script read the cookie ${cookie}, in one scan. Only the name of the cookie was kept.` };
+  return { state: "supported", about: `${said}. Both findings are verified${from.scanId === to.scanId ? "" : ", but not by the same scan"}. That a script in the page reads this cookie was not seen in a browser.` };
+}
+
 function judge(from: Reported, gave: Said, to: Reported, needed: Said, fact: Fact): Pick<Link, "state" | "about"> {
+  if (fact.kind !== "identifier") return judgeHeld(from, gave, to, needed, fact);
   const handed = `${capital(name(gave.reader))} was handed ${thing(fact)}`;
   if (from.gone || to.gone) {
     const which = from.gone && to.gone ? "either finding" : from.gone ? "the finding that gives it" : "the finding that uses it";

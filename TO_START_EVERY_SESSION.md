@@ -143,22 +143,26 @@ login screen until Phase 11.
   finding does not hold it:** `routeTemplate()` is unchanged, because a change there would lose every stored finding.
   So two findings of one kind on two such pages are still one finding. Known-answer app: `tests/fixtures/yii-app.mjs`.
   Egress proxy 0.21.0.
-- **Phase 5, how a page shows the text of a record** (built 2026-12-19, waiting for review). A write recipe can name a
+- **Phase 5, how a page shows the text of a record** (built 2026-12-19, approved 2026-12-20). A write recipe can name a
   page (`view`). The write step makes one more record with a harmless mark for a browser in its text
   (`renderText()` in `recipes.ts`), and its owner loads the page in the pinned Chromium (`lib/engine/render-check.ts`).
   A browser for ZAP's rule 40014 was weighed and left out: ROADMAP.md, Phase 5.
-- **Phase 5, send less** (built 2026-12-19, waiting for review). On Standard, a nuclei template about one of five
+- **Phase 5, send less** (built 2026-12-19, approved 2026-12-20). On Standard, a nuclei template about one of five
   products runs only where httpx or the crawl saw a sign of that product (`lib/runners/nuclei-technology.ts`, a table
   a person wrote, and `lib/runners/nuclei-families.ts`, written by `npm run nuclei:families` after a new nuclei
   image). Every scan has a request budget (`lib/scan/budget.ts`): the proxy refuses what is over it, and signing in and
   the removal of test records are never counted. Egress proxy 0.23.0 and migration 0021: run `npm run db:migrate` and
   `npm run images:build`, and start the worker again.
-- **Phase 5, impact on the finding page** (built 2026-12-20, waiting for review). A person labels the routes of a
+- **Phase 5, impact on the finding page** (built 2026-12-20, approved 2026-12-20). A person labels the routes of a
   target that matter (Payments, Personal data, Admin) on the page of the target. A finding says whether it is at such
   a route or leads to one through attack paths (`lib/engine/impact.ts`, pure, and `lib/targets/labels.ts`). The same
   file holds the words for "How it was found", "How it could be abused", "How to reproduce it safely" and "How to
   check the fix". A new tool needs a line in `HOW` there, and a new category a line in `ABUSE`. No label moves a
   severity. Migration 0022: run `npm run db:migrate`.
+- **Phase 5, five parts built 2026-12-20, waiting for review:** the specification of an API out of a page that shows
+  one, the gaps of the normalisers, attack paths through a script and a session, a second method for SQL injection,
+  and a retest of what `schemathesis` and the out-of-band probe reported. `docs/completed/PHASE_5_PROGRESS.md` has a
+  section for each. One decision in them needs a person: `sqlmap` and `dalfox` were weighed and left out.
 - **nuclei's templates: one group is approved** (2026-12-17, by Patricio): 3,938 templates that ask for a fixed address
   and only read, 1,273 of them on Standard. Everything else still does not run: see "What is not reviewed" in
   `docs/completed/PHASE_3_COMPLETE.md`. A new nuclei image ends every approval whose file changed.
@@ -310,6 +314,24 @@ login screen until Phase 11.
     of steps in `READS_THE_SOURCE` alone has no crawl and sends nothing.
   - **The address of the finding is handed to a retest's crawl like an imported one** (`state.imported`), so
     the access step counts it as reached by nobody and still does its own asking as everybody.
+  - **`schemathesis` and `oob` are retested alone too** (2026-12-20). The out-of-band probe is on Deep only, so a
+    finding of it on a target that is no longer Deep has no button. Still not retested: the steps that change the
+    target, which need a person's approval for one scan.
+  - **`zapCategory` is closed** (`lib/engine/normalisers/zap.ts`). The fingerprint of a finding hashes its
+    category, so a new line there orphans every stored finding of that kind. To show a kind of ZAP's findings
+    under a better category, add the CWE to `SHOWN_AS`, which the fingerprint never reads. The same holds for
+    testssl: `checkOf` is for titles and fix text, the rule id and the fingerprint keep the full id.
+  - **A finding of a scanner stands in an attack path only by the table in `lib/engine/path-facts.ts`**
+    (`declaredBy`, applied in `lib/scan/persist.ts` when a draft brings no facts of its own). A link through a
+    script is proven only by `shown` on an observation: what a check saw being used, in one scan. A link into a
+    session is at most supported. Only the names of cookies are kept, never a value.
+  - **A check that proved a finding signed in keeps its "verified"** when a visitor's check saw the finding
+    first in the same scan (`seenSignedOut` in `lib/scan/persist.ts`). The words stay those of the first check.
+  - **The second method for SQL injection sends two constants and reads nothing** (`sqlAsks`, `judgeSql` in
+    `lib/engine/verify.ts`): Deep only, as a visitor, GET only, never "refuted". Do not add a condition that
+    reads a table, waits, or joins. Its value comes from the crawl (`crawledValue`).
+  - **The specification of an API can come out of a page** (`lib/engine/api-docs.ts`): read as text, JSON only,
+    links in scope only, the base on the registered origin only. It reaches schemathesis as a read-only file.
   - A retest says what it says by `whyNotLooked`, the same function as the comparison. Its plan, its seed and
     its steps are in `scans.config.retest`. It needs and records the images of its own steps only.
 - **`QAPHELA_SECRET_KEY`** must be in `.env` before an identity can be saved (`.env.example` says how

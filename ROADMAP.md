@@ -793,16 +793,22 @@ findings connect. Built after Phase 4A.*
 | Cross-tool de-duplication | Done, approved 2026-12-18 |
 | Risk scoring | Done, approved 2026-12-19 |
 | The diff and the Dashboard | Done, with its limits, approved 2026-12-19. A scan keeps its counts, so the trend is history (approved 2026-12-19) |
-| The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address, and how a page shows the text of a record that the scan made (built 2026-12-19, waiting for review). Left out: a browser for ZAP's stored-script rule 40014. Open: `dalfox`, `sqlmap` |
-| Attack paths | Partly. Built: both parts, for the identifier of a record. Open: other kinds of thing, what the scanners of others report, sending a missing link back to verification |
-| Send less | Built 2026-12-19, waiting for review: on Standard, nuclei's templates about five products run only where the scan saw a sign of the product, and every scan has a request budget that the egress proxy holds it to. Open: the same choice for more products, and for Deep |
-| Impact on the finding page | Built 2026-12-20, waiting for review: the page says how a finding was found, how its kind can be abused, how to see it again safely and how to check a fix, and a person labels the routes that matter, to which findings are traced. Open: the labels in the list of findings and in a report |
-| Retest | First part approved 2026-12-19: a retest of a finding of four of our own checks, as a visitor. Second part built 2026-12-20, waiting for review: what ZAP, nuclei, httpx, testssl, the access and session checks and the source steps reported, signed in where the finding was seen signed in. Open: schemathesis, the out-of-band probe and the steps that change the target |
-| API documentation pages | Open |
-| One normaliser per tool (the gaps) | Open |
+| The verification stage | Partly. Built: the stage, the second fetch for files, the browser for a script in the address, and how a page shows the text of a record that the scan made (built 2026-12-19, approved 2026-12-20). Left out: a browser for ZAP's stored-script rule 40014. Built 2026-12-20, waiting for review: a second method for SQL injection by two conditions of our own, on Deep. Weighed and left out, for a person to review: `dalfox`, `sqlmap` |
+| Attack paths | Partly. Built: both parts, for the identifier of a record. Built 2026-12-20, waiting for review: a script in a page and a session in a cookie, with what ZAP reports, and a link that the browser of the verification stage proves. Open: a role, a secret, a reachable address, what nuclei reports, sending a missing link back to verification |
+| Send less | Built 2026-12-19 and approved 2026-12-20: on Standard, nuclei's templates about five products run only where the scan saw a sign of the product, and every scan has a request budget that the egress proxy holds it to. Open: the same choice for more products, and for Deep |
+| Impact on the finding page | Built 2026-12-20 and approved 2026-12-20: the page says how a finding was found, how its kind can be abused, how to see it again safely and how to check a fix, and a person labels the routes that matter, to which findings are traced. Open: the labels in the list of findings and in a report |
+| Retest | First part approved 2026-12-19: a retest of a finding of four of our own checks, as a visitor. Second part built 2026-12-20 and approved 2026-12-20: what ZAP, nuclei, httpx, testssl, the access and session checks and the source steps reported, signed in where the finding was seen signed in. Built 2026-12-20, waiting for review: schemathesis and the out-of-band probe. Open: the steps that change the target |
+| API documentation pages | Built 2026-12-20, waiting for review: the specification is read out of a page that shows an API, from a script of the page or a link it names. Open: a specification that a script builds at run time |
+| One normaliser per tool (the gaps) | Built 2026-12-20, waiting for review: what the stored scans showed for testssl and ZAP. The identity of a finding did not move |
 
 - [ ] **One normaliser per tool**, each with a fixture of real output and a test. Pure
       `lib/engine/` code. (Each normaliser lands with its tool; this phase closes the gaps.)
+      *(Built 2026-12-20, waiting for review. The stored scans were read for what a normaliser said badly.
+      testssl: the second certificate of a server and the certificates of its chain get the titles and fix
+      texts of their checks, and a date in a title no longer changes it every day. ZAP: eight CWEs are shown
+      under a better category by a second table, `SHOWN_AS`, that the fingerprint never reads. No fingerprint
+      changed. Left on purpose: no CWE is invented where a tool names none.
+      `docs/completed/PHASE_5_PROGRESS.md`.)*
 - [x] **Cross-tool de-duplication** (carried from Phase 2): ZAP and nuclei both report the exposed
       `.git/config`, the missing headers and the cookie flags, as separate findings today. Link
       them as one finding with both evidences.
@@ -822,7 +828,7 @@ findings connect. Built after Phase 4A.*
       exhaust a target that leaks memory per request (Juice Shop). Add a per-target request
       budget beside it. *(First step done 2026-12-15: the product panel and technology
       fingerprints moved from Standard to Deep, about 5,700 requests now.)*
-      - *(Built 2026-12-19, waiting for review. **Templates by technology, on Standard only:** a
+      - *(Built 2026-12-19, approved 2026-12-20. **Templates by technology, on Standard only:** a
         table that a person wrote names five products that cannot easily hide (WordPress, Drupal,
         Joomla, Adobe Experience Manager, SharePoint), each with the signs by which a scan knows it:
         a technology httpx named, a header of the answer, an address the crawl came to. A template
@@ -847,6 +853,11 @@ findings connect. Built after Phase 4A.*
 - [ ] **API documentation pages:** read the specification out of a Swagger UI page, not only from a
       specification file. *(Found on Juice Shop, 2026-12-15: its `/api-docs` holds one in a script,
       and the API test was skipped.)*
+      *(Built 2026-12-20, waiting for review. The step reads the page as text, with up to four of its set-up
+      scripts and the links it names (`lib/engine/api-docs.ts`). JSON only, links in scope only, the base on
+      the registered origin only. A specification out of a page reaches schemathesis as a read-only file. The
+      old probe took a script for a specification, which is repaired. Not built: a specification that a script
+      builds at run time, which needs a browser. Not run on Juice Shop again.)*
 - [ ] **The verification stage:** before a candidate is called confirmed, an independent method
       re-tests it. Reflected and stored XSS: a headless browser loads the page and checks that a
       harmless marker ran (`dalfox` may supply the payload). SQL injection on the intrusive
@@ -861,7 +872,12 @@ findings connect. Built after Phase 4A.*
       into a mark that only a script that ran can leave. Verified, refuted, or "could not tell", which is
       never called refuted. A refuted finding stays in the list with its severity. Not built yet: stored
       XSS, `dalfox`, and SQL injection with `sqlmap`. `docs/completed/PHASE_5_PROGRESS.md`.)*
-      *(Second part built 2026-12-19, waiting for review: stored XSS, by another road than the one above.*
+      *(Third part built 2026-12-20, waiting for review: SQL injection, on Deep, as a visitor, by GET. The
+      parameter is asked with a condition that is always true and one that is never true, twice each. Verified
+      when the first leaves the page as it was and the second changes it. Never refuted. Nothing is read from a
+      table. **Weighed and left out, for a person to review: `sqlmap` and `dalfox`.** Two constants answer the
+      question with a handful of requests and no new image, and the browser check has its payload already.)*
+      *(Second part built 2026-12-19, approved 2026-12-20: stored XSS, by another road than the one above.*
       - *Weighed and left out: a browser for ZAP's rule 40014, "Cross Site Scripting (Persistent)". Two
         reasons. The active scan sends GET requests only (Rule 7), and a real application stores what a form
         sends with POST. So the rule can only ever find a GET address that stores its query, and a browser
@@ -905,6 +921,12 @@ findings connect. Built after Phase 4A.*
     evidence and a drawing. Not built yet: other kinds of thing (a session, a role, a secret, a reachable
     address), what the scanners of others report, and sending a missing link back to verification as a test.
     `docs/completed/PHASE_5_PROGRESS.md`.)*
+  - *(Third part built 2026-12-20, waiting for review. Two more kinds of thing: a script that runs in a page of
+    an origin, and a session of an origin in a cookie. A table that a person wrote says which rules of ZAP and
+    of our own checks give or need them (`lib/engine/path-facts.ts`). The link from a script to a cookie is
+    proven when the browser of the verification stage ran the script and it read that cookie: only the name is
+    kept. A link into a session is at most supported. Not built: a role, a secret, a reachable address, what
+    nuclei reports, and sending a missing link back as a test.)*
   - *(Second part built and approved 2026-12-19. Two limits of the first part are gone. A path now goes on
     through a record that was itself opened without a right: an answer that opens for whoever names it and hands
     out the identifier of the next record both needs an identifier and gives one, so three findings stand in one
@@ -916,7 +938,7 @@ findings connect. Built after Phase 4A.*
       abused, what it leads to, how to reproduce it safely, how to fix it and how to check the fix. A
       person labels what matters on the target (payments, personal data, admin) by route. Qaphela
       traces which findings reach it and never guesses business impact.
-      - *(Built 2026-12-20, waiting for review. **Labels:** on the page of a target a person labels
+      - *(Built 2026-12-20, approved 2026-12-20. **Labels:** on the page of a target a person labels
         a route as Payments, Personal data or Admin, with a note. A route is a path and everything
         under it, by whole parts, and a part in braces or a star stands for any one part
         (`/orders/{id}/pay`). A finding reaches a label in two ways and no other: it is at the
@@ -940,15 +962,16 @@ findings connect. Built after Phase 4A.*
       with the reason, by the rules of the comparison, and never "fixed". It is a run of its own kind and is
       in no comparison, trend or list of scans. The first four steps that ran alone: `config`, `exposure`,
       `gitleaks-scripts` and `headers`.*
-      *Second part, built 2026-12-20, waiting for review: `zap`, `nuclei`, `httpx`, `testssl`, `access`,
+      *Second part, built 2026-12-20, approved 2026-12-20: `zap`, `nuclei`, `httpx`, `testssl`, `access`,
       `session`, `trivy`, `osv-scanner` and `gitleaks` run alone too. Each runs whole, as a scan of the profile
       runs it, so ZAP on Deep runs its active scan, and the page says so before the button. A finding that was
       seen signed in is retested signed in as the people who saw it. The access and session checks sign in as
       everybody. A finding that only the source steps reported is retested without a crawl, and nothing is sent
       to the target. Run through the interface on Deep and for every step it names. A step is judged by who it
-      ran as, so a sign-in that failed gives "not looked for" and never "not seen" (migration 0023). Still not
-      built: a retest of what `schemathesis` or the out-of-band probe reported, and of the steps that change
-      the target, which need a person's approval for one scan.)*
+      ran as, so a sign-in that failed gives "not looked for" and never "not seen" (migration 0023). *
+      *Third part, built 2026-12-20, waiting for review: `schemathesis` and `oob` run alone too, each whole.
+      The API test looks for the specification again, and the probe is on Deep only. Still not built: a retest
+      of the steps that change the target, which need a person's approval for one scan.)*
 - [x] **Risk scoring from real signals (`lib/engine/risk.ts`):** the tool severity, the CVSS vector
       when supplied, the EPSS score and the CISA KEV listing for CVEs (both from cached public
       feeds), whether the route is reachable without authentication, the verification state, and

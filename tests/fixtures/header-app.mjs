@@ -16,6 +16,10 @@ import http from "node:http";
  *   form sign-in         keeps the cookie from before, without HttpOnly; signing out ends nothing
  *   JSON sign-in         gives a token that never ends, and does not check its signature
  *
+ * `search`: the app also has /search?q=, which puts `q` into the page as it came and gives a visitor a
+ * session cookie at once. In the vulnerable copy a script in `q` runs and can read that cookie. With
+ * the planted sign-out this is a path of three findings (Phase 5, attack paths).
+ *
  * `cacheIgnoresQuery`: the cache looks at the path alone. Then a test page could reach a visitor, and
  * the checks must notice and hold back.
  *
@@ -25,8 +29,8 @@ import http from "node:http";
 
 export const HEADER_USERS = { carol: "carol-Pw-5512-k", dave: "dave-Pw-9034-z" };
 
-/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean }} [options] */
-export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false } = {}) {
+/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean, search?: boolean }} [options] */
+export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false, search = false } = {}) {
   const key = randomBytes(32);
   const planted = { logins: 0, logouts: 0, poisoned: 0, writes: /** @type {string[]} */ ([]), secrets: /** @type {string[]} */ ([]) };
   /** @type {Map<string, { user: string | null, csrf: string }>} */
@@ -108,7 +112,13 @@ export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false
       case "/": {
         const forwarded = req.headers["x-forwarded-host"];
         const site = fixed ? `localhost:${port}` : String(forwarded ?? req.headers.host);
-        return html(`<h1>Harbour</h1><a href="http://${site}/help">Help</a> <a href="/about">About</a> <a href="/login">Sign in</a>`);
+        return html(`<h1>Harbour</h1><a href="http://${site}/help">Help</a> <a href="/about">About</a> <a href="/login">Sign in</a>${search ? ' <a href="/search?q=tea">Search</a>' : ""}`);
+      }
+      case "/search": {
+        if (!search) return html("<h1>Not found</h1>", 404);
+        // Planted: what was asked for is put into the page as it came.
+        const q = fixed ? (asked.searchParams.get("q") ?? "").replace(/[<>&"']/g, "") : (asked.searchParams.get("q") ?? "");
+        return html(`<h1>Search</h1><p>Results for ${q}</p>`, 200, session ? {} : { "set-cookie": cookieFor(newSession(null)) });
       }
       case "/about":
         return html("<h1>About the harbour</h1><p>Ships come and go.</p>");

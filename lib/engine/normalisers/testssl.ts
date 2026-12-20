@@ -19,8 +19,23 @@ const TOOL = "testssl";
 const LEVEL: Record<string, Severity> = { LOW: "low", MEDIUM: "medium", HIGH: "high", CRITICAL: "critical" };
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "host.docker.internal"]);
 
-/** Lines that repeat or summarise other lines. */
-const SKIP = [/^cipher-/, /^cipher_order/, /^cipherorder_/, /^overall_grade$/, /^cert_notAfter$/, /^cert_notBefore$/, /^FS_/, /^security_headers$/, /^clientsimulation-/, /^scanTime$/];
+/**
+ * Lines that repeat or summarise other lines. The dates of a certificate are among them: the line
+ * about its expiry says what matters of them, and a date in a title would change with every renewal.
+ */
+const SKIP = [/^cipher-/, /^cipher_order/, /^cipherorder_/, /^overall_grade$/, /^(intermediate_)?cert_notAfter$/, /^(intermediate_)?cert_notBefore$/, /^FS_/, /^security_headers$/, /^clientsimulation-/, /^scanTime$/];
+
+/**
+ * testssl numbers a line when there is more than one certificate: `intermediate_cert_expiration <#1>`
+ * for the first certificate of the chain above the server's own, `cert_trust <cert#2>` for the second
+ * certificate of the server. The check is the name without the number. The number stays in the rule
+ * and in the identity of the finding, so two certificates are two findings.
+ */
+const NUMBERED = /\s*<(?:cert)?#(\d+)>$/;
+export function checkOf(id: string): { check: string; number: number | null } {
+  const numbered = NUMBERED.exec(id);
+  return numbered ? { check: id.slice(0, numbered.index), number: Number(numbered[1]) } : { check: id, number: null };
+}
 
 const TITLES: Record<string, string> = {
   SSLv2: "SSL 2.0 is offered",
@@ -36,6 +51,9 @@ const TITLES: Record<string, string> = {
   cipherlist_OBSOLETED: "Obsolete CBC cipher suites are offered",
   cert_chain_of_trust: "The certificate chain is not trusted",
   cert_trust: "The certificate does not properly match the host name",
+  cert_trust_wildcard: "The certificate matches the host name only through a wildcard",
+  intermediate_cert_expiration: "A certificate of the chain is expired or close to expiry",
+  intermediate_cert_badOCSP: "A certificate of the chain has a bad revocation answer",
   cert_subjectAltName: "The certificate has no subject alternative name",
   cert_expirationStatus: "The certificate is expired or close to expiry",
   cert_revocation: "The certificate gives no way to check revocation",
@@ -68,6 +86,7 @@ function fixFor(id: string): string {
   if (/^(SSLv|TLS1)/.test(id) && id !== "TLS1_3") return "Turn off SSL 2.0, SSL 3.0, TLS 1.0 and TLS 1.1 in the web server or load balancer. Offer TLS 1.2 and TLS 1.3 only.";
   if (id === "TLS1_3") return "Enable TLS 1.3 in the web server or load balancer, alongside TLS 1.2.";
   if (/^(cipherlist_|RC4|SWEET32|BEAST|LUCKY13|FREAK|LOGJAM)/.test(id)) return "Restrict the cipher suites to modern AEAD suites (AES-GCM, ChaCha20-Poly1305) with forward secrecy. The Mozilla configuration generator gives a tested list for each server.";
+  if (/^intermediate_cert_/.test(id)) return "Serve the chain that the authority gives with the certificate today. A certificate of the chain that has expired or is about to is replaced by the authority, and the server has to be given the new one.";
   if (/^cert_/.test(id)) return "Install a certificate issued by a trusted authority for this exact host name, with a subject alternative name, and renew it before it expires.";
   if (id === "HSTS") return "Send `Strict-Transport-Security: max-age=31536000; includeSubDomains` on every HTTPS response once the whole site works over HTTPS.";
   return "Update the TLS library and the web server to a supported version, and turn off the protocol or feature this line names.";
@@ -81,22 +100,25 @@ export function normaliseTestssl(entries: TestsslEntry[], target: { host: string
 
   for (const entry of entries) {
     const level = LEVEL[entry.severity];
-    if (!level || SKIP.some((pattern) => pattern.test(entry.id))) continue;
+    const { check, number } = checkOf(entry.id);
+    if (!level || SKIP.some((pattern) => pattern.test(check))) continue;
 
     let severity = level;
     const reasons = [`testssl.sh rates this ${entry.severity}.`];
-    if (local && entry.id.startsWith("cert_")) {
+    if (local && /^(intermediate_)?cert_/.test(check)) {
       severity = "info";
       reasons.push("Recorded as Info: this is a local address, where a self-signed or short-lived certificate is normal. On a public host the same line keeps testssl's rating.");
     }
-    const known = TITLES[entry.id];
+    const known = TITLES[check];
+    // A text testssl wrote goes into a title only as words: no date and no number that changes from scan to scan.
+    const said = entry.finding.replace(/\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?/g, "a date").slice(0, 80);
     drafts.push({
       tool: TOOL,
       ruleId: `testssl:${entry.id}`,
       toolSeverity: entry.severity,
       ...(entry.cve ? { cves: cvesIn([entry.cve]) } : {}),
       fingerprint: fingerprint({ kind: "host", category: "tls", ruleFamily: `testssl:${entry.id}`, host: target.host, port: target.port, protocol: "tls" }),
-      title: known ?? `TLS check ${entry.id}: ${entry.finding.slice(0, 80)}`,
+      title: `${known ?? `TLS check ${check}: ${said}`}${number !== null && number > 1 ? ` (certificate ${number})` : ""}`,
       category: "tls",
       cwe: entry.cwe?.split(/\s+/)[0] ?? null,
       severity,
@@ -104,7 +126,7 @@ export function normaliseTestssl(entries: TestsslEntry[], target: { host: string
       confidence: "high",
       location: { kind: "host", value: target.host, port: target.port, protocol: "tls" },
       description: `testssl.sh check \`${entry.id}\` on ${target.host}:${target.port} reported: ${entry.finding}${entry.cve ? ` (${entry.cve})` : ""}`,
-      remediation: fixFor(entry.id),
+      remediation: fixFor(check),
       references: REFERENCES,
       evidence: { kind: "text", text: `${entry.id}: ${entry.finding}${entry.cve ? `\n${entry.cve}` : ""}` },
     });

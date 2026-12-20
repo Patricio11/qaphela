@@ -369,11 +369,15 @@ describe("a step that ran to its end without asking at the place did not look", 
       .filter((file) => /state\.(siteMap|reached)\b/.test(readFileSync(`lib/scan/tools/${file}`, "utf8")))
       .map((file) => file.replace(/\.ts$/, ""))
       // The crawl itself, the sign-in that crawls as a person, and the reading of roles, which is a part of other steps and no step.
-      .filter((name) => !["httpx", "katana", "identity", "roles"].includes(name))
+      // And the verification stage: it works from the findings of the scan and asks only where one is. It takes
+      // from the crawl nothing but the value a parameter was seen with, so a place the crawl reached is not a
+      // place it looked at, and the stricter rule has to hold for it.
+      .filter((name) => !["httpx", "katana", "identity", "roles", "verify"].includes(name))
       .map((name) => NAMES[name] ?? name)
       .sort();
     expect([...HANDED_THE_CRAWL].sort()).toEqual(reads);
     expect(HANDED_THE_CRAWL).not.toContain("nuclei");
+    expect(HANDED_THE_CRAWL).not.toContain("verify");
     for (const step of CRAWL) expect(HANDED_THE_CRAWL).not.toContain(step);
   });
 
