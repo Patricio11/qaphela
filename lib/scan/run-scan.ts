@@ -254,7 +254,7 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
 
 /** Routes in the source against routes tested, from the proxy's own record of what it let through to the target. */
 export function testedRoutes(routes: SourceRoute[], entries: ProxyLogEntry[]): NonNullable<SourceSummary["tested"]> {
-  const asked = entries.filter((e) => e.decision === "allow" && e.kind !== "mailbox" && e.kind !== "connect" && e.path !== undefined).map((e) => e.path as string);
+  const asked = entries.filter((e) => e.decision === "allow" && e.kind !== "mailbox" && e.kind !== "provider" && e.kind !== "connect" && e.path !== undefined).map((e) => e.path as string);
   const { never, ...counts } = routeCoverage(routes, asked);
   return { ...counts, never: never.slice(0, MOST_LISTED) };
 }
@@ -474,7 +474,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl, templates: state.changeTemplates.templates });
       const earlier = state.recoveryCheck.recovery ? await leftToken(db, targetId) : null;
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), ...(state.paymentFlow.config ? { payment: state.paymentFlow.config, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
@@ -577,7 +577,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     const cancelled = abort.signal.aborted;
     // A retest asks at one address, so what it did not ask for says nothing.
     if (source && state.source && state.source.routes.length > 0 && !scan.config?.retest) source = { ...source, tested: testedRoutes(state.source.routes, egress) };
-    let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}), ...(state.packs ? { packs: state.packs } : {}), ...(state.payment ? { payment: state.payment } : {}) };
+    let summary: ScanSummary = { egress: summariseEgress(egress, turns, budget), observations: 0, findingsNew: 0, findingsSeenBefore: 0, urls: 0, stepsFailed, ...(state.writeTests ? { writeTests: state.writeTests } : {}), ...(state.recovery ? { recovery: state.recovery } : {}), ...(source ? { source } : {}), ...(state.roles.size > 0 ? { roles: [...state.roles.values()] } : {}), ...(state.packs ? { packs: state.packs } : {}), ...(state.payment ? { payment: state.payment } : {}), ...(state.paymentFacts ? { paymentFlow: state.paymentFacts } : {}) };
     try {
       await keepExchanges();
       await pruneExchanges(db, targetId);
@@ -609,7 +609,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       subjectType: "scan",
       subjectId: scanId,
       projectId,
-      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined, source: undefined, roles: undefined } : { error },
+      detail: cancelled || error === null ? { ...summary, egress: undefined, writeTests: undefined, recovery: undefined, paymentFlow: undefined, source: undefined, roles: undefined } : { error },
     });
   }
   return "finished";

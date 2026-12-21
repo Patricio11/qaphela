@@ -9,14 +9,14 @@ import { saveIdentity } from "@/lib/identities/store";
 import { paymentSecretsOf } from "@/lib/writes/payment";
 import { PAY_USERS } from "../fixtures/pay-app.mjs";
 import { ContainedGroup, docker } from "./contained";
-import { checkContainment, createProject, leftovers, query, registerTarget, removeProject, scanStatus, useProject } from "./helpers";
+import { checkContainment, createProject, leftovers, proxyRequests, query, registerTarget, removeProject, scanStatus, useProject } from "./helpers";
 
 /**
  * Phase 6B, the settings of the payment checks through the interface, with real containers: the stand-in
  * provider under the name a Compose file would give it, and the fixed copy of the shop beside it, on a network
  * that leads nowhere. What is proven here is everything in front of the checks: what the form takes and
- * refuses, how the two secrets are kept, what a person is asked before a scan, and that the step says that the
- * checks themselves are not built and sends nothing. The second and third test need the worker.
+ * refuses, how the two secrets are kept, what a person is asked before a scan, and that the honest payment
+ * then goes through, with both halves of its proof. The second and third test need the worker.
  */
 
 const SHOTS = "screenshots/phase-6";
@@ -164,7 +164,7 @@ test("the settings are confirmed through the form, which takes no real card, no 
   await expect(panel).toContainText("bob tries the order");
   // The containment was never checked, and the page says what a scan would do about that.
   await expect(panel).toContainText("A scan started now would not run them: containment is not checked.");
-  await expect(panel).toContainText("The checks themselves are not built yet.");
+  await expect(panel).toContainText("Of the checks, only the honest payment is built.");
   await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
 
   // Stored: the settings without a secret, and the two secrets as ciphertext that opens for this target and this stand-in.
@@ -239,17 +239,42 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   const scanId = page.url().split("/").pop() ?? "";
   await expect(scanStatus(page)).toContainText("Done", { timeout: 6 * 60_000 });
 
-  // Allowed, and then nothing is sent: the checks themselves are not built, and the step says exactly that.
+  // Allowed, and the honest payment went through. It reports no finding: the checks that look for a weakness are not built.
   const [step] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'payment-flow'", [scanId]);
-  expect(step?.status).toBe("skipped");
-  expect(step?.summary).toContain("Not built yet");
+  expect(step?.status, step?.summary).toBe("done");
+  for (const text of ["The honest payment went through", "the test card that ends in 4444, 150.00 ZAR", "No real card was used and no real money moved.", `to the stand-in provider at http://${SERVICE}:8080, and none anywhere else.`, "are not built yet", "reports no finding"]) expect(step?.summary, text).toContain(text);
   const log = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'egress-proxy'", [scanId])).map((row) => row.line).join("\n");
   expect(log).toContain(`Payment checks: allowed, with the stand-in provider at http://${SERVICE}:8080 on the network of the target.`);
   expect(await query("select 1 from observations where scan_id = $1 and tool = 'payment-flow'", [scanId])).toEqual([]);
-  // Nothing of it reached the stand-in or the shop's orders: no payment was made.
-  const record = JSON.parse(docker("exec", PROVIDER, "node", "-e", `fetch("http://127.0.0.1:8080/_standin/record", { headers: { "x-standin-control": "${CONTROL}" } }).then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { payments: unknown[]; calls: { as: string }[] };
-  expect(record.payments).toEqual([]);
-  expect(record.calls.filter((one) => one.as !== "control")).toEqual([]);
+  const [{ flow } = { flow: null }] = await query<{ flow: { worked: boolean; baseline: object; standIn: object } | null }>("select summary->'paymentFlow' as flow from scans where id = $1", [scanId]);
+  expect(flow).toMatchObject({ worked: true, baseline: { amount: 15000, currency: "ZAR", cardLast4: "4444", messageStatus: 200 }, standIn: { merchant: 1, payer: 1, messages: 1 } });
+
+  // The second half of the proof, from the stand-in itself: one payment, paid, and one message that the shop took.
+  const record = JSON.parse(docker("exec", PROVIDER, "node", "-e", `fetch("http://127.0.0.1:8080/_standin/record", { headers: { "x-standin-control": "${CONTROL}" } }).then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { payments: object[]; deliveries: object[]; calls: { as: string; path: string }[] };
+  expect(record.payments).toMatchObject([{ status: "paid", amount: 15000, currency: "ZAR", card_last4: "4444" }]);
+  expect(record.deliveries).toMatchObject([{ type: "payment.paid", to: `${BASE}/webhooks/provider`, status: 200 }]);
+  expect(record.calls.filter((one) => one.as === "refused")).toEqual([]);
+  // And the first half, from the shop itself: one order, paid, and nothing counted that must not happen.
+  const shop = JSON.parse(docker("exec", SHOP, "node", "-e", `fetch("http://127.0.0.1:9900/").then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { planted: object; orders: object[] };
+  expect(shop.orders).toMatchObject([{ owner: "alice", status: "paid", paid: 15000 }]);
+  expect(shop.planted).toEqual({ paidWithoutPayment: [], believed: [], creditedTooMuch: 0, strangers: [] });
+
+  // Every request that changed something was written down before it was sent, and its effect was seen afterwards.
+  const changes = await query<{ op: string; method: string; url: string; state: string; excerpt: string | null }>("select op, method, url, state, body_excerpt as excerpt from change_attempts where scan_id = $1 and kind = 'payment' order by created_at", [scanId]);
+  expect(changes.map((one) => `${one.op} ${one.state}`)).toEqual(["order effect_verified", "ask-to-pay effect_verified", "pay effect_verified"]);
+  expect(changes[0]).toMatchObject({ method: "POST", url: `${BASE}/api/orders`, excerpt: '{"sku":"basic"}' });
+  expect(changes[2]?.url).toMatch(new RegExp(`^http://${SERVICE}:8080/pay/pay_[0-9a-f]+$`));
+  expect(changes[2]?.excerpt).toBe("card=test card ending in 4444");
+  // From the proxy's own log: what the payment checks sent went to the shop and to the stand-in, and to nothing else.
+  const own = (await proxyRequests(scanId)).filter((one) => one.kind === "payment" || one.kind === "provider");
+  expect(own.filter((one) => one.decision !== "allow")).toEqual([]);
+  expect([...new Set(own.map((one) => `${one.kind} ${one.host}`))].sort()).toEqual([`payment ${SHOP}`, `provider ${SERVICE}`]);
+  expect(own.filter((one) => one.kind === "provider" && one.method === "POST")).toHaveLength(1);
+  // No other host was let through by this scan at all.
+  expect([...new Set((await proxyRequests(scanId)).filter((one) => one.decision === "allow").map((one) => one.host))].sort()).toEqual([SERVICE, SHOP].sort());
+  // The test card is a setting, and no secret. Still, the ledger and the logs of the scan hold its last four digits only.
+  const logged = JSON.stringify(await query("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1", [scanId]));
+  for (const number of ["5555555555554444", "4242424242424242"]) expect(JSON.stringify(changes) + logged).not.toContain(number);
 
   const [approved] = (await audited("scan.changes_approved")).slice(-1);
   expect(approved).toMatchObject({ container: SHOP, paymentChecks: { provider: `http://${SERVICE}:8080` }, noRealData: true });

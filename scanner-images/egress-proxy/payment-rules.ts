@@ -177,3 +177,27 @@ export function paymentTests(config: PaymentFlowConfig): string[] {
     ...(config.other ? [`reading${config.refundPath ? ", refunding" : ""}${config.cancelPath ? ", cancelling" : ""} the buyer's order as the second identity`] : []),
   ];
 }
+
+/** What the honest payment came to, as the stand-in's own record has it. Never a card number: its last four digits. */
+export interface PaymentBaseline {
+  /** In the smallest unit of the currency. */
+  amount: number;
+  currency: string;
+  cardLast4: string;
+  /** What the target answered to the provider's message. */
+  messageStatus: number;
+}
+
+/** What comes out of the proxy. */
+export interface PaymentFacts {
+  /**
+   * The honest payment went through: the owner read the order back as paid, and the stand-in's record shows the
+   * payment as paid and its message as taken. Without it nothing else would say much.
+   */
+  worked: boolean;
+  baseline: PaymentBaseline | null;
+  /** One sentence each. Never a secret, a card number or a body. */
+  notes: string[];
+  /** Calls that reached the stand-in during the check, by who made them. The second half of the proof. */
+  standIn: { merchant: number; payer: number; messages: number };
+}

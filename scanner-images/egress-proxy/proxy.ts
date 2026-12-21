@@ -29,6 +29,8 @@ import { type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
+import { checkPayment, type StandInRecord } from "./payment-check.ts";
+import { type PaymentFacts, type PaymentFlowConfig, paymentProblem, secretProblem } from "./payment-rules.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
 import { type LeftToken, type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
 import { type FormToken, isLocalHost, isUpload, withPart } from "./recipes.ts";
@@ -104,13 +106,19 @@ export interface ProxyConfig {
    * `origin` is the target. `mailboxVia`: where the mailbox's host really lives, as `hostMap` does for the target.
    */
   recovery?: RecoveryConfig & { origin: string; mailboxVia?: string; /** The token that an earlier scan left unused in the mailbox. */ earlier?: LeftToken };
+  /**
+   * Only for a contained target: the payment checks (payment-check.ts). `providerVia`: where Docker says the
+   * stand-in provider is, on a network of the target. No secret is here: the token for the stand-in's record
+   * comes with the command, on standard input.
+   */
+  payment?: PaymentFlowConfig & { origin: string; providerVia: string };
 }
 
 export interface ProxyLogEntry {
   event: "request";
   at: string;
-  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. `write`: a change to one of the scan's own records, or a read of one by POST, let through by the ledger. `recovery`: sent by the recovery check, for the throwaway account. `mailbox`: a read of the local test mailbox, which is not the target. */
-  kind: "http" | "connect" | "relay" | "login" | "write" | "recovery" | "mailbox";
+  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. `write`: a change to one of the scan's own records, or a read of one by POST, let through by the ledger. `recovery`: sent by the recovery check, for the throwaway account. `mailbox`: a read of the local test mailbox, which is not the target. `payment`: sent by the payment checks to the target, as the buyer. `provider`: a call of the payment checks to the stand-in provider, which is not the target. */
+  kind: "http" | "connect" | "relay" | "login" | "write" | "recovery" | "mailbox" | "payment" | "provider";
   method: string;
   host: string;
   port: number;
@@ -988,7 +996,7 @@ const SIGN_IN_METHODS = [...READ_ONLY, "POST"];
 
 /** Where the proxy's own requests wait. Every one of them that is no GET does. Without a gate none of those is sent. */
 export interface OwnWay {
-  kind: "recovery" | "login";
+  kind: "recovery" | "login" | "payment";
   gate: ChangeGate | undefined;
   describe: (request: SentRequest) => Pick<HeldChange, "op" | "excerpt" | "bodySha256" | "bodyBytes" | "cleanup"> & { path: string };
 }
@@ -1021,7 +1029,7 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
     new Promise((resolve, reject) => {
       const target: Target = { secure, host: normaliseHost(origin.hostname), port: Number(origin.port || (secure ? 443 : 80)), path: request.path };
       const [logPath = ""] = request.path.split("?");
-      const base = { event: "request" as const, at: now().toISOString(), kind: recovery ? ("recovery" as const) : ("login" as const), method: request.method, host: target.host, port: target.port, path: logPath, identity: identity.label, ...(secure ? { secure } : {}) };
+      const base = { event: "request" as const, at: now().toISOString(), kind: way?.kind ?? ("login" as const), method: request.method, host: target.host, port: target.port, path: logPath, identity: identity.label, ...(secure ? { secure } : {}) };
       const decision = decide(config, target.host, target.port, logPath);
       if (!decision.allow) {
         log({ ...base, decision: "deny", reason: decision.reason });
@@ -1178,6 +1186,100 @@ export function recoveryOf(config: ProxyConfig, write: (entry: ProxyLogEntry) =>
     now,
     wait,
   }, earlier);
+}
+
+const RECORD_BODY_MOST = 4 * 1024 * 1024;
+
+/** What the payment checks may ask of the stand-in provider: its record, and its page for one payment. Nothing else, and nowhere else. */
+export function createProviderClient(payment: NonNullable<ProxyConfig["payment"]>, controlToken: string, log: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, now: () => Date = () => new Date()) {
+  const at = new URL(payment.provider);
+  const port = Number(at.port || 80);
+  const call = (method: "GET" | "POST", path: string, headers: Record<string, string>, body?: string) =>
+    new Promise<{ status: number; location: string | null; body: string }>((resolve, reject) => {
+      const base = { event: "request" as const, at: now().toISOString(), kind: "provider" as const, method, host: normaliseHost(at.hostname), port, path };
+      const fail = (message: string) => {
+        log({ ...base, decision: "allow", status: 502, reason: `provider error: ${message}` });
+        reject(new Error(message));
+      };
+      // To the address that Docker gave for the stand-in, and to no name that anything could answer to.
+      const request = http.request({ host: payment.providerVia, port, method, path, headers: { host: at.host, ...headers, ...(body === undefined ? {} : { "content-length": Buffer.byteLength(body) }) }, agent: false }, (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > RECORD_BODY_MOST) request.destroy(new Error("the answer is too long"));
+          else chunks.push(chunk);
+        });
+        res.on("end", () => {
+          log({ ...base, decision: "allow", status: res.statusCode ?? 0 });
+          const location = res.headers.location;
+          resolve({ status: res.statusCode ?? 0, location: typeof location === "string" ? location : null, body: Buffer.concat(chunks).toString("utf8") });
+        });
+      });
+      request.setTimeout(15_000, () => request.destroy(new Error("no answer in time")));
+      request.on("error", (error) => fail(error.message));
+      request.end(body);
+    });
+  return {
+    async record(): Promise<StandInRecord> {
+      const answer = await call("GET", "/_standin/record", { accept: "application/json", "x-standin-control": controlToken });
+      if (answer.status !== 200) throw new Error(`it answered ${answer.status}`);
+      const read = JSON.parse(answer.body) as Partial<StandInRecord>;
+      if (!Array.isArray(read.calls) || !Array.isArray(read.deliveries) || !Array.isArray(read.payments)) throw new Error("it is not the record of the stand-in");
+      return read as StandInRecord;
+    },
+    /** The one request that carries a card number. Held like every change, and of the number the ledger is told the last four digits. */
+    async pay(id: string, card: string): Promise<{ status: number; location: string | null; change?: string }> {
+      if (!/^pay_[0-9a-f]{1,64}$/.test(id)) throw new Error("that is no payment of the stand-in");
+      if (!gate) throw new Error("there is no ledger to write the payment down in");
+      const change = changeId();
+      const path = `/pay/${id}`;
+      await gate.hold({ id: change, kind: "payment", op: "pay", method: "POST", url: at.origin + path, identity: "a payer at the stand-in provider", ...describeBody(`card=test card ending in ${card.slice(-4)}`) });
+      try {
+        const answer = await call("POST", path, { "content-type": "application/x-www-form-urlencoded" }, `card=${card}`);
+        gate.ended(change, { outcome: "answered", status: answer.status });
+        return { status: answer.status, location: answer.location, change };
+      } catch (error) {
+        gate.ended(change, { outcome: "lost", reason: error instanceof Error ? error.message : "no answer" });
+        throw new Error("The stand-in's page did not answer.");
+      }
+    },
+  };
+}
+
+/**
+ * The payment checks of a running proxy. Refused where they may not run, whatever the worker said: the settings
+ * are judged again, the target has to be a container that Docker gave the address of, and so has the stand-in.
+ */
+export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
+  const { payment } = config;
+  if (!payment) return Promise.reject(new Error("the payment checks were not set up for this scan"));
+  const problem = paymentProblem(payment);
+  if (problem) return Promise.reject(new Error(problem));
+  const target = new URL(payment.origin).hostname.toLowerCase();
+  if (config.allow.length === 0 || ![target, ...config.allow.map((one) => one.host)].every((host) => config.pinned?.includes(host))) return Promise.reject(new Error("The payment checks run only on a target that is a container, on its own network."));
+  if (!net.isIP(payment.providerVia) || !isLocalHost(payment.providerVia)) return Promise.reject(new Error("The stand-in provider is not on the network of the target."));
+  if (new URL(payment.provider).hostname.toLowerCase() === target) return Promise.reject(new Error("The stand-in provider is the target itself."));
+  if (typeof controlToken !== "string" || secretProblem(controlToken, "The token for the record") !== null) return Promise.reject(new Error("The token for the record of the stand-in was not given."));
+  if (!buyer || buyer.config.id !== payment.owner) return Promise.reject(new Error("The identity that buys is not signed in."));
+  const strike = (text: string) => text.split(controlToken).join("****");
+  const log = (entry: ProxyLogEntry) => write({ ...entry, ...(entry.path === undefined ? {} : { path: strike(entry.path) }), ...(entry.reason === undefined ? {} : { reason: strike(entry.reason) }) });
+  // The fields of an order are fixed values of the settings, and none of them is a secret (payment-rules.ts).
+  const describe: OwnWay["describe"] = (request) => ({ op: request.path === payment.order.path ? "order" : "ask-to-pay", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
+  const sender = createSender(config, { origin: payment.origin, label: buyer.config.label }, log, undefined, { kind: "payment", gate, describe });
+  const provider = createProviderClient(payment, controlToken, log, gate);
+  return checkPayment(payment, {
+    // As the buyer: with what makes a request signed in now, and nothing that an answer sets is kept.
+    send: (request) => {
+      const { cookies, headers } = buyer.credentials();
+      const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+      return sender({ ...request, headers: { ...request.headers, ...headers, ...(cookie ? { cookie } : {}) } });
+    },
+    record: provider.record,
+    pay: provider.pay,
+    seen: (change, detail) => gate?.checked(change, { effect: "seen", detail }),
+    wait,
+  });
 }
 
 /**
@@ -1395,6 +1497,8 @@ export type ProxyCommand =
   | { cmd: "second-step"; id: string; pages: PrivatePage[] }
   /** Test the recovery of the throwaway account this proxy was started with. */
   | { cmd: "recovery-check" }
+  /** Run the payment checks this proxy was started with, as the buyer. The token for the stand-in's record comes here and nowhere else. */
+  | { cmd: "payment-check"; controlToken: string }
   /** Open the raw TCP relays for the step that needs them, or close them. */
   | { cmd: "relay"; on: boolean }
   /** Hold the visitor's port to fewer methods than the profile, for one step. Null: the profile's own again. It can never add one. */
@@ -1427,6 +1531,8 @@ export type ProxyReply =
   | { event: "second-step"; id: string; ok: false; reason: string }
   | { event: "recovery-facts"; id: "recovery"; ok: true; facts: RecoveryFacts }
   | { event: "recovery-facts"; id: "recovery"; ok: false; reason: string }
+  | { event: "payment-facts"; id: "payment"; ok: true; facts: PaymentFacts }
+  | { event: "payment-facts"; id: "payment"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
   | { event: "methods"; id: "methods" }
   | { event: "change-port"; id: "change-port"; ok: true; port: number | null }
@@ -1545,6 +1651,13 @@ if (rawConfig) {
       recoveryOf(config, write, gate).then(
         (facts) => write({ event: "recovery-facts", id: "recovery", ok: true, facts }),
         (error: unknown) => write({ event: "recovery-facts", id: "recovery", ok: false, reason: error instanceof Error ? error.message : "no answer" }),
+      );
+    } else if (command.cmd === "payment-check") {
+      const { controlToken } = command;
+      paymentOf(config, write, gate, config.payment ? sessions.get(config.payment.owner) : undefined, controlToken).then(
+        (facts) => write({ event: "payment-facts", id: "payment", ok: true, facts }),
+        // A reason could repeat what it was told. The token is struck out of it.
+        (error: unknown) => write({ event: "payment-facts", id: "payment", ok: false, reason: (error instanceof Error ? error.message : "no answer").split(String(controlToken)).join("****") }),
       );
     } else if (command.cmd === "session-check") {
       const { id } = command;

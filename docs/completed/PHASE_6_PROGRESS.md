@@ -465,3 +465,59 @@ Four of these five were taken up after this part was approved. See the next part
 - **The functions that write to the database are proven through the interface only,** not by a unit test.
 - **"What will not run" in the dialog is not covered by a test of its own.** On the test target nothing else
   was confirmed, so there the scan only read, which is the other branch.
+
+## 6B, the honest payment: one order, paid at the stand-in, and proven from both sides (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **The honest payment runs first and alone.** It is the positive control for every check that follows:
+  if an order that is really paid is not marked as paid, no later check can say anything, and the scan
+  says so. This slice reports no finding and looks for no weakness.
+- **It runs inside the proxy, like the recovery check.** The proxy gets the settings when it starts and
+  checks them again itself. The control token arrives on standard input for the one command and is struck
+  from the proxy's own log. The webhook secret is not handed over at all, because nothing uses it yet.
+- **Three requests change something, and each is in the ledger before it is sent:** making the order,
+  asking the shop for a payment, and paying at the stand-in. The row of the payment holds "test card
+  ending in" and four digits, never the number.
+- **The card goes to one place only:** the payment page of the stand-in, at exactly the origin in the
+  settings, on a path of the form `/pay/pay_` and hex digits. A shop that answers with any other address
+  ends the check with a note and the card is not sent.
+- **The stand-in is reached by the address Docker gave it on the network of the target,** which the worker
+  reads when the scan starts. The proxy refuses it unless it is a private address and not the target.
+- **Paid is not a status code.** The payment counts only when the buyer reads the order back as paid and
+  the stand-in's own record shows the payment as paid, with the amount and currency the shop asked for,
+  and a message to the shop that the shop accepted.
+- **The return page is never opened.** The stand-in answers the payment with a redirect to it and the
+  proxy stops there, so the order can only have been marked by the provider's message.
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts` (the honest payment and how it is judged), and in
+  `payment-rules.ts` what a scan keeps of it (`PaymentFacts`).
+- In `proxy.ts`: the settings of the payment checks, the client for the stand-in, the command
+  `payment-check` and the reply `payment-facts`. In `hold.ts` the kind `payment` and its three steps.
+  The image is `qaphela/egress-proxy:0.24.0`.
+- `lib/scan/egress.ts` (`checkPayment`), `lib/scan/tools/payment-flow.ts` (the step, which opens the
+  secrets for the one call), `summary.paymentFlow` on the scan, and the words for the three steps in
+  `lib/writes/change-words.ts`.
+
+### How it was proven
+
+- `tests/unit/payment-baseline.test.ts`, 16 tests: where the card may go, how the payment is judged, and
+  every way the check stops early.
+- `tests/e2e/phase6b-payment-settings.spec.ts`, with the worker and real containers, 3 passed. The scan
+  made one order and paid it. The stand-in's record showed one paid payment with the card ending 4444 and
+  one message the shop answered with 200. The shop showed one paid order and none of its planted cases
+  used. The ledger held the three steps, each with its effect seen. The proxy's log named only the shop
+  and the stand-in, and no card number was in the ledger or in the logs of the step.
+
+### What it still cannot do
+
+- **It looks for no weakness and reports no finding.** The provider's message, the amount and currency,
+  the return page, twice at once and another account's order are all still to build.
+- **It leaves one paid order behind** on the target, which is why the target must be disposable. Nothing
+  undoes it.
+- **A retest does not run it,** and the page of a scan has no panel of its own for it. The result is in
+  the summary of the step.
+- **Only the stand-in's payment page is known.** A provider with another kind of page is refused in the
+  settings already.

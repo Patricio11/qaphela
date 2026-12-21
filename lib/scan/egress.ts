@@ -14,6 +14,7 @@ import { type WriteAsk, type WriteConfig, WriteRefused, type WriteResult } from 
 import type { ApprovedTemplate, AskAnswer, ProbeAnswer, ProxyCommand, ProxyConfig, ProxyLogEntry, ProxyReply, RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import type { ChangeLedger } from "@/lib/writes/changes";
 import { localNames } from "./local-names";
+import type { PaymentFacts, PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import { type LeftToken, type RecoveryConfig, type RecoveryFacts, waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { PrivatePage, SecondStepFacts } from "@/scanner-images/egress-proxy/second-step";
 import type { SessionFacts } from "@/scanner-images/egress-proxy/session-check";
@@ -94,6 +95,8 @@ export interface EgressProxy {
   checkSecondStep(identityId: string, pages: PrivatePage[]): Promise<SecondStepFacts>;
   /** Test the recovery of the throwaway account. Rejects where that may not run. No token, message or password comes back. */
   checkRecovery(): Promise<RecoveryFacts>;
+  /** Run the payment checks as the buyer. `controlToken`: for the record of the stand-in. It goes to the proxy on its standard input and nowhere else. Rejects where the checks may not run. */
+  checkPayment(controlToken: string): Promise<PaymentFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
   /** For one step, allow only these of the profile's methods. Null: all of the profile's again. */
@@ -130,6 +133,8 @@ const SESSION_TIMEOUT_MS = 300_000;
 const SECOND_STEP_TIMEOUT_MS = 600_000;
 /** Some sixty requests, and every message may take twenty seconds to arrive. */
 const RECOVERY_TIMEOUT_MS = 600_000;
+/** A handful of requests, and up to ten seconds for the provider's message to be taken. */
+const PAYMENT_TIMEOUT_MS = 120_000;
 /** For each wrong code: two requests, and the entry in the ledger before the second. */
 const WRONG_CODE_MS = 5_000;
 /** Four times as often as the proxy needs to hear it (hold.ts). */
@@ -141,7 +146,7 @@ const ALIVE_MS = 5_000;
  * target's container instead, and has no way out itself. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery`. */ origin?: string; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const sourceChanges = fitChanges(options.sourceChanges ?? []);
@@ -149,6 +154,9 @@ export async function startEgressProxy(
   // The name of a container is never looked up in a hosts file.
   const own = route ? [] : await localNames(options.scope.origins.map((origin) => origin.host));
   const base = proxyConfigFor(options.scope, options.intrusive ?? false, own);
+  // Where Docker says the stand-in is. Without a route to a container, or without the stand-in on it, the proxy is told nothing of the payment checks.
+  const standIn = options.payment && route ? route.names[new URL(options.payment.provider).hostname.toLowerCase()] : undefined;
+  const payment = options.payment && options.origin && standIn !== undefined && standIn !== route?.ip ? { ...options.payment, origin: options.origin, providerVia: standIn } : null;
   if (options.budget !== undefined) base.budget = options.budget;
   if (route) Object.assign(base, { hostMap: { [route.host]: route.ip }, pinned: [route.host], refuseFrom: route.subnets });
   const entries: ProxyLogEntry[] = [];
@@ -174,7 +182,7 @@ export async function startEgressProxy(
       egressNetworks: route ? route.networks : ["bridge"],
       extraHosts: route ? undefined : [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...base, ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.templates?.length ? { templates: options.templates.map(({ id, sha256, posts }) => ({ id, sha256, posts })) } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin, route) } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...base, ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.templates?.length ? { templates: options.templates.map(({ id, sha256, posts }) => ({ id, sha256, posts })) } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin, route) } : {}), ...(payment ? { payment } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -198,6 +206,7 @@ export async function startEgressProxy(
             changes?.checked(parsed.id, parsed.check);
             return;
           case "recovery-facts":
+          case "payment-facts":
           case "change-port":
           case "written":
             // What was told about its changes is stored first, so that whoever goes on from here finds it.
@@ -334,6 +343,11 @@ export async function startEgressProxy(
     async checkRecovery() {
       const reply = await ask("recovery-facts:recovery", { cmd: "recovery-check" }, RECOVERY_TIMEOUT_MS + waitedMinutes(options.recovery ?? {}) * 60_000 + (options.recovery?.wrongCodes ?? 0) * WRONG_CODE_MS);
       if (reply.event !== "recovery-facts" || !reply.ok) throw new Error(reply.event === "recovery-facts" && !reply.ok ? reply.reason : "No answer.");
+      return reply.facts;
+    },
+    async checkPayment(controlToken) {
+      const reply = await ask("payment-facts:payment", { cmd: "payment-check", controlToken }, PAYMENT_TIMEOUT_MS);
+      if (reply.event !== "payment-facts" || !reply.ok) throw new Error(reply.event === "payment-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },
     async relay(on) {

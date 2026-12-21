@@ -15,12 +15,12 @@ export const CHANGE_WORD: Record<ChangeState, string> = {
 };
 
 /**
- * The changes that Qaphela means to make, each on something it knows, and the requests of a nuclei template that a
+ * The changes that Qaphela means to make, each on something it knows, the requests of the payment checks, and the requests of a nuclei template that a
  * person approved, because its review says what it leaves or changes. A lost one has to be settled. What a
  * scanner makes up and a sign-in are kept in the same ledger and are unresolved in the same way, but nobody
  * can say where to look, and losing one is usual on Deep. So those are listed, and stop nothing.
  */
-export const SETTLED_BY_PERSON: Change["kind"][] = ["write", "recovery", "template"];
+export const SETTLED_BY_PERSON: Change["kind"][] = ["write", "recovery", "payment", "template"];
 
 /** Nobody knows what came of it, and nobody has settled it. This is what stops the next change on the target. */
 export const isUnsettled = ({ kind, state, cleanup }: Standing): boolean => SETTLED_BY_PERSON.includes(kind) && (state === "unresolved" || state === "attempted") && cleanup !== "removed" && cleanup !== "reported";
@@ -40,7 +40,7 @@ export function cleanupWord({ cleanup, reportedBy, op }: Pick<Change, "cleanup" 
   return words[cleanup];
 }
 
-const OP_WORD: Record<Change["op"], string> = { create: "Create a test record", update: "Change a test record", delete: "Delete a test record", read: "Read a test record by POST", "reset-request": "Ask for a password reset", reset: "Set a new password", "sign-in": "Sign in", "sign-out": "Sign out", probe: "Request of a scanner" };
+const OP_WORD: Record<Change["op"], string> = { create: "Create a test record", update: "Change a test record", delete: "Delete a test record", read: "Read a test record by POST", "reset-request": "Ask for a password reset", reset: "Set a new password", "sign-in": "Sign in", "sign-out": "Sign out", probe: "Request of a scanner", order: "Make a test order", "ask-to-pay": "Ask to pay for a test order", pay: "Pay at the stand-in provider with a test card" };
 export const opWord = (change: Pick<Change, "op"> & Partial<Pick<Change, "template">>): string => (change.template ? `Request of the nuclei template ${change.template.id}` : OP_WORD[change.op]);
 
 export const fullStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -51,6 +51,10 @@ export function whatToDo(change: Change): string | null {
   if (change.kind === "recovery") {
     const about = { "reset-request": "A message with a reset link may be in the test mailbox, and a token may wait to be used.", reset: "The password of the throwaway account may be another one now.", "sign-in": "A session of the throwaway account may be open." } as Partial<Record<Change["op"], string>>;
     return `${about[change.op] ?? "The throwaway account may have changed."} Only the throwaway account is concerned. Check that the application works for it, or make a new one, and then say so here.`;
+  }
+  if (change.kind === "payment") {
+    const about = { order: "A test order may have been made.", "ask-to-pay": "A payment for a test order may have been started at the stand-in provider.", pay: "A payment may have been made at the stand-in provider, with a test card. No real card was used, and no real money moved." } as Partial<Record<Change["op"], string>>;
+    return `${about[change.op] ?? "A test order may have changed."} Look at the orders of the buyer on the target and at the record of the stand-in. Qaphela does not remove them. When you know what is there, say so here.`;
   }
   if (change.template?.class === "state-modifying")
     return `Look at what this template changes or deletes: ${fullStop(change.template.leaves)} If it was changed or is gone, put back what was there, and then look again that it is right. Qaphela does not revert it automatically.`;

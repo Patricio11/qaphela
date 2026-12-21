@@ -48,7 +48,7 @@ import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
 import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
-import type { PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
+import type { PaymentFacts, PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 
 /**
@@ -191,6 +191,8 @@ export type ScanSummary = {
   packs?: PackRun[];
   /** The payment pages of the target and their scripts (lib/engine/payment-page.ts). Absent: the step did not run, or the scan is from before there was one. */
   payment?: PaymentRun;
+  /** What the payment checks came to (scanner-images/egress-proxy/payment-check.ts). Only on a scan that ran them. */
+  paymentFlow?: PaymentFacts;
 };
 /** `read`: how many pages were read for the signs of a payment page. `compared`: a scan before this one had kept a list to compare with. */
 export type PaymentRun = { pages: PaymentPage[]; read: number; compared: boolean };

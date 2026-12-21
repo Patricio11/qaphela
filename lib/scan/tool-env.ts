@@ -12,7 +12,7 @@ import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { Seen } from "@/lib/runners/nuclei-technology";
 import type { Scope } from "@/lib/scope";
 import { BUDGET_REFUSED, GUARD_REFUSED, HOST_REFUSED, METHOD_REFUSED, type ProxyLogEntry, ROUTE_REFUSED, SESSION_LOST, WRITE_REFUSED } from "@/scanner-images/egress-proxy/proxy";
-import type { PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
+import type { PaymentFacts, PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 import type { EgressProxy } from "./egress";
@@ -62,6 +62,8 @@ export interface ScanState {
   /** What the write tests and the recovery check found, for the scan's summary. */
   writeTests?: WriteRow[];
   recovery?: RecoveryFacts;
+  /** What the payment checks came to, for the scan's summary. */
+  paymentFacts?: PaymentFacts;
   /** What httpx saw of the target's technology. The nuclei step chooses its templates by it and by the site map. Absent: nothing is known. */
   seen?: { technologies: string[]; headers: Record<string, string> };
   /** The framework packs that the source rules ran with, and why each was picked. Absent: the step did not run. */

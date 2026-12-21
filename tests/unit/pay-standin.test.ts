@@ -1,5 +1,5 @@
 import type http from "node:http";
-import net from "node:net";
+import { freePort } from "./free-port";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { CONTROL_HEADER, createStandIn, sign, SIGNATURE_HEADER, type StandIn, TEST_CARDS, verify } from "@/scanner-images/pay-standin/standin";
@@ -20,13 +20,6 @@ const CONTROL = "control-token-qaphela-01";
 const GOOD_CARD = "4242 4242 4242 4242";
 const clockNow = () => systemClock.now().getTime();
 
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const probe = net.createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
 const listen = (server: http.Server, port: number) => new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
 const close = (server: http.Server) => {
   server.closeAllConnections();
