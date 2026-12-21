@@ -101,9 +101,11 @@ describe("the honest payment", () => {
     });
   }
 
-  it("never opens the return page, on a copy that would believe it", async () => {
+  it("does not open the return page as part of the honest payment", async () => {
+    // The return page is no part of the honest proof. With none in the settings, nothing opens one, even on a
+    // copy that would believe it. (The return page check, which opens it on purpose, is tested on its own.)
     const { shop, tools, sent, config } = await pair({ weak: ["return-marks-paid"] });
-    expect((await checkPayment(config({ returnPath: "/orders/{order}/return" }), tools)).worked).toBe(true);
+    expect((await checkPayment(config(), tools)).worked).toBe(true);
     expect(sent.some((one) => one.path.includes("/return"))).toBe(false);
     expect(shop.planted.paidWithoutPayment).toEqual([]);
   });

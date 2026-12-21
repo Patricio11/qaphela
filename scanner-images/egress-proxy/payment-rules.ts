@@ -205,6 +205,77 @@ export interface CallbackResult {
   detail: string;
 }
 
+/**
+ * The amount check (ROADMAP.md, Phase 6B): can a buyer pay less than was owed, nothing at all, in another
+ * currency, or be marked as paid for an amount the provider never took?
+ *   client-amount    the order is charged the amount the request names, not the real price of the product
+ *   client-currency  the order is charged in the currency the request names
+ *   free-order       an amount of zero or less in the request marks the order as paid with no payment at all
+ *   unchecked        a settled message is believed though it names an amount that is not what was owed
+ */
+export const AMOUNT_CHECKS = ["client-amount", "client-currency", "free-order", "unchecked"] as const;
+export type AmountCheck = (typeof AMOUNT_CHECKS)[number];
+
+/** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */
+export interface AmountResult {
+  check: AmountCheck;
+  outcome: "weak" | "sound" | "unknown";
+  /** One sentence. Never a secret, a signature, a card number or a body. */
+  detail: string;
+}
+
+/**
+ * The return page check (ROADMAP.md, Phase 6B): does opening the page the provider sends the payer back to,
+ * with a "payment successful" query, mark the order as paid, though no payment arrived?
+ *   marks-paid  opening the return page with the provider's success query settles a pending order
+ */
+export const RETURN_CHECKS = ["marks-paid"] as const;
+export type ReturnCheck = (typeof RETURN_CHECKS)[number];
+
+/** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */
+export interface ReturnResult {
+  check: ReturnCheck;
+  outcome: "weak" | "sound" | "unknown";
+  /** One sentence. Never a secret, a signature, a card number or a body. */
+  detail: string;
+}
+
+/**
+ * The "twice at once" check (ROADMAP.md, Phase 6B): the same mutating request sent a handful of times together,
+ * to see whether a credit to the wallet can be claimed more than once by racing requests.
+ *   voucher  a voucher is redeemed several times at once
+ *   refund   an order is refunded several times at once
+ */
+export const RACE_CHECKS = ["voucher", "refund"] as const;
+export type RaceCheck = (typeof RACE_CHECKS)[number];
+
+/** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */
+export interface RaceResult {
+  check: RaceCheck;
+  outcome: "weak" | "sound" | "unknown";
+  /** One sentence. Never a secret, a signature, a card number or a body. */
+  detail: string;
+}
+
+/**
+ * The "whose payment" check (ROADMAP.md, Phase 6B): can a second identity reach the buyer's own order? Each
+ * case runs only where the settings name the second identity, and the last two only where the settings also
+ * name the path that refunds or cancels an order.
+ *   other-read    the second identity reads the buyer's order back
+ *   other-cancel  the second identity cancels an order that is the buyer's
+ *   other-refund  the second identity refunds an order that is the buyer's
+ */
+export const WHOSE_CHECKS = ["other-read", "other-cancel", "other-refund"] as const;
+export type WhoseCheck = (typeof WHOSE_CHECKS)[number];
+
+/** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */
+export interface WhoseResult {
+  check: WhoseCheck;
+  outcome: "weak" | "sound" | "unknown";
+  /** One sentence. Never a secret, a signature, a card number or a body. */
+  detail: string;
+}
+
 /** What the honest payment came to, as the stand-in's own record has it. Never a card number: its last four digits. */
 export interface PaymentBaseline {
   /** In the smallest unit of the currency. */
@@ -228,6 +299,28 @@ export interface PaymentFacts {
    * payment did not go through, so there was nothing to build a message against.
    */
   callbacks: CallbackResult[];
+  /**
+   * The amount check: one result for each case that was tried. Empty where the honest payment did not go
+   * through. `client-amount`, `client-currency` and `free-order` run only where the settings name the field
+   * that carries the amount or the currency in the order request.
+   */
+  amounts: AmountResult[];
+  /**
+   * The return page check: one result where the settings name the return page, empty otherwise (and where the
+   * honest payment did not go through).
+   */
+  returns: ReturnResult[];
+  /**
+   * The "twice at once" check: a result for the voucher where a voucher is configured, and for the refund where
+   * a refund is configured. Empty where neither is, and where the honest payment did not go through.
+   */
+  races: RaceResult[];
+  /**
+   * The "whose payment" check: one result for each case that was tried. Empty where the settings name no second
+   * identity, and where the honest payment did not go through. `other-cancel` and `other-refund` run only where
+   * the settings also name the path that cancels or refunds an order.
+   */
+  whose: WhoseResult[];
   /** One sentence each. Never a secret, a card number or a body. */
   notes: string[];
   /** Calls that reached the stand-in during the check, by who made them. The second half of the proof. */

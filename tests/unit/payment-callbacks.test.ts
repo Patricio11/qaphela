@@ -99,8 +99,9 @@ describe("the provider's message check", () => {
     expect(facts.worked).toBe(true);
     expect(outcomes(facts)).toEqual({ unsigned: "weak", mismatched: "weak", tampered: "weak", old: "weak", twice: "weak" });
 
-    // Each forged message was believed on the target, while the stand-in took no payment for those orders.
-    expect(shop.planted.paidWithoutPayment.length).toBe(4);
+    // Each forged message was believed on the target, while the stand-in took no payment for those orders. The
+    // four here, plus one from the amount check (checkPayment runs it too: a valid message naming a wrong amount).
+    expect(shop.planted.paidWithoutPayment.length).toBe(5);
     expect(shop.planted.creditedTooMuch).toBeGreaterThan(0);
 
     const drafts = callbackDrafts(facts, { origin: shopUrl, webhook: "/webhooks/provider" });

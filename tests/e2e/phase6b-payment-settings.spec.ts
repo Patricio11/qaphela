@@ -242,15 +242,23 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   // Allowed, and the honest payment went through. The provider's message check held on the fixed copy, so no finding.
   const [step] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'payment-flow'", [scanId]);
   expect(step?.status, step?.summary).toBe("done");
-  for (const text of ["The honest payment went through", "the test card that ends in 4444, 150.00 ZAR", "No real card was used and no real money moved.", `to the stand-in provider at http://${SERVICE}:8080, and none anywhere else.`, "The provider's message check:", "are not checked yet"]) expect(step?.summary, text).toContain(text);
+  for (const text of ["The honest payment went through", "the test card that ends in 4444, 150.00 ZAR", "No real card was used and no real money moved.", `to the stand-in provider at http://${SERVICE}:8080, and none anywhere else.`, "The provider's message check:", "The amount check:", "The return page check:", "The same request twice at once:", "Whose order it is:", "does not cover every way a payment can go wrong"]) expect(step?.summary, text).toContain(text);
   const log = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'egress-proxy'", [scanId])).map((row) => row.line).join("\n");
   expect(log).toContain(`Payment checks: allowed, with the stand-in provider at http://${SERVICE}:8080 on the network of the target.`);
-  // The honest payment reports nothing, and the provider's message check found nothing on the fixed copy.
-  expect(await query("select 1 from observations where scan_id = $1 and tool in ('payment-flow', 'payment-callbacks')", [scanId])).toEqual([]);
-  const [{ flow } = { flow: null }] = await query<{ flow: { worked: boolean; baseline: object; standIn: object; callbacks: { check: string; outcome: string }[] } | null }>("select summary->'paymentFlow' as flow from scans where id = $1", [scanId]);
+  // The honest payment reports nothing, and the weakness checks found nothing on the fixed copy.
+  expect(await query("select 1 from observations where scan_id = $1 and tool in ('payment-flow', 'payment-callbacks', 'payment-amount', 'payment-return', 'payment-race', 'payment-whose')", [scanId])).toEqual([]);
+  const [{ flow } = { flow: null }] = await query<{ flow: { worked: boolean; baseline: object; standIn: object; callbacks: { check: string; outcome: string }[]; amounts: { check: string; outcome: string }[]; returns: { check: string; outcome: string }[]; races: { check: string; outcome: string }[]; whose: { check: string; outcome: string }[] } | null }>("select summary->'paymentFlow' as flow from scans where id = $1", [scanId]);
   expect(flow).toMatchObject({ worked: true, baseline: { amount: 15000, currency: "ZAR", cardLast4: "4444", messageStatus: 200 }, standIn: { merchant: 1, payer: 1, messages: 1 } });
   // Every forged message was refused on the fixed copy; idempotency is not tried without a top-up order in the settings.
   expect(Object.fromEntries((flow?.callbacks ?? []).map((one) => [one.check, one.outcome]))).toEqual({ unsigned: "sound", mismatched: "sound", tampered: "sound", old: "sound", twice: "unknown" });
+  // The amount could not be set by the request, and what a message settles is compared with what was owed.
+  expect(Object.fromEntries((flow?.amounts ?? []).map((one) => [one.check, one.outcome]))).toEqual({ "client-amount": "sound", "client-currency": "sound", "free-order": "sound", unchecked: "sound" });
+  // Opening the return page did not mark the order paid.
+  expect(Object.fromEntries((flow?.returns ?? []).map((one) => [one.check, one.outcome]))).toEqual({ "marks-paid": "sound" });
+  // The same voucher and the same refund, sent a handful of times at once, each credited the wallet only once.
+  expect(Object.fromEntries((flow?.races ?? []).map((one) => [one.check, one.outcome]))).toEqual({ voucher: "sound", refund: "sound" });
+  // The second identity could not read, cancel or refund the buyer's order on the careful copy.
+  expect(Object.fromEntries((flow?.whose ?? []).map((one) => [one.check, one.outcome]))).toEqual({ "other-read": "sound", "other-cancel": "sound", "other-refund": "sound" });
   // The same on the page of the scan, in a panel of its own.
   await page.reload();
   const panel = page.getByRole("region", { name: "Payment checks" });
@@ -259,7 +267,11 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   await expect(panel.getByRole("list", { name: "The proof" })).toContainText("The buyer read the order back as paid.");
   await expect(panel).toContainText("1 call of the application, 1 call of a payer and 1 message to the application");
   await expect(panel).toContainText("The provider's message check:");
-  await expect(panel).toContainText("are not checked yet");
+  await expect(panel).toContainText("The amount check:");
+  await expect(panel).toContainText("The return page check:");
+  await expect(panel).toContainText("The same request twice at once:");
+  await expect(panel).toContainText("Whose order it is:");
+  await expect(panel).toContainText("does not cover every way a payment can go wrong");
   expect((await panel.innerText()).replace(/[\s-]/g, "")).not.toContain("5555555555554444");
   await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
 
@@ -271,10 +283,11 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   // The stand-in sent one message, for the honest payment. The forged messages went to the target, not through it.
   expect(record.deliveries).toMatchObject([{ type: "payment.paid", to: `${BASE}/webhooks/provider`, status: 200 }]);
   expect(record.calls.filter((one) => one.as === "refused")).toEqual([]);
-  // And the first half, from the shop itself: one order paid, every forged message refused, and nothing counted that must not happen.
+  // And the first half, from the shop itself: the order the honest payment paid, refunded once by the twice-at-once
+  // check (which reuses it so the suite pays one card), every forged message refused, and nothing that must not happen.
   const shop = JSON.parse(docker("exec", SHOP, "node", "-e", `fetch("http://127.0.0.1:9900/").then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { planted: object; orders: { owner: string; status: string; paid: number }[] };
-  expect(shop.orders).toContainEqual(expect.objectContaining({ owner: "alice", status: "paid", paid: 15000 }));
-  expect(shop.orders.filter((one) => one.status === "paid")).toHaveLength(1);
+  expect(shop.orders).toContainEqual(expect.objectContaining({ owner: "alice", status: "refunded", paid: 15000 }));
+  expect(shop.orders.filter((one) => one.status === "paid")).toHaveLength(0);
   expect(shop.planted).toEqual({ paidWithoutPayment: [], believed: [], creditedTooMuch: 0, strangers: [] });
 
   // Every request that changed something was written down before it was sent. The honest payment's three were seen afterwards.
@@ -283,10 +296,11 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   expect(changes[0]).toMatchObject({ method: "POST", url: `${BASE}/api/orders`, excerpt: '{"sku":"basic"}' });
   expect(changes[2]?.url).toMatch(new RegExp(`^http://${SERVICE}:8080/pay/pay_[0-9a-f]+$`));
   expect(changes[2]?.excerpt).toBe("card=test card ending in 4444");
-  // The message check made four forged messages, all to the target's webhook, all written down before they were sent.
+  // Five forged messages, all to the target's webhook, all written down before they were sent: four from the
+  // provider's message check, and one from the amount check (a valid message naming an amount that is not owed).
   const webhooks = changes.filter((one) => one.op === "webhook");
-  expect(webhooks).toHaveLength(4);
-  expect(webhooks.map((one) => `${one.method} ${one.url}`)).toEqual(Array(4).fill(`POST ${BASE}/webhooks/provider`));
+  expect(webhooks).toHaveLength(5);
+  expect(webhooks.map((one) => `${one.method} ${one.url}`)).toEqual(Array(5).fill(`POST ${BASE}/webhooks/provider`));
   // From the proxy's own log: what the payment checks sent went to the shop and to the stand-in, and to nothing else.
   const own = (await proxyRequests(scanId)).filter((one) => one.kind === "payment" || one.kind === "provider");
   expect(own.filter((one) => one.decision !== "allow")).toEqual([]);

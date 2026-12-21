@@ -1,8 +1,12 @@
+import { amountDrafts } from "@/lib/engine/payment-amount";
 import { callbackDrafts } from "@/lib/engine/payment-callbacks";
+import { raceDrafts } from "@/lib/engine/payment-race";
+import { returnDrafts } from "@/lib/engine/payment-return";
+import { whoseDrafts } from "@/lib/engine/payment-whose";
 import { VaultError } from "@/lib/vault";
 import { unsettledOn } from "@/lib/writes/changes";
 import { paymentSecretsOf } from "@/lib/writes/payment";
-import { PAYMENT_REMAINING, paymentCallbackWords, paymentFlowWords } from "../payment-flow-sentences";
+import { PAYMENT_REMAINING, paymentAmountWords, paymentCallbackWords, paymentFlowWords, paymentRaceWords, paymentReturnWords, paymentWhoseWords } from "../payment-flow-sentences";
 import { StepError, StepSkip } from "../steps";
 import { egressMark, egressSince, storedSentence, type ToolStep } from "../tool-env";
 
@@ -44,8 +48,19 @@ export const paymentFlowStep: ToolStep = async (env) => {
   env.state.paymentFacts = facts;
   for (const note of facts.notes) env.log.system(note);
   for (const one of facts.callbacks) env.log.system(one.detail);
-  // The provider's message check reports findings; the honest payment itself reports none.
-  const stored = await env.store(callbackDrafts(facts, { origin: new URL(env.baseUrl).origin, webhook: config.webhook }));
+  for (const one of facts.amounts ?? []) env.log.system(one.detail);
+  for (const one of facts.returns ?? []) env.log.system(one.detail);
+  for (const one of facts.races ?? []) env.log.system(one.detail);
+  for (const one of facts.whose ?? []) env.log.system(one.detail);
+  // The message, amount, return page, twice-at-once and whose-payment checks report findings; the honest payment itself reports none.
+  const origin = new URL(env.baseUrl).origin;
+  const stored = await env.store([
+    ...callbackDrafts(facts, { origin, webhook: config.webhook }),
+    ...amountDrafts(facts, { origin, orderPath: config.order.path, webhook: config.webhook }),
+    ...(config.returnPath ? returnDrafts(facts, { origin, returnPath: config.returnPath }) : []),
+    ...raceDrafts(facts, { origin, refundPath: config.refundPath, voucher: config.voucher }),
+    ...(config.other ? whoseDrafts(facts, { origin, readPath: config.read.path, cancelPath: config.cancelPath, refundPath: config.refundPath }) : []),
+  ]);
 
   // What this step itself sent, from the proxy's own log: to the target as the buyer, and to the stand-in. To nothing else.
   const sent = (await egressSince(env, mark)).filter((entry) => entry.kind === "payment" || entry.kind === "provider");
@@ -55,5 +70,9 @@ export const paymentFlowStep: ToolStep = async (env) => {
   const words = paymentFlowWords(facts);
   if (!facts.worked || !facts.baseline) return { summary: `${words.outcome} ${facts.notes.join(" ")} ${calls} ${words.record}`, value: undefined };
   const callbacks = paymentCallbackWords(facts);
-  return { summary: `${words.outcome} ${words.proof.join(" ")} No real card was used and no real money moved. ${callbacks.summary} ${storedSentence(stored)} ${calls} ${words.record} ${PAYMENT_REMAINING}`, value: undefined };
+  const amounts = paymentAmountWords(facts);
+  const returns = paymentReturnWords(facts);
+  const races = paymentRaceWords(facts);
+  const whose = paymentWhoseWords(facts);
+  return { summary: `${words.outcome} ${words.proof.join(" ")} No real card was used and no real money moved. ${callbacks.summary} ${amounts.summary} ${returns.summary} ${races.summary} ${whose.summary} ${storedSentence(stored)} ${calls} ${words.record} ${PAYMENT_REMAINING}`, value: undefined };
 };

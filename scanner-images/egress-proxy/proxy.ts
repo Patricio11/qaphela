@@ -1261,7 +1261,7 @@ const notTheSecret = (secret: string): string => `${secret}~qaphela~not-the-secr
  * are judged again, the target has to be a container that Docker gave the address of, and so has the stand-in.
  * The two secrets of the stand-in stay here: they are never put in a log, a finding or an environment variable.
  */
-export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, webhookSecret: unknown, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
+export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, webhookSecret: unknown, other: IdentitySession | undefined = undefined, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
   const { payment } = config;
   if (!payment) return Promise.reject(new Error("the payment checks were not set up for this scan"));
   const problem = paymentProblem(payment);
@@ -1272,6 +1272,7 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
   if (new URL(payment.provider).hostname.toLowerCase() === target) return Promise.reject(new Error("The stand-in provider is the target itself."));
   if (typeof controlToken !== "string" || secretProblem(controlToken, "The token for the record") !== null) return Promise.reject(new Error("The token for the record of the stand-in was not given."));
   if (!buyer || buyer.config.id !== payment.owner) return Promise.reject(new Error("The identity that buys is not signed in."));
+  if (payment.other !== undefined && (!other || other.config.id !== payment.other)) return Promise.reject(new Error("The second identity is not signed in."));
   if (typeof webhookSecret !== "string" || secretProblem(webhookSecret, "The secret for the messages") !== null) return Promise.reject(new Error("The secret for the stand-in's messages was not given."));
   const held = [controlToken, webhookSecret];
   const strike = (text: string) => held.reduce((out, secret) => out.split(secret).join("****"), text);
@@ -1279,6 +1280,10 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
   // The fields of an order are fixed values of the settings, and none of them is a secret (payment-rules.ts).
   const describe: OwnWay["describe"] = (request) => ({ op: request.path === payment.order.path || request.path === payment.topup?.path ? "order" : "ask-to-pay", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
   const sender = createSender(config, { origin: payment.origin, label: buyer.config.label }, log, undefined, { kind: "payment", gate, describe });
+  // The second identity, for the "whose payment" check: its own session, with a describe that tells its reads
+  // from its mutations. Built only where the settings name it and it is signed in.
+  const otherDescribe: OwnWay["describe"] = (request) => ({ op: request.method === "GET" ? "read" : "update", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
+  const otherSender = payment.other && other ? createSender(config, { origin: payment.origin, label: other.config.label }, log, undefined, { kind: "payment", gate, describe: otherDescribe }) : undefined;
   const provider = createProviderClient(payment, controlToken, log, gate);
   // The forged provider's messages. Sent as nobody, for the signature is what a webhook authenticates with, not a session.
   const webhookDescribe: OwnWay["describe"] = (request) => ({ op: "webhook", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
@@ -1300,6 +1305,16 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
       const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
       return sender({ ...request, headers: { ...request.headers, ...headers, ...(cookie ? { cookie } : {}) } });
     },
+    // As the second identity, with that identity's own session. Built only where the settings name it.
+    ...(otherSender && other
+      ? {
+          sendAsOther: (request: SentRequest) => {
+            const { cookies, headers } = other.credentials();
+            const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
+            return otherSender({ ...request, headers: { ...request.headers, ...headers, ...(cookie ? { cookie } : {}) } });
+          },
+        }
+      : {}),
     record: provider.record,
     pay: provider.pay,
     callback,
@@ -1680,7 +1695,7 @@ if (rawConfig) {
       );
     } else if (command.cmd === "payment-check") {
       const { controlToken, webhookSecret } = command;
-      paymentOf(config, write, gate, config.payment ? sessions.get(config.payment.owner) : undefined, controlToken, webhookSecret).then(
+      paymentOf(config, write, gate, config.payment ? sessions.get(config.payment.owner) : undefined, controlToken, webhookSecret, config.payment?.other ? sessions.get(config.payment.other) : undefined).then(
         (facts) => write({ event: "payment-facts", id: "payment", ok: true, facts }),
         // A reason could repeat what it was told. Both secrets are struck out of it.
         (error: unknown) => write({ event: "payment-facts", id: "payment", ok: false, reason: [String(controlToken), String(webhookSecret)].reduce((out, secret) => out.split(secret).join("****"), error instanceof Error ? error.message : "no answer") }),

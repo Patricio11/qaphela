@@ -597,9 +597,166 @@ Four of these five were taken up after this part was approved. See the next part
 
 ### What it still cannot do
 
-- **The settings form does not take a top-up recipe yet,** so the idempotency case does not run on a
-  production scan; it reports "not judged". The signature, wrong-secret, changed-body and old cases run
-  for any configured target. Wiring the top-up into the form (`lib/writes/payment-input.ts`,
-  `components/targets/payment-check.tsx`) is the follow-up.
 - **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
   updated by inspection to the new behaviour (the message check runs and holds on the fixed copy).
+
+### Follow-up, done 2026-12-21
+
+- **The top-up recipe is wired into the settings form,** so the idempotency case runs on a production scan
+  once a top-up order is configured. `lib/writes/payment-input.ts` takes the four `topup*` fields, the
+  `Payment` schema in the target's write action keeps them, and the form in
+  `components/targets/payment-check.tsx` shows the top-up path (with its type, fields and id field) under
+  the balance. `tests/unit/payment-flow-gate.test.ts` covers the round-trip and the scope path.
+
+## 6B, the amount check (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **The second payment check that looks for a weakness.** It runs after the honest payment, so the real
+  price the order came to at the stand-in is known, to compare each case against. Four cases: the request
+  names its own amount, its own currency, an amount of zero or less that is treated as paid for nothing,
+  and a valid signed `payment.paid` message that names an amount which is not what was owed.
+- **The proof is never a status code.** For the order-request cases it asks to pay and reads the stand-in's
+  own record of the payment the application asked it to make: a payment for the request's amount or
+  currency, not the real price, is the weakness, and an order read back as paid with no payment at the
+  stand-in is a second. The card is never paid; the cases ask to pay only to see what the application tells
+  the provider to charge. The last case forges a valid message and reads the order back against the
+  stand-in's record, as the provider's message check does.
+- **The order-request cases need the amount or currency field** of the settings, because without it the
+  request has no way to name a price. The comparison of what was paid with what was owed needs neither and
+  runs always (where the provider's message can be sent).
+- **Two findings.** The three cases where the request decides the price become one finding in the order
+  request (the server, not the request, must decide the price, CWE-472, critical). The message whose amount
+  is not compared with what was owed is a second, in the webhook handler (CWE-840, high).
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts`: `checkAmount`, the four cases, and the shared
+  module-level `paidEvent`. `payment-rules.ts`: `AmountCheck`, `AmountResult`, and `amounts` on
+  `PaymentFacts`. `lib/engine/payment-amount.ts`: the two findings. The step `payment-flow` stores them
+  and says the outcome; the panel and `lib/scan/payment-flow-sentences.ts` show it (`paymentAmountWords`).
+  The check runs inside `checkPayment`, so the proxy needed no change. `PAYMENT_REMAINING` drops the amount.
+
+### How it was proven
+
+- `tests/unit/payment-amount.test.ts`, 4 tests, over HTTP against both copies of the known-answer shop:
+  every case is found on the copy with the checks missing (two findings), none on the fixed copy (no
+  finding), no secret or card number in the facts, and only the paid-against-owed case runs when the
+  settings name no amount or currency field. `tests/unit/payment-flow-words.test.ts` covers the words.
+- `npm run check` passed: typecheck, lint, 1676 unit tests, and the build.
+
+### What it still cannot do
+
+- **"More decimals" is not a case of its own.** The known-answer shop floors a fractional amount to the
+  integer it would otherwise owe, so a fractional value shows nothing the lower-amount case does not; the
+  wording claims only what is tested. A unit-confusion bug (sending 10.00 for 1000 cents) would need a
+  fixture that plants it.
+- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
+  updated by inspection to the new behaviour (the amount check runs and holds on the fixed copy).
+
+## 6B, the return page check (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **Does opening the return page mark an order as paid?** The provider sends the payer's browser back to a
+  return page with a "payment successful" query. That query is the provider's claim, not a payment: a
+  careful shop shows the order's real state there and waits for the provider's server-to-server message.
+- **The proof is never a status code.** It makes a fresh pending order, asks to pay so the stand-in holds a
+  payment, and opens the return page with the provider's own success query, the way a payer's browser would
+  arrive. No card is paid and no message is sent. Weak only where the order turns paid though the stand-in
+  took no payment for it. Runs only where the settings name the return page.
+- **One finding** in the return page handler: a page that reports state must not set it (CWE-345, high).
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts`: `checkReturn`. `payment-rules.ts`: `ReturnCheck`,
+  `ReturnResult`, and `returns` on `PaymentFacts`. `lib/engine/payment-return.ts`: the finding. The step
+  stores it and the panel shows it (`paymentReturnWords`). The check runs inside `checkPayment`, so the
+  proxy needed no change.
+
+### How it was proven
+
+- `tests/unit/payment-return.test.ts`, 4 tests, over HTTP against both copies: found on the copy that
+  believes the address, held on the fixed copy, empty where no return page is named, no secret in the
+  facts. `tests/unit/payment-baseline.test.ts` keeps a case with no return page, so the honest payment
+  itself is seen not to open it.
+
+## 6B, the twice-at-once check (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **The same mutating request, a handful of times together.** A voucher checked as unused and then marked
+  used in two steps, or an order checked as refundable and then refunded in two steps, with no lock between,
+  lets several requests sent at once each pass the check and each credit the wallet. A handful, never a
+  flood.
+- **The proof is the balance read back.** For the voucher, one redemption on its own learns what a voucher
+  is worth, then a fresh voucher is redeemed a handful of times at once: weak where the balance rises by
+  more than one redemption. For the refund, the order the honest payment paid is refunded a handful of times
+  at once: weak where the balance rises by more than the one refund.
+- **The refund race reuses the one paid order,** so the whole suite still pays one card.
+- **Two findings,** each at its own endpoint, because the endpoint is where the missing lock is: the redeem
+  path and the refund path (both CWE-362, high). The fix is the same shape for both: one atomic step under a
+  lock or a conditional update that only one request can win.
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts`: `checkRace`, with `RACE_AT_ONCE` set to a handful. The
+  concurrency works because the pre-send change ledger holds are per-id and not serialized. `payment-rules.ts`:
+  `RaceCheck`, `RaceResult`, and `races` on `PaymentFacts`. `lib/engine/payment-race.ts`: the two findings.
+  The step stores them and the panel shows them (`paymentRaceWords`). The check runs inside `checkPayment`,
+  so the proxy needed no change.
+
+### How it was proven
+
+- `tests/unit/payment-race.test.ts`, 4 tests, over HTTP against both copies: both races found on the copy
+  with no lock (two findings, and the shop's own `creditedTooMuch` above zero), both held on the fixed copy,
+  exactly one card paid for the whole suite, and both left unjudged without the balance, with no secret in
+  the facts.
+
+## 6B, the whose-payment check (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **Can a second identity reach the buyer's own order?** It runs as a second signed-in identity asking for
+  the buyer's order: to read it, to cancel a fresh one of the buyer's, and to refund the one the honest
+  payment paid. Reading another's order is a disclosure; cancelling or refunding one is a change made in
+  another's name, and the refund moves money into the stranger's wallet, so it is the gravest of the three.
+- **The proof is the buyer's own read-back of the order,** never a status code: weak only where the buyer
+  reads the order back changed by a request that was not theirs (or, for the read, where the stranger is
+  shown the order at all).
+- **It needs the proxy's second-identity sender.** Unlike the earlier 6B checks, the honest payment runs as
+  the buyer, so the proxy (`paymentOf` in `proxy.ts`) now also builds a `sendAsOther` tool from the second
+  identity's own session, with its own describe for the ledger. It is the only slice of 6B that changed the
+  proxy. It runs before the refund race, so both reuse the one paid order and the whole suite pays one card.
+- **Three findings,** one per case at its own endpoint, because the endpoint is where the ownership check is
+  missing: read (CWE-639, high), cancel (CWE-639, high), refund (CWE-639, critical). The fix is the same
+  shape: check that the order belongs to the signed-in account before anything is returned or changed, and
+  credit a refund only to the account that owns the order.
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts`: `checkWhose`, `WhoseContext`, and `sendAsOther` on
+  `PaymentTools`. `scanner-images/egress-proxy/proxy.ts`: `paymentOf` takes the second identity's session
+  and builds the second sender; the command handler passes `sessions.get(config.payment.other)`.
+  `payment-rules.ts`: `WhoseCheck`, `WhoseResult`, and `whose` on `PaymentFacts`. `lib/engine/payment-whose.ts`:
+  the three findings. The step stores them and the panel shows them (`paymentWhoseWords`). `PAYMENT_REMAINING`
+  no longer names the whose check as the one still missing; it now says only that the checks do not cover
+  every way a payment can go wrong.
+
+### How it was proven
+
+- `tests/unit/payment-whose.test.ts`, 4 tests, over HTTP against both copies with a second signed-in
+  identity (bob): all three found on the copy that does not check ownership (three findings, refund the
+  gravest), all held on the fixed copy (and the one paid order left paid for the refund race), empty where
+  no second identity is named, and cancel and refund only where their paths are named, with no secret in the
+  facts.
+
+### What it still cannot do
+
+- **A combined-weakness target can mask the refund race.** On a target where both the stranger refund and
+  the refund race are weak, the whose check (which runs first) refunds the one paid order, so the refund
+  race then finds nothing left to refund. Each is found on its own; only a target with both missing at once
+  hides the race behind the whose finding. This keeps the one-card invariant, which was the trade chosen.
+- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
+  updated by inspection to the new behaviour (the whose check runs and holds on the fixed copy, and the
+  settings form already carries the second identity and the cancel path).
