@@ -54,6 +54,10 @@ export interface YiiGuarded {
     snippet: string;
     /** The code of the action, of the methods of its class that it calls, and of what runs before it. Comments and the insides of texts are spaces. */
     code: string;
+    /** The code of the methods of other classes of the repository that it calls, and of the methods of the same class that those call, a few steps: a provider's class is where many apps prove a message. Not read by the comparison of filters. */
+    beyond: string;
+    /** All of that with the texts left in it: a proof is often known by the name of a field, `$post['signature']`. Only the comments are spaces. */
+    said: string;
   } | null;
 }
 
@@ -61,19 +65,45 @@ export interface YiiGuarded {
 const AUTH_CLASS = /^(?:AccessControl|CompositeAuth|AuthMethod|QueryParamAuth|\w+Auth|\w*(?:Access|Auth)(?:Filter|Behavior|Control|Rule))$/;
 const FROM_YII = /^yii\\filters\\(?:AccessControl|auth\\\w+)$/i;
 /** Code that asks who the caller is. */
-export const YII_CHECK = /\buser\s*->\s*(?:isGuest\b|getIsGuest\s*\(|can\s*\(|identity\b|getIdentity\s*\(|id\b|getId\s*\(|loginRequired\s*\()|\b(?:Forbidden|Unauthorized)HttpException\b|\bcheckAccess\s*\(|\bfindIdentityByAccessToken\s*\(|->\s*can\s*\(|\bisGuest\b/;
+export const YII_CHECK = /\buser\s*->\s*(?:isGuest\b|getIsGuest\s*\(|can\s*\(|identity\b|getIdentity\s*\(|id\b|getId\s*\(|loginRequired\s*\()|\b(?:Forbidden|Unauthorized)HttpException\b|\bcheckAccess\s*\(|\bfindIdentityByAccessToken\s*\(|->\s*can\s*\(|\bisGuest\b|\b(?:current|logged_?in|authenticated)_?user\b|\b(?:is|has)(?:Root|Super)?\w*(?:Admin|Role|Permission)\w*\s*\(/i;
 /** And sends the caller away. */
 const REFUSES = /\bthrow\b|->\s*redirect\s*\(|\bloginRequired\s*\(|\breturn\s+false\b|\bdenyAccess\s*\(/;
+/**
+ * Does code that runs before every action send away a caller who is not signed in? That it asks something of the
+ * caller is not enough there: a base controller that stops banned addresses, or keeps a read-only administrator from
+ * saving, names the user and throws, and lets a visitor through. It counts where the refusal follows a test that a
+ * visitor fails: `isGuest` that is not turned round, `can()` that is, or a call that is known to refuse.
+ */
+export function refusesGuests(code: string): boolean {
+  if (/\bloginRequired\s*\(|\bcheckAccess\s*\(/.test(code) && REFUSES.test(code)) return true;
+  for (const match of code.matchAll(/\buser\s*->\s*(isGuest\b|getIsGuest\s*\(\s*\)|can\s*\(|identity\s*(?:===?\s*null|\)))/g)) {
+    // The words of the test before it, back to where the test starts.
+    const before = code.slice(Math.max(0, match.index - 80), match.index).split(/[(;{}]|&&|\|\||\band\b|\bor\b/).at(-1) ?? "";
+    const turned = /!\s*[\\\w$:>\s-]*$/.test(before);
+    const asked = match[1] ?? "";
+    const fails = asked.startsWith("can") ? turned : asked.startsWith("identity") ? asked.includes("null") || turned : !turned;
+    if (fails && REFUSES.test(code.slice(match.index, match.index + 400))) return true;
+  }
+  return false;
+}
 /** A message of another system carries its own proof. */
 const SIGNED = /\b(?:hash_equals|hash_hmac|openssl_verify)\s*\(|\b(?:validateSignature|verifySignature|verifyHeader|constructEvent)\s*\(|\b(?:get|make|build|calc|calculate|compute|generate|create|check|expected)\w*(?:Signature|Hmac|Checksum)\w*\s*\(/i;
 /** An address that was retired: all its code does is refuse. */
 const ONLY_REFUSES = /^[\s{]*throw\b/;
 /** Pages that are open on purpose. */
 const OPEN = /(?:^|\/)(?:login|log-in|logout|log-out|signin|sign-in|signup|sign-up|register|error|captcha|auth|oauth|request-password-reset|reset-password|forgot-password|verify-email|resend-verification-email|webhooks?|callback|notify|ipn|health|healthz|ping|status|options|offline|maintenance)(?:\/|$)/i;
+/** Of the pages that are open on purpose, those that another system calls. What proves its message is for notify-gap.ts to ask. */
+export const YII_NOTIFIED = /(?:^|\/)(?:webhooks?|callback|notify|ipn)(?:\/|$)/i;
 const WRITES = /->\s*(?:save|delete|update|insert|updateAttributes|updateAll|updateCounters|deleteAll|link|unlink|unlinkAll|execute|softDelete)\s*\(|::\s*(?:deleteAll|updateAll|updateAllCounters)\s*\(/;
+/** Does the code of an action write something? A check that only reads does not ask for such an action. */
+export const yiiWrites = (code: string): boolean => WRITES.test(code);
 const READS = /::\s*(?:findOne|findAll|find|findBy\w+)\s*\(|->\s*findModel\s*\(/;
 const CHANGING = ["POST", "PUT", "PATCH", "DELETE"];
 const MOST_STEPS = 12;
+const MOST_CLASSES = 8;
+const MOST_BEYOND = 80_000;
+const MOST_DEPTH = 4;
+const MOST_READ = 24;
 
 const short = (name: string) => name.split("\\").at(-1) ?? name;
 const glob = (pattern: string, value: string) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(value);
@@ -214,13 +244,13 @@ export function yiiGuarded(index: PhpIndex, app: YiiApp, texts: Map<string, stri
     }
     // A check that the class writes out itself, before every action.
     const before = ["beforeAction", "init"].map((name) => index.method(one, name)?.method.body?.code ?? "").join("\n");
-    if (YII_CHECK.test(before) && REFUSES.test(before)) out.push({ name: `beforeAction of ${short(one.name)}`, stands: () => ({ covered: true }) });
+    if (refusesGuests(before)) out.push({ name: `beforeAction of ${short(one.name)}`, stands: () => ({ covered: true }) });
     known.set(one, out);
     return out;
   };
   const everywhere: Filter[] = [
     ...app.filters.flatMap(({ value, file }) => filtersIn(index, { code: `[${value.code}]`, text: `[${value.text}]` }, file)),
-    ...app.always.flatMap(({ code }): Filter[] => (code && YII_CHECK.test(code.code) && REFUSES.test(code.code) ? [{ name: "a function of the configuration", stands: () => ({ covered: true }) }] : [])),
+    ...app.always.flatMap(({ code }): Filter[] => (code && refusesGuests(code.code) ? [{ name: "a function of the configuration", stands: () => ({ covered: true }) }] : [])),
   ];
 
   return app.actions.map((action): YiiGuarded => {
@@ -228,11 +258,36 @@ export function yiiGuarded(index: PhpIndex, app: YiiApp, texts: Map<string, stri
     const id = action.route.split("/").at(-1) ?? "";
     const judged = [...filtersOf(controller), ...action.modules.flatMap(filtersOf), ...everywhere].map((one) => ({ name: one.name, ...one.stands(id, action.route) }));
     const family = [...index.family(controller)];
-    const beforeIt = ["beforeAction", "init", "__construct"].map((name) => index.method(controller, name)?.method.body?.code ?? "").join("\n");
-    const where = (file: PhpFile, at: number, name: string, code: string): YiiGuarded["handler"] => {
+    // What runs before every action is a check of this one only where it sends a visitor away.
+    const ran = ["beforeAction", "init", "__construct"].map((name) => index.method(controller, name)?.method.body?.code ?? "").join("\n");
+    const beforeIt = refusesGuests(ran) ? ran : "";
+    const none: Masked = { code: "", text: "" };
+    const bodyOf = (one: PhpClass | undefined, name: string): Masked => (one ? (index.method(one, name)?.method.body ?? none) : none);
+    const calledIn = (code: string) => [...new Set([...code.matchAll(/(?:\$this\s*->|\b(?:self|static)\s*::)\s*(\w+)\s*\(/g)].map((match) => match[1] ?? ""))].slice(0, MOST_STEPS);
+    /** Into the classes that the code names, `Provider::handleIpn($raw)`, and there on into the methods of the same class. */
+    const beyondOf = (file: PhpFile, code: string): Masked[] => {
+      const said = [...code.matchAll(/\bnew\s+([\w\\]+)|([\w\\]+)\s*::\s*\w+\s*\(/g)].map((match) => match[1] ?? match[2] ?? "").filter((name) => !/^(?:self|static|parent|Yii)$/i.test(name));
+      const classes = [...new Set(said)].slice(0, MOST_CLASSES).flatMap((name) => index.find(fullName(file, name)) ?? []).filter((one) => !family.includes(one));
+      const names = [...new Set([...code.matchAll(/(?:->|::)\s*(\w+)\s*\(/g)].map((match) => match[1] ?? ""))].slice(0, MOST_STEPS);
+      return classes.flatMap((one) => {
+        // From the methods that are called, on through the methods of the same class that those call, a few steps deep.
+        const read = new Map<string, Masked>();
+        let next = names;
+        for (let depth = 0; depth < MOST_DEPTH && next.length > 0; depth++) {
+          const entered = next.filter((name) => !read.has(name)).flatMap((name) => { const body = bodyOf(one, name); return body.code === "" ? [] : [[name, body] as const]; });
+          for (const [name, body] of entered) if (read.size < MOST_READ) read.set(name, body);
+          next = entered.flatMap(([, body]) => calledIn(body.code));
+        }
+        return [...read.values()];
+      });
+    };
+    const where = (file: PhpFile, at: number, name: string, read: Masked[]): YiiGuarded["handler"] => {
       if (!texts.has(file.path)) return null;
       const line = lineAt(file.masked.code, at);
-      return { name, file: file.path, line, snippet: (texts.get(file.path) ?? "").split(/\r?\n/).slice(line - 1, line + 7).join("\n"), code: `${code}\n${beforeIt}` };
+      const code = read.map((one) => one.code).join("\n");
+      const beyond = beyondOf(file, code);
+      const cut = (parts: string[]) => parts.filter(Boolean).join("\n").slice(0, MOST_BEYOND);
+      return { name, file: file.path, line, snippet: (texts.get(file.path) ?? "").split(/\r?\n/).slice(line - 1, line + 7).join("\n"), code: `${code}\n${beforeIt}`, beyond: cut(beyond.map((one) => one.code)), said: cut([...read, ...beyond].map((one) => one.text)) };
     };
     const classAt = (one: PhpClass) => new RegExp(String.raw`\bclass\s+${short(one.name)}\b`).exec(one.file.masked.code)?.index ?? 0;
     let written: YiiGuarded["handler"] = null;
@@ -242,15 +297,15 @@ export function yiiGuarded(index: PhpIndex, app: YiiApp, texts: Map<string, stri
       if (owner && body) {
         // One step into the methods of the class that the action calls: `findModel()` is where many apps ask whose a record is.
         const called = [...new Set([...body.code.matchAll(/(?:\$this\s*->|\b(?:self|static)\s*::)\s*(\w+)\s*\(/g)].map((match) => match[1] ?? ""))].slice(0, MOST_STEPS);
-        const steps = called.map((name) => index.method(controller, name)?.method.body?.code ?? "");
+        const steps = called.map((name) => bodyOf(controller, name));
         const at = new RegExp(String.raw`\bfunction\s+${handler.method}\s*\(`, "i").exec(owner.file.masked.code)?.index ?? 0;
-        written = where(owner.file, at, `${controller.name}::${handler.method}`, [body.code, ...steps].join("\n"));
+        written = where(owner.file, at, `${controller.name}::${handler.method}`, [body, ...steps]);
       }
     } else if (handler.kind === "class") {
       const one = index.find(handler.cls);
-      if (one) written = where(one.file, classAt(one), one.name, ["init", "beforeRun", "run"].map((name) => index.method(one, name)?.method.body?.code ?? "").join("\n"));
+      if (one) written = where(one.file, classAt(one), one.name, ["init", "beforeRun", "run"].map((name) => bodyOf(one, name)));
     } else {
-      written = where(controller.file, classAt(controller), `${controller.name} (${handler.name}, which yii\\rest\\ActiveController brings along)`, index.method(controller, "checkAccess")?.method.body?.code ?? "");
+      written = where(controller.file, classAt(controller), `${controller.name} (${handler.name}, which yii\\rest\\ActiveController brings along)`, [bodyOf(controller, "checkAccess")]);
     }
     return {
       route: action.route,
@@ -320,12 +375,15 @@ export function yiiGaps(actions: readonly YiiGuarded[]): YiiGapResult {
       continue;
     }
     if (actionChecks(action.handler) || SIGNED.test(action.handler.code)) continue;
-    // What Yii brings along for one REST controller is one finding, by the action that weighs most.
-    const key = action.builtin !== null ? `${action.file} rest` : `${action.route} ${action.file}`;
+    // What Yii brings along for one REST controller is one finding, by the action that weighs most. So is one method
+    // that many controllers inherit: it is written once, and repaired once.
+    const key = action.builtin !== null ? `${action.file} rest` : `${action.handler.file} ${action.handler.line} ${action.handler.name.split("::").at(-1)}`;
     const gap: YiiGap = { action, methods: onlyChanging ? action.methods.filter((method) => CHANGING.includes(method)) : [], why, used, also: [], ...(beside !== undefined ? { beside } : {}) };
     const known = found.get(key);
+    // Of one inherited method, the controller that writes it is the one that is named.
+    const owns = action.builtin === null && action.file === action.handler.file && known?.action.file !== action.handler.file;
     if (!known) found.set(key, gap);
-    else if (WEIGHT.indexOf(why) < WEIGHT.indexOf(known.why)) found.set(key, { ...gap, also: [...known.also, known.action.route].sort() });
+    else if (owns || WEIGHT.indexOf(why) < WEIGHT.indexOf(known.why)) found.set(key, { ...gap, also: [...known.also, known.action.route].sort() });
     else known.also = [...known.also, action.route].sort();
   }
   return {
@@ -375,7 +433,7 @@ export function yiiGapDrafts(gaps: readonly YiiGap[]): ObservationDraft[] {
         confidence: gap.why === "changes" ? "medium" : "low",
         location: { kind: "file", value: handler.file, line: handler.line },
         description: [
-          `The pages of this application check who the caller is with filters: ${gap.used.join(", ")}. No such filter stands before ${action.route}, answered by ${handler.name} at ${action.template}. ${how} ${what} No call that is known as a check of the caller stands in the action, in the methods of its class that it calls, or in what its controller runs before every action.${gap.also.length > 0 ? ` The same holds for the other actions that Yii brings along for this controller: ${gap.also.join(", ")}.` : ""}`,
+          `The pages of this application check who the caller is with filters: ${gap.used.join(", ")}. No such filter stands before ${action.route}, answered by ${handler.name} at ${action.template}. ${how} ${what} No call that is known as a check of the caller stands in the action, in the methods of its class that it calls, or in what its controller runs before every action.${gap.also.length > 0 ? (action.builtin !== null ? ` The same holds for the other actions that Yii brings along for this controller: ${gap.also.join(", ")}.` : ` Other controllers inherit this action, and no filter stands before it there either: ${gap.also.slice(0, 12).join(", ")}${gap.also.length > 12 ? `, and ${gap.also.length - 12} more` : ""}.`) : ""}`,
           NOT_SEEN,
         ].join("\n\n"),
         remediation:

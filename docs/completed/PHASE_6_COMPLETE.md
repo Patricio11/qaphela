@@ -133,6 +133,60 @@ compared routes with what runs before them for Next.js and for Laravel, and not 
   is still wrong: a base class for REST controllers that names no model. Nothing was sent to the application
   for this: the rule reads source.
 
+### After the first run: asked live, and what stands where no filter can (2026-12-21, not yet approved)
+
+Built after the limits above were written down. Unit tests only: `tests/unit/route-visitor.test.ts` (18) and
+`tests/unit/notify-gap.test.ts` (13). Neither has run in a scan on containers yet.
+
+- **A finding of the source, asked of the running target** (`lib/runners/route-visitor.ts`, the step
+  `route-visitor` on Standard and Deep, the rule `route-visitor:opens-without-sign-in`). For every route that
+  the rules of Yii 2, Laravel or a Next.js middleware report, and for a page of Yii that prints the variables
+  of the server: one GET as a visitor. A redirect, 401 or 403 means that a check stands where the rule did not
+  see it, and that is said in the log. A 2xx is held against two controls: an address beside it that does not
+  exist, and up to three pages of the same application that a check does stand before by the same reading.
+  Refused there and open here is a finding with `verified`, high confidence, Medium. Open here with no control
+  that refused is the same finding at medium confidence and not verified. The same page as an address that
+  does not exist, the same page as the guarded one, a page that asks for a password, nothing in the answer, a
+  404 or an error is no finding. The finding names the same CWE as the finding of the source, so the two are
+  joined by the route inventory and the one that was seen stands in front.
+- **What it never does.** It sends only GET, and the step fails if the proxy let anything else through. It does
+  not ask for a route whose code writes, that takes no GET, whose name says that it does something, or that the
+  source reader found to change something when it is opened. It guesses no identifier: a route that names a
+  record is asked only at an address that the crawl of this scan reached, as anybody. It keeps nothing of an
+  answer but status, type and length. It asks for 40 routes at most. A route that a person allowed a visitor in
+  the access table is not asked for.
+- **A message of another system without a proof** (`lib/engine/notify-gap.ts`, in the step `routes`, the rule
+  `routes:notification-without-proof`). The comparisons of filters leave out addresses that are named for a
+  webhook, a callback or a notification, because no sign-in can stand there. This reads those: where the
+  handler writes, in its own code or in the class that it hands the message to, and nothing on the way is
+  known as a proof of the sender, it is reported, High with low confidence. A proof is anything of: a
+  signature or keyed hash, a decryption, a secret or key that is compared or looked up, the address of the
+  sender held against a list, HTTP Basic, a question back to the provider, or a field or header named for one
+  of these. For Yii the call is followed into the class that the action names and a few steps on inside it, so
+  a function that would prove the message and that nothing calls does not count. Also for Laravel, in the
+  handler alone.
+- **Two smaller reads of the same handlers.** `routes:proof-compared-loosely`: the signature is compared with
+  `==`, `!=` or a comparison of texts and `hash_equals` stands nowhere (Low). `routes:debug-output-open`: the
+  code prints `$_SERVER`, `$_ENV` or `phpinfo()` (Medium).
+- **A fourth mistake of the Yii rule, repaired.** A `beforeAction` that named the user and threw counted as a
+  check before every action of every controller that inherits it. In the payment system it is a base
+  controller that stops banned addresses and keeps a read-only administrator from saving, and a visitor walks
+  through it. So the open lists of its controllers were never read. It now counts only where it sends away a
+  caller who is not signed in (`refusesGuests`). With it: a method that many controllers inherit is one
+  finding, named by the controller that writes it, and a check under the name of a current user or of a role
+  (`currentUser`, `isAdmin()`) is known as a check in the code of an action.
+- **Run on the same real source.** 2,051 actions, 1,607 with a filter before them, 444 without, 40 reported by
+  the comparison of filters (13 before the repair, and 185 before one method was one finding). Of the 40, 8
+  only read and would be asked for live where the crawl saw an address of them, and 32 are held. The new rules
+  report 16: 8 messages without a proof, 5 loose comparisons, 3 pages that print the server. Of the 8, five are
+  handlers with no proof at all, two have a function for the signature that nothing calls, and one is probably
+  wrong: it asks the provider back by a name that the rule does not know. Nothing was sent to the application.
+- **What it is not.** All of it is text. A proof in a filter class that is not known as one, in a web server
+  in front, or deeper than the rule follows is not seen. The rule is silent where a proof stands that does not
+  gate the write, that is weak, or that is skipped in a test mode. Addresses that a URL rule renames are judged
+  by the name of the action, not of the address. Whole controllers with request forgery protection off, a
+  payload logged whole, and an amount taken from the message are not read yet.
+
 ### Five small checks, all of them reads
 
 - **The name and the password as HTTP Basic** (`session:basic`, in the proxy's session check,

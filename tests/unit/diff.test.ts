@@ -372,7 +372,9 @@ describe("a step that ran to its end without asking at the place did not look", 
       // And the verification stage: it works from the findings of the scan and asks only where one is. It takes
       // from the crawl nothing but the value a parameter was seen with, so a place the crawl reached is not a
       // place it looked at, and the stricter rule has to hold for it.
-      .filter((name) => !["httpx", "katana", "identity", "roles", "verify"].includes(name))
+      // And the check of what the source rules report: it asks at the addresses of the source, and takes from the
+      // crawl only an address of a record that it would otherwise have to guess.
+      .filter((name) => !["httpx", "katana", "identity", "roles", "verify", "route-visitor"].includes(name))
       .map((name) => NAMES[name] ?? name)
       .sort();
     expect([...HANDED_THE_CRAWL].sort()).toEqual(reads);

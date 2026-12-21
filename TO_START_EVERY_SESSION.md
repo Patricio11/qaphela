@@ -266,8 +266,16 @@ login screen until Phase 11.
   response header (`headers:internal-name`) and a log left behind (`config:log-file`, and `config:log-file-empty`
   for one with nothing in it). Fixtures:
   `tests/fixtures/yii-gap-repo.mjs`, and the options `pentest` of `header-app.mjs` and `log` of
-  `config-app.mjs`. Proof on containers: `tests/e2e/pentest-report-checks.spec.ts`. The Yii rule was run on the
-  source of the local payment system on 2026-12-21 (13 of 2,051 actions reported, for a person to judge), and
+  `config-app.mjs`. Proof on containers: `tests/e2e/pentest-report-checks.spec.ts`. Built 2026-12-21 after
+  that, not yet approved and with unit tests only: the step `route-visitor` asks the running target, as a
+  visitor and with two controls, for the routes that the source rules report and that only read
+  (`lib/runners/route-visitor.ts`, the rule `route-visitor:opens-without-sign-in`); and the step `routes` also
+  reads, for the handlers that nothing stands before, what must stand in its place (`lib/engine/notify-gap.ts`:
+  `routes:notification-without-proof`, `routes:proof-compared-loosely`, `routes:debug-output-open`). In the Yii
+  rule a `beforeAction` now counts only where it sends away a caller who is not signed in (`refusesGuests`),
+  and a method that many controllers inherit is one finding. The Yii rule was run on the
+  source of the local payment system on 2026-12-21 (40 of 2,051 actions reported after that repair, and 16
+  findings of the three new rules, for a person to judge), and
   the project "Callpay (local)" was scanned by its address, signed out. It has no identity and no source folder
   yet, so nothing that needs a sign-in has run there. `docs/completed/PHASE_6_COMPLETE.md` has the bounds of each.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second

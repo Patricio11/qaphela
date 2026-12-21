@@ -13,7 +13,7 @@ import { PLANTED_YII_GAPS, writeYiiGapRepo } from "../fixtures/yii-gap-repo.mjs"
  * written, and the last reads the planted folder the way a scan does and wants exactly the planted answers.
  */
 
-const handler = (code = "{ return Order::findOne($id); }"): YiiGuarded["handler"] => ({ name: "app\\controllers\\OrderController::actionView", file: "controllers/OrderController.php", line: 9, snippet: "    public function actionView($id)", code });
+const handler = (code = "{ return Order::findOne($id); }"): YiiGuarded["handler"] => ({ name: "app\\controllers\\OrderController::actionView", file: "controllers/OrderController.php", line: 9, snippet: "    public function actionView($id)", code, beyond: "", said: code });
 const action = (route: string, over: Partial<YiiGuarded> = {}): YiiGuarded => ({ route, template: `/index.php?r=${route}`, methods: ["GET", "POST"], file: `controllers/${route.split("/").at(-2)}.php`, group: "", filters: [], left: [], guests: false, needs: [], builtin: null, handler: handler(), ...over });
 
 describe("an action of Yii that no filter checks the caller for", () => {

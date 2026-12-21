@@ -1240,8 +1240,23 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       redirect from https to http, an inner name in a response header, a log left behind.
       *(Built 2026-12-21, not yet approved. `tests/e2e/pentest-report-checks.spec.ts` and, for the redirect,
       `pentest-redirect.spec.ts`. A scan of a real local copy added the empty log as a finding of its own.)*
-- [ ] **Ask for what the Yii rule reports,** as a visitor, where the action only reads, so that a finding of
+- [x] **Ask for what the source rules report,** as a visitor, where the route only reads, so that a finding of
       the source is confirmed on the running target.
+      *(Built 2026-12-21, not yet approved. The step `route-visitor` on Standard and Deep,
+      `lib/runners/route-visitor.ts`, for what the rules of Yii 2, Laravel and a Next.js middleware report. One
+      GET as a visitor, then two controls: an address beside it that does not exist, and a page that a check
+      does stand before. Refused there and open here is a verified finding, which stands in front of the finding
+      of the source. A route that writes, takes no GET, is named for something that it does, or changes
+      something when it is opened is listed and not asked for, and a record is asked for only at an address
+      that the crawl saw. Unit tests only so far: no proof on containers yet.)*
+- [x] **What a handler must do itself where no filter can stand:** a message of a payment provider or a bank
+      that is written down without a proof of who sent it, a signature compared with an operator, and a page
+      that prints what the server knows of itself.
+      *(Built 2026-12-21, not yet approved. `lib/engine/notify-gap.ts`, in the step `routes`, for Yii 2 and
+      Laravel: `routes:notification-without-proof`, `routes:proof-compared-loosely`,
+      `routes:debug-output-open`. Read from the source of a local payment system and written without a name of
+      it. The same reading repaired a fourth mistake of the Yii rule and made one finding of a method that many
+      controllers inherit. Unit tests only so far.)*
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

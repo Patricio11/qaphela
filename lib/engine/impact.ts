@@ -203,6 +203,7 @@ const HOW: Record<string, (rule: string) => string> = {
       ? `${OWN} check asked for one address that only ${rule.startsWith("next-") ? "Next.js" : "Laravel"} has, because the scan saw that the target is built on it, and judged the answer by its form and not by its status.`
       : `${OWN} check asked for files and folders that a server should not hand out, for an error page and for source maps, and judged each answer by its form and not by its status alone.`,
   exposure: () => `${OWN} check read what the crawl was handed as a visitor and counted the kinds of sensitive values in it. No value was kept. ${NOTHING_SENT}`,
+  "route-visitor": () => `${OWN} check asked once, as a visitor who is not signed in, for a route that a rule of the source had reported as unchecked, and then for two controls: an address beside it that does not exist, and a page that a check does stand before. Only reads were sent, and only for a route that the source says only reads.`,
   access: () => `${OWN} access check asked for the same address as each identity and as a visitor, and compared who was answered with what.`,
   session: () => `${OWN} session check signed in as the identity and tested the rules of its session: what ends it, what renews it and what it accepts.`,
   recovery: () => `${OWN} check of the password recovery used the throwaway account of the target and its mailbox, and no other account.`,

@@ -20,6 +20,7 @@ import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
 import { paymentFlowStep } from "./tools/payment-flow";
 import { recoveryStep } from "./tools/recovery";
+import { routeVisitorStep } from "./tools/route-visitor";
 import { routeChecksStep } from "./tools/routes";
 import { opengrepStep } from "./tools/sast";
 import { schemathesisStep } from "./tools/schemathesis";
@@ -141,9 +142,11 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
   const payment: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "payment-pages", title: "List the scripts of the payment pages, and what changed since the last scan", imageRef: IMAGES.egressProxy.ref, critical: false, run: paymentPagesStep }] : [];
   const exposure: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "exposure", title: "Look at what a visitor is handed for personal, financial, credential and internal information", imageRef: IMAGES.egressProxy.ref, critical: false, run: exposureStep }] : [];
+  // After the crawls of everybody and the other reads, and before anything that changes the target: an address of a record is taken from what they reached. In the plan also without a source folder, where it says so and ends.
+  const routeVisitor: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "route-visitor", title: "Ask as a visitor for the routes that the rules of the source report as unchecked", imageRef: IMAGES.egressProxy.ref, critical: false, run: routeVisitorStep }] : [];
   // After every scanner: it tests again what they reported. Before the templates that change the target.
   const verify: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "verify", title: "Test again, by a second method, what the scanners reported", imageRef: IMAGES.katana.ref, critical: false, run: verifyStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...writes, ...paymentFlow, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
+  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...routeVisitor, ...writes, ...paymentFlow, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
 }
 
 /** The tools of the steps a retest keeps of a scan's plan. No crawl when it only reads the source. */

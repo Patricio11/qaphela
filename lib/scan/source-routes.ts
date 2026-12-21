@@ -52,6 +52,8 @@ export interface SourceReading {
   lapsed: Allowance[];
   /** Addresses that lead to somewhere that was not read. `middleware`: it sends requests on by itself. */
   rewrites: { elsewhere: number; unclear: number; middleware: boolean };
+  /** Of a Laravel or Yii app: the folder below the address of the target that it lives in, or "". */
+  folder?: string;
   /** Only of a Laravel app. */
   laravel?: LaravelFacts;
   /** Every route of a Laravel app with the middleware that stands before its handler. */
@@ -436,6 +438,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     allowed: allowances.filter(still),
     lapsed: allowances.filter((one) => !still(one)),
     rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
+    ...(ofPhp ? { folder } : {}),
     ...(laravel ? { guarded: laravel.guarded } : {}),
     ...(laravel && php ? { laravel: { missed: laravel.missed, elsewhere: laravel.elsewhere, packages: php.packages, crowded } } : {}),
     ...(yii ? { yiiGuarded: yii.guarded(folder) } : {}),

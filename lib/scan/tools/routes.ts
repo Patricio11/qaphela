@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { type GuardedRoute, laravelGapDrafts, laravelGaps } from "@/lib/engine/laravel-gap";
 import { gapDrafts, type GapInput, type Helper, middlewareGaps } from "@/lib/engine/middleware-gap";
+import { DEBUG_RULE, laravelOpen, LOOSE_RULE, NOTIFY_RULE, openDrafts, openFindings, yiiOpen } from "@/lib/engine/notify-gap";
 import { maskSource } from "@/lib/engine/source-text";
 import type { PathPattern } from "@/lib/engine/source-paths";
 import { type YiiGuarded, yiiGapDrafts, yiiGaps } from "@/lib/engine/yii-gap";
@@ -102,6 +103,8 @@ export async function gapInputOf(folder: string, source: SourceReading): Promise
  * Compare the routes of a Next.js source with what its middleware covers (lib/engine/middleware-gap.ts),
  * the routes of a Laravel source with the middleware that each carries (lib/engine/laravel-gap.ts), and
  * the actions of a Yii 2 source with the filters that stand before each (lib/engine/yii-gap.ts).
+ * Of the handlers that no filter or middleware stands before, it also reads what must stand in its place
+ * (lib/engine/notify-gap.ts): the proof of a message that another system sends.
  * It works from the route inventory that the scan read when it started, and opens the files of the
  * routes as text. Nothing is run, and nothing is sent to the target.
  */
@@ -111,7 +114,19 @@ export const routeChecksStep: ToolStep = async (env) => {
   const actions = env.state.source?.yiiGuarded;
   const [next, laravel, yii] = [await nextStep(env, folder), guarded && guarded.length > 0 ? await laravelStep(env, guarded) : null, actions && actions.length > 0 ? await yiiStep(env, actions) : null];
   if (next === null && laravel === null && yii === null) return { summary: "The source has no routes of Next.js, Laravel or Yii 2, so there is no middleware or filter to compare them with.", value: undefined };
-  return { summary: [next, laravel, yii].filter(Boolean).join(" "), value: undefined };
+  const open = laravel !== null || yii !== null ? await openStep(env, guarded ?? [], actions ?? []) : null;
+  return { summary: [next, laravel, yii, open].filter(Boolean).join(" "), value: undefined };
+};
+
+/** What the handlers that nothing stands before must do themselves (lib/engine/notify-gap.ts). */
+const openStep = async (env: Parameters<ToolStep>[0], guarded: readonly GuardedRoute[], actions: readonly YiiGuarded[]): Promise<string> => {
+  const handlers = [...laravelOpen(guarded), ...yiiOpen(actions)];
+  const found = openFindings(handlers);
+  const said = { [NOTIFY_RULE]: "A message of another system, written without a proof of who sent it", [LOOSE_RULE]: "A signature compared with an operator", [DEBUG_RULE]: "What the server knows of itself, printed to anybody" };
+  for (const one of found) env.log.system(`${said[one.rule]}: ${one.handler.name} (${one.handler.file}).`);
+  const stored = await env.store(openDrafts(found));
+  const count = (rule: string) => found.filter((one) => one.rule === rule).length;
+  return `Of the ${plural(handlers.length, "handler")} that no filter or middleware stands before, the code was read for what must stand in its place: ${count(NOTIFY_RULE)} take a message of another system and write without a proof of the sender that a rule can see, ${count(LOOSE_RULE)} compare a signature with an operator, and ${count(DEBUG_RULE)} print what the server knows of itself. ${storedSentence(stored)}`;
 };
 
 /** The actions of a Yii 2 app against the filters that stand before each (lib/engine/yii-gap.ts). */
