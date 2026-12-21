@@ -1228,6 +1228,20 @@ fixed one, and a pair with a route out was refused before anything was ordered. 
 what Docker says of the network and from three records, the proxy's, the stand-in's and the shop's. It is not
 a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PHASE_6_COMPLETE.md`.)*
 
+### 6C. What a penetration test report added (added 2026-12-21)
+*A report of a penetration test of a payment system was read whole and held against what a scan would have said.*
+
+- [x] **Yii 2: an action that no filter stands before.** The comparison that Next.js and Laravel have, for
+      `behaviors()`, modules and the filters of the configuration.
+      *(Built 2026-12-21, not yet approved. `lib/engine/yii-gap.ts`, the step `routes`. Seven planted actions
+      with safe twins, `tests/fixtures/yii-gap-repo.mjs`. Not yet run on real source.)*
+- [x] **Five small reads:** the password as HTTP Basic, a token in the address that opens a page alone, a
+      redirect from https to http, an inner name in a response header, a log left behind.
+      *(Built 2026-12-21, not yet approved. The redirect is proven in a unit test only: no fixture serves https.
+      `tests/e2e/pentest-report-checks.spec.ts`.)*
+- [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
+- [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
+
 ---
 
 ## Phase 7: The AI layer (off by default, grounded)

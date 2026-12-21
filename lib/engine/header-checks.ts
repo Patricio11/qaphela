@@ -38,6 +38,8 @@ export interface HeaderInput {
   random: () => string;
   /** False: look at the answers only, and send no header that a browser would not. */
   active: boolean;
+  /** Addresses that sent the crawl on to another address, with who asked. Looked at on an https target only. */
+  redirects?: { url: string; as: string | null; label: string | null }[];
 }
 
 export interface HeaderResult {
@@ -49,6 +51,44 @@ export interface HeaderResult {
 const OPEN_PAGES = 6;
 const CORS_PAGES = 12;
 const CLOSED_PAGES = 6;
+const REDIRECTS = 8;
+const TOKEN_PAGES = 4;
+
+/** A header whose name says that it holds the name of a machine. */
+const NAMES_A_SERVER = /^(?:x-)?(?:server-?hostname|server-?name|host-?name|backend(?:-(?:server|host|name))?|upstream(?:-(?:host|name))?|instance(?:-(?:id|name))?|node(?:-(?:id|name))?|pod(?:-name)?|machine(?:-name)?|real-server)$/i;
+/** An address that only an inner network has, or a name that only one resolves. */
+const INNER = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:local|internal|lan|corp|intranet)\b/i;
+/** Headers that hold addresses for other reasons, or nothing of the server. */
+const NOT_ABOUT_THE_SERVER = new Set(["set-cookie", "location", "content-location", "link", "date", "etag", "report-to", "nel", "content-security-policy", "content-security-policy-report-only", "access-control-allow-origin", "refresh"]);
+const isInner = (host: string) => host === "localhost" || host.endsWith(".localhost") || /^(?:127\.|\[?::1\]?$)/.test(host) || INNER.test(host);
+
+/**
+ * Headers of an answer that name a machine behind the site: by the name of the header, or by an address of
+ * an inner network in its value. `host`: the name the target is asked by, which is no secret.
+ */
+export function internalNames(headers: HeaderAnswer["headers"], host: string): { name: string; value: string; how: "name" | "address" }[] {
+  const out: { name: string; value: string; how: "name" | "address" }[] = [];
+  for (const [name, raw] of Object.entries(headers)) {
+    const value = (Array.isArray(raw) ? raw.join(", ") : (raw ?? "")).trim();
+    if (value === "" || NOT_ABOUT_THE_SERVER.has(name.toLowerCase())) continue;
+    if (NAMES_A_SERVER.test(name) && /^[a-z0-9][a-z0-9._-]{2,100}$/i.test(value) && value.toLowerCase() !== host.toLowerCase()) out.push({ name: name.toLowerCase(), value, how: "name" });
+    // A target that is itself on an inner network says such addresses everywhere, and gives nothing away with them.
+    else if (!isInner(host) && INNER.test(value)) out.push({ name: name.toLowerCase(), value: value.slice(0, 120), how: "address" });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A parameter that is a key to something, by its name and by the form of its value: long, and letters with digits. */
+const TOKEN_NAME = /token|secret|api[_-]?key|access[_-]?key|^key$|^auth|sess(?:ion)?(?:[_-]?id)?$|^sid$|jwt|signature|^sig$|passw/i;
+export function tokenParams(url: string): { name: string; value: string }[] {
+  if (!URL.canParse(url)) return [];
+  return [...new URL(url).searchParams].flatMap(([name, value]) => (TOKEN_NAME.test(name) && /^[\w.~+/=-]{16,}$/.test(value) && /[a-z]/i.test(value) && /\d/.test(value) ? [{ name, value }] : []));
+}
+/** The same length and the same kind of characters, and nothing the target ever gave out. */
+function madeUp(value: string, random: () => string): string {
+  const pool = (random() + random() + random() + random()).replace(/[^a-z0-9]/gi, "");
+  return [...value].map((c, i) => (/[a-z0-9]/i.test(c) ? (pool[i % pool.length] ?? "x") : c)).join("");
+}
 const ok = (answer: HeaderAnswer) => !answer.blocked && answer.status >= 200 && answer.status < 300;
 const header = (answer: HeaderAnswer, name: string): string => {
   const value = answer.headers[name];
@@ -165,7 +205,9 @@ class HeaderChecks {
     }
     if (pages.length === 0) this.notes.add("No page answered a visitor, so the answers' headers were not looked at.");
     this.passive(pages);
+    await this.redirects(pages);
     if (this.input.active) {
+      await this.tokens();
       for (const page of pages.filter(({ answer }) => ok(answer) || (answer.status >= 300 && answer.status < 400))) await this.believes(page.url, page.answer);
       const closed = await this.closed();
       await this.rewrites(closed);
@@ -239,6 +281,35 @@ class HeaderChecks {
         reference: `${CHEATS}/HTTP_Strict_Transport_Security_Cheat_Sheet.html`,
       });
     }
+    // A header that names a machine behind the site.
+    const host = new URL(this.input.baseUrl).hostname;
+    const naming = pages.flatMap(({ url, answer }) => internalNames(answer.headers, host).slice(0, 1).map((found) => ({ url, answer, found })));
+    const named = naming[0];
+    if (named) {
+      const { found } = named;
+      const others = [...new Set(naming.flatMap((one) => internalNames(one.answer.headers, host).map((each) => each.name)))].filter((name) => name !== found.name);
+      this.add({
+        rule: "headers:internal-name",
+        family: "internal-name",
+        title: "A response header names a server behind the site",
+        category: "info_leak",
+        cwe: "CWE-200",
+        severity: "low",
+        reasons: [
+          found.how === "name" ? "The header says which machine answered. From a few answers somebody learns how the servers are named and counted, and which of them to aim at." : "The header holds an address of the network behind the site, which no visitor needs.",
+          "It is not a flaw one can use by itself.",
+        ],
+        confidence: found.how === "name" ? "medium" : "high",
+        url: named.url,
+        param: found.name,
+        description: `The answers carry the header ${found.name} with ${found.how === "name" ? "the name of a machine" : "an address of an inner network"}: ${found.value}. Seen on ${naming.length} of the ${pages.length} pages looked at.${others.length > 0 ? ` Also: ${others.slice(0, 5).join(", ")}.` : ""}`,
+        remediation: `Take ${found.name} out of the answers, in the application or in the proxy or load balancer in front of it. Where the name of the machine is needed to find a fault, write it to the log of the server with an identifier of the request, and send only that identifier.`,
+        reference: `${CHEATS}/HTTP_Headers_Cheat_Sheet.html`,
+        request: requestText(named.url, {}, null),
+        response: responseText(named.answer, `${found.name}: ${found.value}`),
+        highlight: `${found.name}: ${found.value}`,
+      });
+    }
     for (const { url, answer } of pages) {
       for (const line of all(answer.headers["set-cookie"])) {
         const [pair = "", ...attributes] = line.split(";");
@@ -246,6 +317,106 @@ class HeaderChecks {
         if (!SESSION_NAME.test(name)) continue;
         for (const d of cookieDrafts({ name, attributes: attributes.map((a) => a.trim()) }, { url, secure: url.startsWith("https:"), certain: false })) this.add({ ...d, request: requestText(url, {}, null), response: responseText(answer) });
       }
+    }
+  }
+
+  /** Does the target send a browser from https to plain http? Looked at in the answers only: nothing is followed. */
+  private async redirects(pages: { url: string; answer: HeaderAnswer }[]): Promise<void> {
+    const base = new URL(this.input.baseUrl);
+    if (base.protocol !== "https:") return;
+    const seen = new Set<string>();
+    const look = (url: string, answer: HeaderAnswer, label: string | null) => {
+      const location = header(answer, "location");
+      if (answer.blocked || answer.status < 300 || answer.status >= 400 || !/^http:\/\//i.test(location) || !URL.canParse(location) || new URL(location).hostname !== base.hostname) return;
+      const hsts = header(answer, "strict-transport-security") !== "";
+      const to = new URL(location);
+      this.add(
+        {
+          rule: "headers:redirect-to-http",
+          family: "redirect-to-http",
+          title: "A redirect sends the browser from https to plain http",
+          category: "tls",
+          cwe: "CWE-319",
+          severity: "low",
+          reasons: [
+            "The next request leaves over plain http, where anyone on the network between the visitor and the server can read its address and change its answer. A cookie without the Secure flag travels with it.",
+            hsts ? "The answer does send Strict-Transport-Security, so a browser that was here before goes to https by itself. A first visit does not, and neither does a client that is not a browser." : "The answer sends no Strict-Transport-Security, so nothing makes the browser go back to https by itself.",
+          ],
+          confidence: "high",
+          url,
+          route: url,
+          param: "location",
+          description: `${routeTemplate(url)} answered ${answer.status} and sent the browser on to http://${to.host}${to.pathname}, on this same site, without https. The redirect was read and not followed.`,
+          remediation: "Build redirects with https, or without a scheme and a host at all. An application behind a load balancer often sees plain http itself: let it read the scheme from the header that the balancer sets, and trust that header from the balancer only. Send Strict-Transport-Security once every address works over https.",
+          reference: `${CHEATS}/Transport_Layer_Security_Cheat_Sheet.html`,
+          request: requestText(url, {}, label),
+          response: responseText(answer),
+          highlight: `location: ${location.slice(0, 300)}`,
+        },
+        label,
+      );
+    };
+    for (const { url, answer } of pages) look(url, answer, null);
+    for (const { url, as, label } of this.input.redirects ?? []) {
+      const route = `${as} ${routeTemplate(url)}`;
+      if (seen.has(route) || seen.size >= REDIRECTS) continue;
+      seen.add(route);
+      look(url, await this.get(url, {}, as), label);
+    }
+  }
+
+  /**
+   * Is a token in the address all that opens a page? Asked as a visitor, for addresses that an identity was
+   * handed during the crawl: with the token, without it, and with a made-up one. All three have to agree,
+   * and the first twice. The token is never written down.
+   */
+  private async tokens(): Promise<void> {
+    const seen = new Set<string>();
+    for (const { url, label } of this.input.signedIn) {
+      const [token] = tokenParams(url);
+      const route = routeTemplate(url);
+      if (!token || seen.has(route) || seen.size >= TOKEN_PAGES) continue;
+      seen.add(route);
+      const changed = (value: string | null) => {
+        const at = new URL(url);
+        if (value === null) at.searchParams.delete(token.name);
+        else at.searchParams.set(token.name, value);
+        return at.toString();
+      };
+      const opens = (answer: HeaderAnswer) => ok(answer) && !refuses(answer);
+      const first = await this.get(url);
+      if (!opens(first)) continue;
+      const [without, other, again] = [await this.get(changed(null)), await this.get(changed(madeUp(token.value, this.input.random))), await this.get(url)];
+      // A page that opens without the token, or with any token, is not opened by this one.
+      if (without.blocked || other.blocked || opens(without) || opens(other) || !opens(again) || similarity(first.body, without.body) > 0.9) continue;
+      // The address as it was asked, with a mark where the token stood.
+      const MARK = "qaphelatokenmark";
+      const masked = (text: string) => text.replace(MARK, `<${token.value.length} characters, not kept>`);
+      this.add(
+        {
+          rule: "headers:token-in-url",
+          family: "token-in-url",
+          title: "A token in the address is all that opens this page",
+          category: "auth",
+          cwe: "CWE-598",
+          severity: "medium",
+          reasons: [
+            "Whoever has the address has the page: no session is asked for. An address is kept where a session cookie is not: in the history of the browser, in the logs of servers and proxies on the way, and in the Referer header that the page sends to other sites it loads from.",
+            "Only reading was tested. What the token opens elsewhere, and how long it lasts, was not.",
+          ],
+          confidence: "high",
+          verified: true,
+          url: `${new URL(url).origin}${new URL(url).pathname}`,
+          route: url,
+          param: token.name,
+          description: `${route} was handed to ${label} during the crawl with the parameter ${token.name} in its address. A visitor who is not signed in opened it with that address, twice (${first.status}). Without ${token.name} it answered ${without.status}, and with a made-up value of the same length ${other.status}: so the token is what opens the page, and nothing else is asked.`,
+          remediation: `Ask for the session before the page is shown, and do not let ${token.name} stand in for it. Where a link must work without signing in, make its token short-lived and good for one use, send it in a header or in the body of a POST where that is possible, and send Referrer-Policy: no-referrer with the page.`,
+          reference: "https://cwe.mitre.org/data/definitions/598.html",
+          request: masked(requestText(changed(MARK), {}, null)),
+          response: responseText(first, `(${first.body.length} characters. Not stored: they can be somebody's.)\n\nWithout ${token.name}: HTTP ${without.status}\nWith a made-up ${token.name}: HTTP ${other.status}`),
+        },
+        null,
+      );
     }
   }
 

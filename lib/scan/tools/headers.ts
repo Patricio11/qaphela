@@ -31,6 +31,15 @@ export const headersStep: ToolStep = async (env) => {
     return identity && fresh(one.by, one.url) ? [{ url: one.url, as: identity.id, label: identity.label, cookie: identity.kind !== "header" && identity.kind !== "json", shared: visited.has(pageTemplate(one.url)) }] : [];
   });
   signedIn.sort((a, b) => Number(a.shared) - Number(b.shared));
+  // Addresses that sent the crawl on: the header check reads where to, on an https target.
+  const sentOn = new Set<string>();
+  const redirects = env.state.reached.flatMap((one) => {
+    const identity = identities.find((i) => i.id === one.by);
+    const key = `${one.by} ${pageTemplate(one.url)}`;
+    if (one.status < 300 || one.status >= 400 || (one.by !== null && !identity) || sentOn.has(key) || !inScope(env.scope, one.url).allowed) return [];
+    sentOn.add(key);
+    return [{ url: one.url, as: one.by, label: identity?.label ?? null }];
+  });
 
   const probe: HeaderInput["probe"] = async (as, url, headers, key) => {
     if (env.signal.aborted) throw new StepError("Cancelled.");
@@ -44,7 +53,7 @@ export const headersStep: ToolStep = async (env) => {
 
   const mark = egressMark(env);
   const active = env.profile !== "recon";
-  const result = await checkHeaders({ baseUrl: env.baseUrl, open, signedIn, probe, random: () => `q${randomBytes(6).toString("hex")}`, active });
+  const result = await checkHeaders({ baseUrl: env.baseUrl, open, signedIn, redirects, probe, random: () => `q${randomBytes(6).toString("hex")}`, active });
   if (env.signal.aborted) throw new StepError("Cancelled.");
   for (const note of result.notes) env.log.system(note);
   const written = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && entry.kind === "http" && entry.method !== "GET");

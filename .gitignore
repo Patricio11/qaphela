@@ -18,3 +18,6 @@ coverage/
 
 # screenshots: proof for the phase documents, kept on this machine only
 screenshots/
+
+# Reports of third parties are confidential and stay on this machine.
+docs/research/*.pdf

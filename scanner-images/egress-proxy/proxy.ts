@@ -860,7 +860,9 @@ export function createEgressProxy(
       });
       request.on("error", reject);
       request.on("response", (res) => {
-        const text = isText(String(res.headers["content-type"] ?? "text/plain")) && !res.headers["content-encoding"];
+        const kind = String(res.headers["content-type"] ?? "text/plain");
+        // Many servers know no type for a log and send it as bytes. Its text is read all the same, so that its form can be judged.
+        const text = (isText(kind) || (/^application\/octet-stream\b/i.test(kind) && /[._]log$/i.test(url.pathname))) && !res.headers["content-encoding"];
         const chunks: Buffer[] = [];
         let size = 0;
         res.on("data", (chunk: Buffer) => {

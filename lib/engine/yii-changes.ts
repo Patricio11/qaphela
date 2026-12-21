@@ -5,6 +5,7 @@ import type { SourceFile, SourceRoute } from "./routes";
 import { MAX_PIECES, type Place, type Visit } from "./source-changes";
 import { EVERYWHERE } from "./source-paths";
 import { closing, cut, type Masked } from "./source-text";
+import { type YiiGuarded, yiiGuarded } from "./yii-gap";
 import { idOf, propertyOf, type YiiAction, type YiiAddress, yiiApp } from "./yii-routes";
 
 /**
@@ -417,6 +418,8 @@ export interface YiiSource {
   modules: string[];
   apps: string[];
   packagesRead: string[];
+  /** Every action with the filters that stand before it (yii-gap.ts). `folder`: where the app lives. */
+  guarded: (folder: string) => YiiGuarded[];
 }
 
 /** `php`: the files of the app, without its views, which are in `views`. `installed`: the classes of its packages, by name in lower case. */
@@ -519,18 +522,27 @@ export function readYii(php: SourceFile[], views: Map<string, SourceFile>, insta
     // `/order` is `/order/index`, and `/` is always there.
     if (route.template === "/" ? false : app.strict || !hasName.has(route.template) || at.every((one) => ruled.has(one.action))) unlisted.add(route);
   }
+  const shown = (route: SourceRoute, folder: string) => {
+    const [one] = merged.get(`${route.template} ${route.rest ?? ""}`)?.at ?? [];
+    const needs = (one?.needs ?? []).map((name) => `${name}={${name}}`);
+    const home = route.template === "/";
+    const named = !app.pretty && !home;
+    const address = named ? `${folder}/index.php` : home ? folder || "/" : folder + route.template;
+    const query = [...(named ? [`${app.param}=${route.template.slice(1)}`] : []), ...needs].join("&");
+    return address + (query ? `?${query}` : "");
+  };
+  const texts = new Map(php.map((file) => [file.path, file.text]));
+  /** The address of an action: one that a URL rule gives it where there is one, and else its plain name. */
+  const addressOf = (action: YiiAction, folder: string) => {
+    const ways = [...merged.values()].filter(({ at }) => at.some((one) => one.action === action && one.template !== "/"));
+    const best = ways.find(({ at }) => at.some((one) => one.action === action && !one.plain)) ?? ways.find(({ route }) => route.template === `/${action.route}`) ?? ways[0];
+    return best ? shown(best.route, folder) : `${folder}/${action.route}`;
+  };
   return {
     routes: [...merged.values()].map(({ route }) => route).sort((a, b) => a.template.localeCompare(b.template)),
     unlisted,
-    shown: (route, folder) => {
-      const [one] = merged.get(`${route.template} ${route.rest ?? ""}`)?.at ?? [];
-      const needs = (one?.needs ?? []).map((name) => `${name}={${name}}`);
-      const home = route.template === "/";
-      const named = !app.pretty && !home;
-      const address = named ? `${folder}/index.php` : home ? folder || "/" : folder + route.template;
-      const query = [...(named ? [`${app.param}=${route.template.slice(1)}`] : []), ...needs].join("&");
-      return address + (query ? `?${query}` : "");
-    },
+    shown,
+    guarded: (folder) => yiiGuarded(index, app, texts, (action) => addressOf(action, folder)),
     places: [...places.values()],
     wins: (a, b) => {
       const [first = [], second = []] = [ways.get(a), ways.get(b)];

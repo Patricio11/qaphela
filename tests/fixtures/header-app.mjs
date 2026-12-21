@@ -20,6 +20,11 @@ import http from "node:http";
  * session cookie at once. In the vulnerable copy a script in `q` runs and can read that cookie. With
  * the planted sign-out this is a path of three findings (Phase 5, attack paths).
  *
+ * `pentest`: three more, after what a penetration test of a payment system reported in 2026. The vulnerable
+ * copy names its machine in a header of every answer, takes the name and password of carol as HTTP Basic,
+ * and links from the account page to /docs with a token in the address that opens it for anybody. The fixed
+ * copy sends no such header, takes no Basic, and asks for the session before /docs.
+ *
  * `cacheIgnoresQuery`: the cache looks at the path alone. Then a test page could reach a visitor, and
  * the checks must notice and hold back.
  *
@@ -29,10 +34,14 @@ import http from "node:http";
 
 export const HEADER_USERS = { carol: "carol-Pw-5512-k", dave: "dave-Pw-9034-z" };
 
-/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean, search?: boolean }} [options] */
-export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false, search = false } = {}) {
+/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean, search?: boolean, pentest?: boolean }} [options] */
+export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false, search = false, pentest = false } = {}) {
   const key = randomBytes(32);
-  const planted = { logins: 0, logouts: 0, poisoned: 0, writes: /** @type {string[]} */ ([]), secrets: /** @type {string[]} */ ([]) };
+  const docsToken = `d0c${randomBytes(16).toString("hex")}`;
+  const planted = { logins: 0, logouts: 0, poisoned: 0, writes: /** @type {string[]} */ ([]), secrets: /** @type {string[]} */ ([]), docsToken };
+  const weak = pentest && !fixed;
+  /** Planted: the name and the password in every request. @param {http.IncomingMessage} req */
+  const basicUser = (req) => (weak && req.headers.authorization === `Basic ${Buffer.from(`carol:${HEADER_USERS.carol}`).toString("base64")}` ? "carol" : null);
   /** @type {Map<string, { user: string | null, csrf: string }>} */
   const sessions = new Map();
   /** @type {Map<string, { status: number, headers: Record<string, string>, body: string }>} */
@@ -76,13 +85,15 @@ export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "")) planted.writes.push(`${req.method} ${asked.pathname}`);
     const sid = /\bsid=([0-9a-f]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
     const session = sessions.get(sid);
-    const user = session?.user ?? tokenUser(req);
+    const user = session?.user ?? tokenUser(req) ?? basicUser(req);
     const cacheKey = `${req.headers.host} ${cacheIgnoresQuery ? asked.pathname : asked.pathname + asked.search}`;
 
     /** @param {number} status @param {string} type @param {string} body @param {Record<string, string>} [extra] */
     const send = (status, type, body, extra = {}) => {
       /** @type {Record<string, string>} */
       const headers = { "content-type": type, ...extra };
+      // Planted: which machine answered.
+      if (weak) headers["x-server-hostname"] = "stgportalapp002euwest1";
       if (fixed) Object.assign(headers, { "content-security-policy": "default-src 'self'; frame-ancestors 'none'", "x-content-type-options": "nosniff" });
       // Only the front page is public and the same for everyone, so only that is kept.
       if (asked.pathname === "/" && status === 200 && !extra["set-cookie"]) cache.set(cacheKey, { status, headers, body });
@@ -150,7 +161,13 @@ export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false
       }
       case "/account":
         if (!user) return send(302, "text/plain", "", { location: "/login" });
-        return html(`<h1>Signed in as ${user}</h1><a href="/vault">Vault</a> <a href="/staff">Staff</a> <a href="/api/me">Data</a><form method="post" action="/leave"><input type="hidden" name="csrf" value="${session?.csrf ?? ""}"><button>Sign out</button></form>`);
+        return html(`<h1>Signed in as ${user}</h1><a href="/vault">Vault</a> <a href="/staff">Staff</a> <a href="/api/me">Data</a>${pentest ? ` <a href="/docs${fixed ? "" : `?version=2&amp;viewtoken=${docsToken}`}">API documentation</a>` : ""}<form method="post" action="/leave"><input type="hidden" name="csrf" value="${session?.csrf ?? ""}"><button>Sign out</button></form>`);
+      case "/docs": {
+        if (!pentest) return html("<h1>Not found</h1>", 404);
+        // Planted: the token in the address is all that is asked for.
+        const allowed = fixed ? Boolean(user) : asked.searchParams.get("viewtoken") === docsToken;
+        return allowed ? html("<h1>API documentation</h1><p>How to take a payment: POST /api/pay with the key of the merchant.</p>") : html("<h1>Not for you</h1>", 403);
+      }
       case "/leave":
         if (req.method !== "POST") return html("<h1>Not found</h1>", 404);
         return read((text) => {

@@ -23,7 +23,7 @@ export const sessionStep: ToolStep = async (env) => {
   const origin = new URL(env.baseUrl).origin;
   const checkUrl = origin + row.settings.checkPath;
   const loginUrl = row.settings.loginPath ? origin + row.settings.loginPath : checkUrl;
-  const drafts = sessionDrafts(facts, { label: identity.label, checkUrl, loginUrl });
+  const drafts = sessionDrafts(facts, { label: identity.label, checkUrl, loginUrl, secondStep: Boolean(row.settings.otpField) });
   const notes = [...facts.notes];
   let second: SecondStepFacts | null = null;
   if (row.settings.otpField) {
@@ -39,6 +39,7 @@ export const sessionStep: ToolStep = async (env) => {
     facts.cookies.some((cookie) => cookie.needed) ? "its cookie's flags" : null,
     facts.credentials.length > 0 ? "made-up credentials" : null,
     facts.fixation === null ? null : "its identifier at sign-in",
+    facts.basic === null || facts.basic === undefined ? null : "its password as HTTP Basic",
     facts.logout ? "signing out" : null,
     second?.skipped ? "whether the second step can be skipped" : null,
     second && second.reused !== null ? "whether a code works twice" : null,

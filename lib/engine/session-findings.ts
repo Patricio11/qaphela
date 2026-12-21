@@ -13,6 +13,8 @@ export interface CheckedSession {
   cookies: { name: string; attributes: string[]; needed: boolean }[];
   credentials: { kind: "cookie" | "header"; name: string; jwt: { alg: string; lifetime: number | null } | null; accepted: ("garbage" | "signature" | "unsigned" | "expired")[] }[];
   fixation: boolean | null;
+  /** Absent: facts from before this was tested. */
+  basic?: boolean | null;
   logout: { path: string; method: "GET" | "POST"; status: number; ended: boolean } | null;
 }
 
@@ -25,7 +27,7 @@ function span(seconds: number): string {
   return `${n} ${unit}`;
 }
 
-export function sessionDrafts(facts: CheckedSession, who: { label: string; checkUrl: string; loginUrl: string }): ObservationDraft[] {
+export function sessionDrafts(facts: CheckedSession, who: { label: string; checkUrl: string; loginUrl: string; /** The identity signs in with a second step. */ secondStep?: boolean }): ObservationDraft[] {
   const out: ObservationDraft[] = [];
   const check = new URL(who.checkUrl);
   const asked = (note: string) => `GET ${check.pathname}${check.search} HTTP/1.1\nhost: ${check.host}\n(${note})`;
@@ -93,6 +95,27 @@ export function sessionDrafts(facts: CheckedSession, who: { label: string; check
       remediation: "Make a new session identifier at every sign-in, and forget the old one.",
       reference: "https://owasp.org/www-community/attacks/Session_fixation",
       request: asked(`only the cookies from before ${who.label} signed in`),
+      response: "The signed-in page. (Not stored.)",
+    });
+  }
+
+  if (facts.basic) {
+    add({
+      rule: "session:basic",
+      family: "session-basic",
+      title: who.secondStep ? "The name and password alone sign in as HTTP Basic, past the second step" : "The name and password are accepted as HTTP Basic",
+      cwe: who.secondStep ? "CWE-308" : "CWE-522",
+      severity: who.secondStep ? "high" : "medium",
+      reasons: [
+        ...(who.secondStep ? [`${who.label} signs in with a second step, and this way in asked for none: the password alone was enough.`] : []),
+        "The password then travels with every request and not once. Base64 is a way of writing it, not a way of hiding it, so every proxy that looks into the traffic and every log that keeps headers holds it.",
+        "What slows guessing at the sign-in form, such as a lock after wrong passwords or a CAPTCHA, was not tested here and often does not stand before this way in.",
+      ],
+      param: "authorization",
+      description: `The signed-in check refuses a caller without a session. With the name and the password of ${who.label} in an Authorization: Basic header, and no session, it opened, twice. Only the account's own password was sent, and only to the target.`,
+      remediation: "Do not take HTTP Basic. Let a caller sign in once and carry a session or a token that ends and can be withdrawn, and for other systems use a key that is made for them and can be made new. Refuse an Authorization: Basic header in the application, or in the proxy in front of it.",
+      reference: `${SHEET}/Authentication_Cheat_Sheet.html`,
+      request: asked(`Authorization: Basic with the name and password of ${who.label}, and no session`),
       response: "The signed-in page. (Not stored.)",
     });
   }

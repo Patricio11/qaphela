@@ -4,6 +4,7 @@ import { type GuardedRoute, laravelGapDrafts, laravelGaps } from "@/lib/engine/l
 import { gapDrafts, type GapInput, type Helper, middlewareGaps } from "@/lib/engine/middleware-gap";
 import { maskSource } from "@/lib/engine/source-text";
 import type { PathPattern } from "@/lib/engine/source-paths";
+import { type YiiGuarded, yiiGapDrafts, yiiGaps } from "@/lib/engine/yii-gap";
 import type { SourceReading } from "../source-routes";
 import { plural, storedSentence, type ToolStep } from "../tool-env";
 import { sourceFolder } from "./deps";
@@ -99,16 +100,31 @@ export async function gapInputOf(folder: string, source: SourceReading): Promise
 
 /**
  * Compare the routes of a Next.js source with what its middleware covers (lib/engine/middleware-gap.ts),
- * and the routes of a Laravel source with the middleware that each carries (lib/engine/laravel-gap.ts).
+ * the routes of a Laravel source with the middleware that each carries (lib/engine/laravel-gap.ts), and
+ * the actions of a Yii 2 source with the filters that stand before each (lib/engine/yii-gap.ts).
  * It works from the route inventory that the scan read when it started, and opens the files of the
  * routes as text. Nothing is run, and nothing is sent to the target.
  */
 export const routeChecksStep: ToolStep = async (env) => {
   const folder = await sourceFolder(env, "its routes compared with its middleware");
   const guarded = env.state.source?.guarded;
-  const [next, laravel] = [await nextStep(env, folder), guarded && guarded.length > 0 ? await laravelStep(env, guarded) : null];
-  if (next === null && laravel === null) return { summary: "The source has no routes of Next.js or Laravel, so there is no middleware to compare them with.", value: undefined };
-  return { summary: [next, laravel].filter(Boolean).join(" "), value: undefined };
+  const actions = env.state.source?.yiiGuarded;
+  const [next, laravel, yii] = [await nextStep(env, folder), guarded && guarded.length > 0 ? await laravelStep(env, guarded) : null, actions && actions.length > 0 ? await yiiStep(env, actions) : null];
+  if (next === null && laravel === null && yii === null) return { summary: "The source has no routes of Next.js, Laravel or Yii 2, so there is no middleware or filter to compare them with.", value: undefined };
+  return { summary: [next, laravel, yii].filter(Boolean).join(" "), value: undefined };
+};
+
+/** The actions of a Yii 2 app against the filters that stand before each (lib/engine/yii-gap.ts). */
+const yiiStep = async (env: Parameters<ToolStep>[0], actions: readonly YiiGuarded[]): Promise<string> => {
+  const result = yiiGaps(actions);
+  if (result.state !== "compared") {
+    env.log.system("No action of Yii has a filter before it that is known as a check of the caller, so an action without one is not reported for that.");
+    return `${plural(actions.length, "action")} of Yii read. No filter that checks who the caller is stands before any of them, as far as a rule can see, so nothing was compared.`;
+  }
+  for (const template of result.unread.slice(0, 20)) env.log.system(`Not compared, because what answers is not in the source: ${template}.`);
+  for (const gap of result.gaps) env.log.system(`No filter that checks the caller, and no check in its code: ${gap.action.route} (${gap.action.handler?.file}).`);
+  const stored = await env.store(yiiGapDrafts(result.gaps));
+  return `${plural(actions.length, "action")} of Yii read with the filters before each. A filter that checks the caller stands before ${result.covered}. Of the ${result.left} that have none, ${result.gaps.length === 0 ? "none is" : `${result.gaps.length} ${result.gaps.length === 1 ? "is" : "are"}`} reported: ${result.gaps.length === 0 ? "each is open on purpose, neither changes anything nor opens a record, or checks the caller itself" : "they change something, open a record that the caller names, or lie beside guarded actions, and no check stands in their code"}. ${storedSentence(stored)}`;
 };
 
 /** The routes of a Laravel app against the middleware that each carries (lib/engine/laravel-gap.ts). */

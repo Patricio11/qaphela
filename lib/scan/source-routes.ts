@@ -8,6 +8,7 @@ import { type Allowance, guardFor, isAllowed, packageOf, type Place, Reader, rea
 import { EVERYWHERE, rewritesOf } from "@/lib/engine/source-paths";
 import { maskSource } from "@/lib/engine/source-text";
 import { readYii } from "@/lib/engine/yii-changes";
+import type { YiiGuarded } from "@/lib/engine/yii-gap";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 
 /**
@@ -55,6 +56,8 @@ export interface SourceReading {
   laravel?: LaravelFacts;
   /** Every route of a Laravel app with the middleware that stands before its handler. */
   guarded?: GuardedRoute[];
+  /** Every action of a Yii app with the filters that stand before it. */
+  yiiGuarded?: YiiGuarded[];
   /** The same of a Yii app. `apps`: the folders that each hold an application, where there are several. */
   yii?: LaravelFacts & { apps: string[] };
   /** Files that belong to a route and were not read: too large, or not readable. */
@@ -435,6 +438,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
     rewrites: { elsewhere: rewrites.elsewhere, unclear: rewrites.unclear, middleware: sendsOn.includes(true) },
     ...(laravel ? { guarded: laravel.guarded } : {}),
     ...(laravel && php ? { laravel: { missed: laravel.missed, elsewhere: laravel.elsewhere, packages: php.packages, crowded } } : {}),
+    ...(yii ? { yiiGuarded: yii.guarded(folder) } : {}),
     ...(yii ? { yii: { missed: yii.missed, elsewhere: yii.elsewhere, packages: yii.modules, crowded, apps: yii.apps } } : {}),
     unread: [...unread].sort(),
     packages: { read: [...packagesRead].sort(), unread: [...packagesUnread].sort() },

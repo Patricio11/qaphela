@@ -85,6 +85,98 @@ is left. The record of each part as it was built, with what was decided and how 
 - **`npm run images:build` runs through.** `.gitattributes` keeps `*.awk` and `*.sh` with Unix line ends on
   every computer, and `classify.awk` was checked out again. All images were built on 2026-12-21.
 
+## After the close: what a penetration test report added (built 2026-12-21, not yet approved)
+
+A penetration test of a payment system, reported in 2026, was read from its first page to its last, and held
+against what a scan of Qaphela would have said of the same system. The report itself is confidential and is
+not in the repository (`docs/research/*.pdf` is in `.gitignore`). No name, address, account or value of it is
+in any code, fixture or document here: the fixtures are made up, and say only where the idea came from.
+
+Two things came out of it. The first is the larger one.
+
+### Actions of a Yii 2 application that no filter stands before
+
+The gravest finding of the report was an address that answered a stranger with the data of customers. Qaphela
+compared routes with what runs before them for Next.js and for Laravel, and not for Yii 2. Now it does
+(`lib/engine/yii-gap.ts`, the step `routes`, the rule `routes:yii-action-without-access-check`).
+
+- **What is read.** For every action of every controller: the filters of its `behaviors()`, with those of the
+  classes it extends where `parent::behaviors()` is called, the filters of its module, and the filters that the
+  configuration hangs on the application or on a module (`'as access' => [...]`). A filter counts when it
+  checks the caller: `AccessControl`, the authenticators (`HttpBearerAuth`, `HttpBasicAuth`, `QueryParamAuth`,
+  `CompositeAuth`), or a class whose name says so. Its `only`, `except` and `optional` are read, and so are the
+  rules of an `AccessControl`: a rule that allows `?` or names no role lets a guest in, and that action is not
+  reported by this rule, because somebody wrote it down on purpose. A `beforeAction` that checks the caller and
+  refuses counts as a filter. The actions that `yii\rest\ActiveController` brings with it are read too.
+- **When it reports.** An action is reported only when no filter that checks the caller stands before it, its
+  own code checks nobody (one step into a method of its own that it calls is read), it verifies no signature,
+  its name is not one that is open by design (sign-in, sign-up, password reset, a webhook, a health check), and
+  one of three things is true: it changes something (medium confidence), it reads one record by a value from
+  the address (low), or it is in a module whose other controllers all have a filter while this one names none
+  (low). An application where nothing has a filter gets no finding and a sentence that says so. The actions of
+  one REST controller are one finding.
+- **What it is not.** It reads source and sends nothing. It does not show that the action answers a stranger:
+  that is what the check of what a visitor reaches does, on the running target. It follows one step, not a
+  chain of calls, and a filter added while the application runs is not seen. A list (`only`, `except`) that is
+  not written as plain text counts as covering everything, so the rule stays silent there and misses.
+- **Proven.** `tests/fixtures/yii-gap-repo.mjs` plants seven such actions, each with a safe twin beside it.
+  `tests/unit/yii-gap.test.ts` (20 tests) wants exactly the seven with their lines. In a scan on real containers
+  (`tests/e2e/pentest-report-checks.spec.ts`) the step `routes` reports exactly the seven.
+- **Not done.** It was not run on the source of the system the report is about. No project with that source is
+  registered here, and a first run on real source will show which of the three reasons is too loud.
+
+### Five small checks, all of them reads
+
+- **The name and the password as HTTP Basic** (`session:basic`, in the proxy's session check,
+  `scanner-images/egress-proxy/session-check.ts`). After the identity signed in the usual way, its signed-in
+  check is asked for with no cookie and with the name and the password as a Basic header, twice. If that opens
+  it and no credentials at all do not, the password goes with every request and a second step is passed by.
+  Medium, or high where the identity has a second step. The header is built and used inside the proxy and is
+  in no log and no finding. Only the signed-in check of the identity is tried, no other address.
+- **A token in the address that opens a page alone** (`headers:token-in-url`, `lib/engine/header-checks.ts`).
+  Where a page that was reached signed in has a parameter that looks like a token, a visitor asks for it with
+  the token, without it, and with a made-up one. Reported only when the token opens the page, twice, and the
+  other two do not. The token is never written: the finding shows its length.
+- **A redirect from https to http** (`headers:redirect-to-http`). A redirect that the crawl saw on an https
+  target and that points to the same host over http. It is asked once more and not followed, and the finding
+  says whether the answer also carries HSTS.
+- **A name of the inner network in a response header** (`headers:internal-name`). A header whose name says it
+  names a server, or any header that carries an inner address or a host name ending in `.local`, `.internal`
+  and the like. Low. Not judged by address when the target is itself on a local address.
+- **A log that was left behind** (`config:log-file`, `lib/runners/config.ts`). Ten fixed names (`debug.log`,
+  `error.log`, `geckodriver.log`, `runtime/logs/app.log` and others) are asked for. An answer counts only when
+  most of its first lines begin as lines of a log do, so a site that answers every address with its front page
+  gets nothing. The lines are counted and none is kept. Many servers send a log as bytes
+  (`application/octet-stream`), which the proxy hands on without its text. For an address that ends in `.log` or
+  `_log` the proxy now reads the text all the same. The first scan on containers found that: the unit test asked
+  the fixture directly and had passed.
+
+**Proven.** In unit tests for each (`tests/unit/header-checks.test.ts`, `config-checks.test.ts`), on a
+vulnerable and a fixed copy. In scans on real containers (`tests/e2e/pentest-report-checks.spec.ts`): the weak
+copy of `tests/fixtures/header-app.mjs` gets the server's name, the token and the Basic sign-in, its fixed copy
+gets none of them, and the careless copy of `tests/fixtures/config-app.mjs` gets the log. A dump of the
+database after the scans holds no password, no Basic header and no line of the log, and nothing that the new
+checks wrote holds the token. The proxy's
+image is `qaphela/egress-proxy:0.26.0`.
+
+**Where the proof ends.** The redirect check is proven in a unit test only, with the answers written by the
+test: no fixture here serves https, so no scan on containers has shown it. The Basic check tries one address.
+The token check looks at four pages at most in one scan.
+
+**Found while proving it, and not repaired.** A token that stands in a link of a page is kept wherever the
+scan keeps the address as it saw it: the list of addresses, the recorded answers, the log of the steps and a
+finding of ZAP. The first run of the test read it there. The proxy strikes the secrets of a session it made,
+and a token in a link is none of them. The new check writes only its length, but the rest of the scan does not
+know that it is a secret. To strike it everywhere, the scan would have to treat a token that a check proved to
+open a page as a secret from then on, and clean what was already written. That is a change of its own.
+
+### What of the report was left for later
+
+- **Identifiers that are easy to guess**, as a fact that an attack path can use.
+- **Scripts from another site without a hash**, on pages that are not payment pages.
+- The report called a fix proven where the answer was an error status. Qaphela already refuses that: a retest
+  says "not looked" when it could not ask the same question again.
+
 ## What is left
 
 - **The payment findings are joined to no finding of another step,** and to no attack path. A stranger who

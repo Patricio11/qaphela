@@ -56,6 +56,8 @@ export interface YiiApp {
   identities: string[];
   /** What runs on every request: classes by name, with the methods that do, and functions in the configuration. */
   always: { file: PhpFile; cls?: string; code?: Masked }[];
+  /** What the configuration attaches to the whole application or to a module with `as ...`, as it is written (yii-gap.ts). */
+  filters: { value: Masked; file: PhpFile }[];
   /** Modules whose code is in an installed package. */
   packages: string[];
   /** The folders that hold an application. */
@@ -544,6 +546,8 @@ export function yiiApp(index: PhpIndex): YiiApp {
   const components = new Map<string, string[]>();
   const identities: string[] = [];
   const always: YiiApp["always"] = [];
+  const filters: YiiApp["filters"] = [];
+  for (const { from } of spaces) for (const one of from) if (one.key !== null && /^as\s/.test(one.key)) filters.push({ value: one.value, file: one.file });
   const common = configs.flatMap(({ items }) => inside(items, "components"));
   for (const { key, value, file } of [...common, ...spaces.flatMap(({ from }) => inside(from, "components"))]) {
     const cls = classIn(index, value, file);
@@ -559,6 +563,7 @@ export function yiiApp(index: PhpIndex): YiiApp {
     }
     for (const one of items) {
       if (one.key === null || !/^(?:on|as)\s/.test(one.key)) continue;
+      if (one.key.startsWith("as ")) filters.push({ value: one.value, file: one.file });
       if (/^\s*(?:static\s+)?(?:function|fn)\b/.test(one.value.code)) always.push({ file: one.file, code: one.value });
       else if (one.key.startsWith("as ")) for (const cls of [classIn(index, one.value, one.file)]) if (cls) always.push({ file, cls });
       if (one.key.startsWith("on ") && itemsOf(one.value)) {
@@ -570,5 +575,5 @@ export function yiiApp(index: PhpIndex): YiiApp {
     }
   }
   const apps = [...new Set(actions.filter((one) => one.modules.length === 0).map((one) => /^(.*?)\/?controllers\//.exec(one.controller.file.path)?.[1] ?? ""))].sort();
-  return { actions, addresses, pretty, strict, param, components, identities, always, packages: [...packages].sort(), apps, missed: [...new Set(missed)] };
+  return { actions, addresses, pretty, strict, param, components, identities, always, filters, packages: [...packages].sort(), apps, missed: [...new Set(missed)] };
 }

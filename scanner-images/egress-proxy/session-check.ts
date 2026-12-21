@@ -35,6 +35,8 @@ export interface SessionFacts {
   credentials: CredentialFacts[];
   /** True: the cookies from before the sign-in are signed in after it. Null: there were none, or it could not be tested. */
   fixation: boolean | null;
+  /** True: the name and the password, sent as HTTP Basic with no session, open the signed-in check. Null: not tested. */
+  basic: boolean | null;
   /** `ended`: the session from before the sign-out no longer works. Null: not tested. */
   logout: { path: string; method: "GET" | "POST"; status: number; ended: boolean } | null;
   /** Plain sentences on what was not tested, and why. */
@@ -98,7 +100,7 @@ export async function checkSession(config: IdentityConfig, send: Send, now: () =
   const real = session.credentials();
   const notes: string[] = [];
   const twice = async (credentials: Credentials) => (await session.opensWith(credentials)) && (await session.opensWith(credentials));
-  const facts: SessionFacts = { cookies: [], credentials: [], fixation: null, logout: null, notes };
+  const facts: SessionFacts = { cookies: [], credentials: [], fixation: null, basic: null, logout: null, notes };
   if (!(await twice(real))) {
     notes.push("The session changes with every request, so nothing about it could be tested with a control.");
     return facts;
@@ -139,6 +141,14 @@ export async function checkSession(config: IdentityConfig, send: Send, now: () =
     facts.credentials = facts.credentials.map((one) => ({ ...one, accepted: [] }));
     facts.fixation = null;
     return facts;
+  }
+
+  // The account's own name and password as HTTP Basic, with no session, where a caller with neither is refused.
+  // The password goes where the sign-in sends it: to the target, and nowhere else.
+  if ((config.kind === "form" || config.kind === "json") && config.username && config.secret) {
+    const nobody: Credentials = { cookies: {}, headers: {} };
+    if (await session.opensWith(nobody)) notes.push("HTTP Basic was not tested: the signed-in check also opens without a session.");
+    else facts.basic = await twice({ cookies: {}, headers: { authorization: `Basic ${Buffer.from(`${config.username}:${config.secret}`).toString("base64")}` } });
   }
 
   const { logoutPath, logoutMethod = "GET" } = config;

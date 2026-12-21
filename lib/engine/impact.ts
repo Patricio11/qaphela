@@ -217,7 +217,7 @@ const HOW: Record<string, (rule: string) => string> = {
   "payment-race": () => `${OWN} payment checks sent the same request four times at once and compared the balance before and after. Never more than a handful.`,
   "payment-whose": () => `${OWN} payment checks asked for an order of the buyer as a second identity, and judged by what the buyer then read back of that order.`,
   "payment-pages": () => `${OWN} check read the HTML of the payment pages that the crawl reached, twice, and the scripts that the target serves for them. The pages were not run, and only reads were sent.`,
-  routes: () => `${OWN} check compared the routes of the project's source with the middleware that runs before them, and read the code of the routes as text. ${NOTHING_SENT}`,
+  routes: () => `${OWN} check compared the routes of the project's source with the middleware that runs before them, or with the filters of a Yii application, and read the code of the routes as text. ${NOTHING_SENT}`,
   opengrep: (rule) =>
     /^(next|laravel)-/.test(rule)
       ? `Opengrep read the project's source as text with Qaphela's own rule ${rule}. It is one of the rules for ${rule.startsWith("next-") ? "Next.js" : "Laravel"}, which ran because the scan saw that the project is built on it. Such a rule reads one file. ${NOTHING_SENT}`

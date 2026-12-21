@@ -56,6 +56,8 @@ export const MOST_SCRIPTS = 20;
 export const MOST_FAILED = 5;
 /** Where a file of settings is left by mistake. */
 export const ENV_FILES = [".env", ".env.local", ".env.production", ".env.bak"];
+/** Logs that tools and frameworks write beside the application, by the names they give them. */
+export const LOG_FILES = ["debug.log", "error.log", "error_log", "php_errors.log", "npm-debug.log", "yarn-error.log", "geckodriver.log", "chromedriver.log", "storage/logs/laravel.log", "runtime/logs/app.log"];
 
 const ok = (answer: ConfigAnswer) => !answer.blocked && answer.status >= 200 && answer.status < 300;
 const header = (answer: ConfigAnswer, name: string): string => {
@@ -81,6 +83,19 @@ export function envNames(body: string): string[] | null {
   const names = lines.flatMap((line) => /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]{0,80})\s*=/.exec(line)?.[1] ?? []);
   // Mostly settings, and at least two of them: one line with `=` in it proves nothing.
   return names.length >= 2 && names.length >= lines.length * 0.8 ? [...new Set(names)] : null;
+}
+
+/** How a line of a log begins: a time, a level, or the number that npm puts there. */
+const LOG_LINE = /^\s*(?:\[?\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}|\[?\d{2}[-/ ][A-Za-z]{3}[-/ ]\d{4}[ :]\d{2}:\d{2}|\[(?:[A-Z][a-z]{2} ){2}\s?\d{1,2} \d{2}:\d{2}|\d{10,13}\s+[\w:.]+\s+(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\b|\d+ (?:verbose|info|silly|warn|error|timing|http)\b|\[?(?:TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL)\]?[ :])/;
+
+/** How many lines a text has when it is a log: most of its first lines begin as a line of a log does. Null: it is not one. */
+export function logLines(body: string): number | null {
+  if (/^\s*[<{]/.test(body)) return null;
+  const lines = body.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const first = lines.slice(0, 40);
+  const fitting = first.filter((line) => LOG_LINE.test(line)).length;
+  // Three lines at least: one line with a date in it proves nothing. A trace under an error has lines of its own.
+  return fitting >= 3 && fitting >= first.length * 0.4 ? lines.length : null;
 }
 
 /** A page that a web server writes to list the files of a folder. */
@@ -360,6 +375,38 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
         remediation: "Do not put source maps where visitors can fetch them: build without them for production, or keep them on a server that only the error tracking can reach. Check that no secret is in the original source they show.",
         evidence: [`GET ${first.map}`, "The answer is a source map (version 3).", `Scripts with a public map: ${maps.length} of ${Math.min(scripts.length, MOST_SCRIPTS)} asked`],
         references: ["https://cwe.mitre.org/data/definitions/540.html"],
+      }),
+    );
+  }
+
+  // 6. Logs that were left where the web server hands them out.
+  const logs: { url: string; file: string; lines: number; truncated: boolean; status: number }[] = [];
+  for (const root of roots) {
+    for (const file of LOG_FILES) {
+      const url = `${root}${file}`;
+      const answer = await ask(url);
+      const lines = ok(answer) && !isHtml(answer) ? logLines(answer.body) : null;
+      if (lines !== null) logs.push({ url, file, lines, truncated: answer.truncated === true, status: answer.status });
+    }
+    // The folder of the application is asked first, and the root of the site only when nothing was there.
+    if (logs.length > 0) break;
+  }
+  const log = logs[0];
+  if (log) {
+    drafts.push(
+      draftOf({
+        rule: "log-file",
+        title: `A log file can be downloaded: ${log.file}`,
+        category: "info_leak",
+        cwe: "CWE-532",
+        severity: "low",
+        confidence: "high",
+        reasons: ["The target handed out a file whose lines begin the way the lines of a log do. A log tells a visitor which software runs and where, and logs often hold addresses with tokens in them, names of users and errors with their details.", "Qaphela counted the lines and kept none of them, so what this log holds was not looked at. That is why it is rated Low and not higher."],
+        url: log.url,
+        description: `The address ${log.url} answered with a log of ${log.truncated ? "at least " : ""}${log.lines} lines.${logs.length > 1 ? ` So did ${logs.length - 1} more: ${logs.slice(1, 6).map((one) => one.url).join(", ")}.` : ""} The text was not kept.`,
+        remediation: "Write logs to a folder that the web server does not serve, and take this file out of the one it does. Make the server refuse every address that ends in `.log`. Read the file once before deleting it: a token or a password in it has to be treated as known to others.",
+        evidence: [`GET ${log.url}`, `Status: ${log.status}`, `The answer has the form of a log: ${log.truncated ? "at least " : ""}${log.lines} lines. Content: not kept`, ...(logs.length > 1 ? [`Also: ${logs.slice(1, 6).map((one) => one.url).join(", ")}`] : [])],
+        references: ["https://cwe.mitre.org/data/definitions/532.html"],
       }),
     );
   }

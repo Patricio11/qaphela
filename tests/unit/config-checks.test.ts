@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkConfig, type ConfigAnswer, ENV_FILES, envNames, foldersOf, looksLikeGitHead, looksLikeListing, MOST_FOLDERS, MOST_SCRIPTS, sourceMapOf, sourcesOfMap, traceIn } from "@/lib/runners/config";
+import { checkConfig, type ConfigAnswer, ENV_FILES, envNames, foldersOf, LOG_FILES, logLines, looksLikeGitHead, looksLikeListing, MOST_FOLDERS, MOST_SCRIPTS, sourceMapOf, sourcesOfMap, traceIn } from "@/lib/runners/config";
 import { planFor } from "@/lib/scan/plan";
 import { createConfigApp, ENV_NAMES } from "../fixtures/config-app.mjs";
 
 const BASE = "http://wharf.test";
 const SEEN = [`${BASE}/`, `${BASE}/about`, `${BASE}/assets/app.js`, `${BASE}/assets/img/logo.svg`];
 
-async function run(mode: "careless" | "fixed" | "catchAll", over: Partial<Parameters<typeof checkConfig>[0]> = {}) {
-  const app = createConfigApp(mode);
+async function run(mode: "careless" | "fixed" | "catchAll", over: Partial<Parameters<typeof checkConfig>[0]> = {}, log = false) {
+  const app = createConfigApp(mode, { log });
   const asked: string[] = [];
   const result = await checkConfig({
     baseUrl: `${BASE}/`,
@@ -79,11 +79,45 @@ describe("on the careless copy", () => {
   });
 });
 
+describe("a log that was left where the web server hands it out", () => {
+  it("is found by the form of its lines, with how many it has, and nothing of it is kept", async () => {
+    const got = await run("careless", {}, true);
+    expect(got.rules).toEqual(["config:directory-listing", "config:env-file", "config:git-folder", "config:log-file", "config:source-map", "config:verbose-error"]);
+    const log = got.drafts.find((one) => one.ruleId === "config:log-file");
+    expect(log).toMatchObject({ title: "A log file can be downloaded: geckodriver.log", category: "info_leak", cwe: "CWE-532", severity: "low", confidence: "high", location: { kind: "url", value: `${BASE}/geckodriver.log`, method: "GET" } });
+    expect(log?.description).toBe(`The address ${BASE}/geckodriver.log answered with a log of 7 lines. The text was not kept.`);
+    const written = JSON.stringify(got.drafts);
+    expect(written).not.toContain(got.app.values.log);
+    for (const word of ["Marionette", "/home/wharf", "47517"]) expect(written).not.toContain(word);
+  });
+
+  it("is not found on the copies without one, or where every address answers with a page", async () => {
+    for (const mode of ["careless", "fixed", "catchAll"] as const) expect((await run(mode)).rules, mode).not.toContain("config:log-file");
+    expect((await run("fixed", {}, true)).drafts).toEqual([]);
+  });
+
+  it("is known by lines that begin with a time or a level, and not by a page, a file of settings or prose", () => {
+    expect(logLines("2026-02-25 10:38:53 [info] started\n2026-02-25 10:38:54 [error] no route\n#0 /srv/app/index.php(12): run()\n2026-02-25 10:38:55 [info] done\n")).toBe(4);
+    expect(logLines("[25-Feb-2026 10:38:53 UTC] PHP Warning: x\n[25-Feb-2026 10:38:54 UTC] PHP Notice: y\n[25-Feb-2026 10:38:55 UTC] PHP Notice: z\n")).toBe(3);
+    expect(logLines("0 verbose cli node\n1 info using npm@10\n2 info using node@v22\n3 verbose title npm install\n")).toBe(4);
+    expect(logLines("INFO starting\nWARN slow\nERROR failed\n")).toBe(3);
+    for (const body of ["", "Not found", "<html><body>2026-02-25 10:38:53 a\n2026-02-25 10:38:53 b\n2026-02-25 10:38:53 c</body></html>", "A=1\nB=2\nC=3\n", '{"time":"2026-02-25 10:38:53"}', "2026-02-25 10:38:53 one line only\n", "Our story began in 2019.\nWe sell boats.\nCome and see.\n"]) expect(logLines(body), body).toBeNull();
+  });
+
+  it("an answer that says no is no finding, whatever it holds, and the root of the site is asked when the folder has none", async () => {
+    const LOG = "INFO a\nINFO b\nINFO c\n";
+    const only = (path: string, status = 200) => checkConfig({ baseUrl: "http://wharf.test/shop/", scripts: [], seen: [], failed: [], ask: async (url): Promise<ConfigAnswer> => (new URL(url).pathname === path ? { status, headers: { "content-type": "text/plain" }, body: LOG } : { status: 404, headers: {}, body: "Not found" }), random: () => "x", local: false });
+    for (const status of [404, 403, 500, 302]) expect((await only("/shop/debug.log", status)).drafts, String(status)).toEqual([]);
+    expect((await only("/shop/debug.log")).drafts.map((one) => one.location.value)).toEqual(["http://wharf.test/shop/debug.log"]);
+    expect((await only("/error.log")).drafts.map((one) => one.location.value)).toEqual(["http://wharf.test/error.log"]);
+  });
+});
+
 describe("where nothing is wrong", () => {
   it("finds nothing on the fixed copy, with the same requests", async () => {
     const got = await run("fixed");
     expect(got.drafts).toEqual([]);
-    expect(got.asked).toEqual([`${BASE}/.git/HEAD`, `${BASE}/.git/config`, ...ENV_FILES.map((one) => `${BASE}/${one}`), `${BASE}/assets/`, `${BASE}/assets/img/`, `${BASE}/qaphela-made-up`, `${BASE}/assets/app.js`]);
+    expect(got.asked).toEqual([`${BASE}/.git/HEAD`, `${BASE}/.git/config`, ...ENV_FILES.map((one) => `${BASE}/${one}`), `${BASE}/assets/`, `${BASE}/assets/img/`, `${BASE}/qaphela-made-up`, `${BASE}/assets/app.js`, ...LOG_FILES.map((one) => `${BASE}/${one}`)]);
   });
 
   it("finds nothing on a site that answers every address with its front page", async () => {
