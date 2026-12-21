@@ -128,6 +128,13 @@ export const IMAGES = {
     context: "oob",
     purpose: "DAST: the out-of-band listener and its probe, for blind server-side request forgery",
   } satisfies LocalImage as LocalImage,
+  payStandIn: {
+    kind: "local",
+    key: "payStandIn",
+    ref: "qaphela/pay-standin:0.1.0",
+    context: "pay-standin",
+    purpose: "Payment checks: a stand-in payment provider that charges no card, for a disposable target without a route out",
+  } satisfies LocalImage as LocalImage,
   egressProxy: {
     kind: "local",
     key: "egressProxy",

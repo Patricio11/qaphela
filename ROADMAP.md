@@ -1181,7 +1181,7 @@ holds:
       with payment recipes.
 - [ ] **The proof is the state the merchant reads back**, and the stand-in's own record of calls, never a
       status code. As in 3D, the honest payment goes first.
-- [ ] **A vulnerable and a fixed copy** of a small payment app, with every case planted.
+- [x] **A vulnerable and a fixed copy** of a small payment app, with every case planted.
 
 **Done when:** every planted case is found on the vulnerable copy and none on the fixed one, the checks
 are refused for a target that has a route out, and a capture of the target's network shows that nothing

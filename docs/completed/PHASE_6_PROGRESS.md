@@ -352,3 +352,55 @@ Four of these five were taken up after this part was approved. See the next part
 - **Not measured on a real payment page.** Planted pages only.
 - **The rest of 6B is not built:** the provider's message, the amount, the return page, twice at once,
   whose payment, the stand-in provider and the two copies of a payment app.
+
+## 6B, the ground for the checks that change something: the stand-in provider and the two copies of a payment app (built and approved 2026-12-21)
+
+### What was decided
+
+- **The stand-in is a product of its own, in an image of its own,** `qaphela/pay-standin`. A person runs it
+  beside the application under test, on the same network without a route out. It is one file without a
+  dependency, as the egress proxy and the out-of-band listener are.
+- **It speaks a small protocol of its own, in the form the large providers use.** A merchant makes a
+  payment with a key, a payer opens the provider's page and pays with a card, the provider tells the
+  merchant with a message signed as `t=<time>,v1=<HMAC-SHA256 of "time.body">`, and sends the payer back.
+  An application has to be set up to call it. It is no copy of the API of a real provider.
+- **No real card can be used on it.** Only three published test numbers are taken. Any other number is
+  refused, and of a number only the last four digits are kept.
+- **It notes every call and every message it sent,** without a body, a key or a card number. That record
+  is the second half of every proof of the payment checks: what the application says happened, and what
+  the provider saw. The record needs a token that the application under test is never given.
+- **It does not start with a default.** Without a key, a secret and a control token of at least 16
+  characters each it stops with a message.
+- **It refuses what a real provider refuses:** an amount that is no whole number of cents above zero, a
+  refund of more than was paid, a second payment of the same payment. So a check that finds such a thing
+  found it in the application.
+- **The payment app is one app in two copies,** as the app for the write tests is. Each planted case can
+  be switched on by itself, so that one check can be measured apart from the others.
+
+### What was built
+
+- `scanner-images/pay-standin/standin.ts` and its Dockerfile, and the image in `lib/docker/images.ts`.
+- `tests/fixtures/pay-app.mjs`: a shop with orders, a wallet, vouchers and refunds. Eleven planted cases
+  (`PAY_WEAK`): three about the provider's message, two about the amount, the return page, two about two
+  requests at once, and three about the order of another account. `contained-pay-app.mjs` runs it in a
+  container.
+
+### How it was proven
+
+- `tests/unit/pay-standin.test.ts`, 17 tests, over HTTP in one process: the signature, the provider by
+  itself, the honest payment through both copies, and every planted case on both copies. The proof in
+  each is what the owner reads back, and the provider's own record.
+- `tests/e2e/phase6b-standin.spec.ts`, with real containers, 3 passed: the stand-in from its image and
+  the fixed copy of the shop on a network that leads nowhere. An honest payment went through, neither
+  container reached an address outside, and Qaphela's own check of containment said yes to the pair.
+- `npm run check`: 75 files, 1,607 tests, lint and build.
+
+### What it still cannot do
+
+- **No check uses them yet.** The step that runs the payment checks, its recipe, its confirmation and its
+  findings are not built. These two are what that step will be measured on.
+- **A real application cannot be pointed at the stand-in without work,** because it speaks its own
+  protocol. To test an application that is built for one real provider, the stand-in would have to speak
+  that provider's API. That is not built.
+- **One merchant account for each stand-in.**
+- **The record is kept in memory,** the last 5,000 calls, and is gone when the container stops.

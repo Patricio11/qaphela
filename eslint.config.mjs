@@ -36,8 +36,8 @@ const config = [
     rules: { "no-restricted-syntax": ["error", ...noAmbientTime] },
   },
   {
-    // The clock itself, and the egress proxy and the OOB listener, which run alone in their own containers and cannot import it.
-    files: ["lib/clock.ts", "scanner-images/egress-proxy/**", "scanner-images/oob/**"],
+    // The clock itself, and the egress proxy, the OOB listener and the stand-in provider, which run alone in their own containers and cannot import it.
+    files: ["lib/clock.ts", "scanner-images/egress-proxy/**", "scanner-images/oob/**", "scanner-images/pay-standin/**"],
     rules: { "no-restricted-syntax": ["error", ...noRawFormElement] },
   },
 ];
