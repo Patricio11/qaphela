@@ -517,7 +517,37 @@ Four of these five were taken up after this part was approved. See the next part
   the return page, twice at once and another account's order are all still to build.
 - **It leaves one paid order behind** on the target, which is why the target must be disposable. Nothing
   undoes it.
-- **A retest does not run it,** and the page of a scan has no panel of its own for it. The result is in
-  the summary of the step.
+- **A retest does not run it.** The page of a scan has a panel for it since 2026-12-21 (below).
 - **Only the stand-in's payment page is known.** A provider with another kind of page is refused in the
   settings already.
+
+## 6B, the honest payment on the page of a scan (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **A panel of its own, "Payment checks",** after the account recovery, shown when a scan kept the facts
+  of the honest payment. It says whether the payment went through, the two halves of the proof, what the
+  stand-in's own record shows of the calls, and that no weakness was looked for.
+- **One set of words for the step and the panel.** The summary of the step and the panel both take them
+  from `paymentFlowWords`, so the two cannot say different things.
+- **Of the card, the last four digits only,** as in the facts the proxy hands back.
+
+### What was built
+
+- `lib/scan/payment-flow-sentences.ts` (the words, pure), `components/scans/payment-flow-results.tsx` (the
+  panel), and the panel on `app/(app)/scans/[id]/page.tsx`. The step `payment-flow` takes its summary from
+  the same words.
+- A scan on a disposable target with payment checks and no approval now says "Not approved" under
+  Changes, as it already did for the write tests, the recovery check and the templates.
+
+### How it was proven
+
+- `tests/unit/payment-flow-words.test.ts`, 3 tests: the words of a payment that went through and of one
+  that did not, and that no more of a card than four digits is in them.
+- `tests/e2e/phase6b-payment-settings.spec.ts`, with the worker and real containers, 3 passed. On the page
+  of the scan the panel names the stand-in, the card ending 4444 and 150.00 ZAR, both halves of the proof
+  and one call each of the application and a payer, and holds no card number.
+
+### What it still cannot do
+
+- **A retest does not run the payment checks,** so the panel shows only on a scan.

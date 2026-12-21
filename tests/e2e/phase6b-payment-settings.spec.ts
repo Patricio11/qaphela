@@ -248,6 +248,16 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   expect(await query("select 1 from observations where scan_id = $1 and tool = 'payment-flow'", [scanId])).toEqual([]);
   const [{ flow } = { flow: null }] = await query<{ flow: { worked: boolean; baseline: object; standIn: object } | null }>("select summary->'paymentFlow' as flow from scans where id = $1", [scanId]);
   expect(flow).toMatchObject({ worked: true, baseline: { amount: 15000, currency: "ZAR", cardLast4: "4444", messageStatus: 200 }, standIn: { merchant: 1, payer: 1, messages: 1 } });
+  // The same on the page of the scan, in a panel of its own.
+  await page.reload();
+  const panel = page.getByRole("region", { name: "Payment checks" });
+  await expect(panel).toContainText(`at the stand-in provider http://${SERVICE}:8080 with a published test card`);
+  await expect(panel).toContainText("the test card that ends in 4444, 150.00 ZAR");
+  await expect(panel.getByRole("list", { name: "The proof" })).toContainText("The buyer read the order back as paid.");
+  await expect(panel).toContainText("1 call of the application, 1 call of a payer and 1 message to the application");
+  await expect(panel).toContainText("reports no finding");
+  expect((await panel.innerText()).replace(/[\s-]/g, "")).not.toContain("5555555555554444");
+  await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
 
   // The second half of the proof, from the stand-in itself: one payment, paid, and one message that the shop took.
   const record = JSON.parse(docker("exec", PROVIDER, "node", "-e", `fetch("http://127.0.0.1:8080/_standin/record", { headers: { "x-standin-control": "${CONTROL}" } }).then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { payments: object[]; deliveries: object[]; calls: { as: string; path: string }[] };

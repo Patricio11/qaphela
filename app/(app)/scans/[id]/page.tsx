@@ -6,6 +6,7 @@ import { FindingList } from "@/components/findings/finding-list";
 import { CanaryList } from "@/components/scans/canary-list";
 import { ChangeList, RequestGroups } from "@/components/scans/change-list";
 import { ScanLive } from "@/components/scans/scan-live";
+import { PaymentFlowResults } from "@/components/scans/payment-flow-results";
 import { RecoveryResults, WriteResults } from "@/components/scans/write-results";
 import { SiteMap } from "@/components/scans/site-map";
 import { AllowPlaceDialog } from "@/components/scans/allow-place";
@@ -151,6 +152,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
         {scan.summary?.writeTests?.length ? <WriteResults rows={scan.summary.writeTests} /> : null}
         {canaries.length > 0 ? <CanaryList canaries={canaries} /> : null}
         {scan.summary?.recovery ? <RecoveryResults facts={scan.summary.recovery} /> : null}
+        {scan.summary?.paymentFlow ? <PaymentFlowResults facts={scan.summary.paymentFlow} provider={scan.config.paymentFlow?.provider ?? null} /> : null}
 
         {ended && siteMap.length > 0 ? (
           <Panel aria-label="Site map">
@@ -194,7 +196,7 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                   ) : null}
                 </dd>
               </>
-            ) : snapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.changeTemplates?.length) ? (
+            ) : snapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.paymentFlow || scan.config.changeTemplates?.length) ? (
               <>
                 <dt className="text-ink-3">Changes</dt>
                 <dd>Not approved, so this scan ran no test that changes something.</dd>
