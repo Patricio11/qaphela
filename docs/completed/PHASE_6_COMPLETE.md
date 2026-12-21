@@ -81,4 +81,3 @@ is left. The record of each part as it was built, with what was decided and how 
 - **A case that held is not told to the ledger as "no effect seen".** Its change stays at "response received".
 - **`npm run images:build` stops at the nuclei image on this computer,** because `classify.awk` is checked out
   with Windows line ends. The image from 2026-12-15 is unchanged and is what runs.
-- **Not merged.** The branch `phase-6` is not in `main`.
