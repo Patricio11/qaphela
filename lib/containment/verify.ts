@@ -120,12 +120,16 @@ export interface Asked {
 /** The whole check: what Docker says, the probes, and what Docker says after them. Never throws: what cannot be checked is not contained. */
 export async function verifyContainment(docker: Docker, asked: Asked): Promise<Containment> {
   const without = new Set(asked.own ?? []);
-  const answer = (found: Pick<Containment, "group" | "checks" | "fingerprint">): Containment => ({ ok: found.fingerprint !== null && found.checks.every((one) => one.ok), at: asked.now.toISOString(), container: asked.container, ...found });
+  const answer = (found: Pick<Containment, "group" | "names" | "checks" | "fingerprint">): Containment => ({ ok: found.fingerprint !== null && found.checks.every((one) => one.ok), at: asked.now.toISOString(), container: asked.container, ...found });
   try {
     const before = judge(await readFacts(docker, without), asked);
     const group = before.group.map((one) => one.name);
+    // A name that two containers of the group answer to says nothing about which one is meant, so it is no name of either.
+    const taken = new Map<string, Set<string>>();
+    for (const one of before.group) for (const at of Object.values(one.networks)) for (const name of at.names) taken.set(name.toLowerCase(), (taken.get(name.toLowerCase()) ?? new Set()).add(one.name));
+    const names = Object.fromEntries([...taken].flatMap(([name, by]) => (by.size === 1 ? [[name, [...by][0] ?? ""]] : [])).sort(([a = ""], [b = ""]) => (a < b ? -1 : 1)));
     // Nothing is started inside the network of something that is not contained by what Docker says already.
-    if (before.fingerprint === null || before.checks.some((one) => !one.ok)) return answer({ checks: before.checks, fingerprint: before.fingerprint, group });
+    if (before.fingerprint === null || before.checks.some((one) => !one.ok)) return answer({ checks: before.checks, fingerprint: before.fingerprint, group, names });
 
     const bridge = await docker.getNetwork("bridge").inspect().catch(missing);
     const docker0 = ((bridge?.IPAM?.Config ?? []) as { Gateway?: string }[]).flatMap((one) => (one.Gateway ? [one.Gateway] : []));
@@ -143,7 +147,7 @@ export async function verifyContainment(docker: Docker, asked: Asked): Promise<C
     const after = judge(await readFacts(docker, without), asked);
     const same = after.fingerprint === before.fingerprint;
     const last = { id: "same" as const, ok: same, detail: same ? "Docker said the same before and after." : "A container, a network or a volume changed in between. Check again." };
-    return answer({ group, fingerprint: before.fingerprint, checks: [...before.checks, ...judgeProbes(control, inside), last] });
+    return answer({ group, names, fingerprint: before.fingerprint, checks: [...before.checks, ...judgeProbes(control, inside), last] });
   } catch (error) {
     console.error("[containment]", error);
     return answer({ group: [], fingerprint: null, checks: [{ id: "container", ok: false, detail: "Docker could not be asked. Start Docker, then check again." }] });

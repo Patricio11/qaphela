@@ -129,6 +129,15 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
         </dd>
       </dl>
       <OfferedTests tests={offer.tests} />
+      {offer.notRun?.length ? (
+        <ul aria-label="What will not run" className="rounded-panel border border-rule-strong px-4 py-3 text-[13px] text-ink-2">
+          {offer.notRun.map((one) => (
+            <li key={one.name} className="break-words">
+              <span className="font-medium text-ink">{one.name}.</span> {one.why}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <details>
         <summary className="cursor-pointer text-ink-2">What was checked</summary>
         <ul className="mt-1 text-[13px] text-ink-2">

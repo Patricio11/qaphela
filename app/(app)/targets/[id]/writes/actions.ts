@@ -7,6 +7,7 @@ import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { systemClock } from "@/lib/clock";
 import { MAX_SPEC_BYTES } from "@/lib/writes/limits";
+import { confirmPayment, removePayment } from "@/lib/writes/payment";
 import { fromOpenApi, SpecError } from "@/lib/writes/proposals";
 import { confirmRecovery, removeRecovery } from "@/lib/writes/recovery";
 import { confirmRecipe, propose, proposeFromTraffic, removeRecipe } from "@/lib/writes/store";
@@ -69,6 +70,38 @@ const Recovery = z.object({
   tokenName: Text,
 });
 
+const Payment = z.object({
+  provider: Text,
+  card: Text,
+  ownerId: Text,
+  otherId: Text,
+  currency: Text,
+  orderPath: Text,
+  orderType: Text,
+  orderFields: Text,
+  orderIdField: Text,
+  amountField: Text,
+  currencyField: Text,
+  payPath: Text,
+  payUrlField: Text,
+  readPath: Text,
+  statusField: Text,
+  paidValue: Text,
+  webhookPath: Text,
+  returnPath: Text,
+  walletPath: Text,
+  walletField: Text,
+  voucherIssuePath: Text,
+  voucherCodeField: Text,
+  voucherRedeemPath: Text,
+  voucherRedeemType: Text,
+  voucherRedeemFields: Text,
+  refundPath: Text,
+  cancelPath: Text,
+});
+/** Entered apart from the settings, sent once, and never sent back. Both empty: keep the saved ones. */
+const Secrets = z.object({ webhookSecret: z.string().max(1000), controlToken: z.string().max(1000) });
+
 type Proposed = ActionResult<{ added: number; known: number }>;
 
 /** Look through the imported requests for ones that make a record. Nothing is sent. */
@@ -115,6 +148,30 @@ export async function confirmRecoveryAction(targetId: string, input: z.input<typ
     const parsed = Recovery.safeParse(input);
     if (!Id.safeParse(targetId).success || !parsed.success) return { ok: false, error: "The settings could not be read." };
     const result = await confirmRecovery(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID }, parsed.data, confirmed === true);
+    revalidatePath(`/targets/${targetId}/writes`);
+    return result;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Nothing of the secrets is in the answer, also when something is wrong with them: only which field, and why. */
+export async function confirmPaymentAction(targetId: string, input: z.input<typeof Payment>, secrets: z.input<typeof Secrets>, confirmed: boolean): Promise<ActionResult> {
+  try {
+    const [parsed, given] = [Payment.safeParse(input), Secrets.safeParse(secrets)];
+    if (!Id.safeParse(targetId).success || !parsed.success || !given.success) return { ok: false, error: "The settings could not be read." };
+    const result = await confirmPayment(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID }, parsed.data, given.data, confirmed === true);
+    revalidatePath(`/targets/${targetId}/writes`);
+    return result;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function removePaymentAction(targetId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    const result = await removePayment(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID });
     revalidatePath(`/targets/${targetId}/writes`);
     return result;
   } catch (error) {

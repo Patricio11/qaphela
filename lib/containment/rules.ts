@@ -64,6 +64,11 @@ export interface Containment {
   container: string;
   /** Everything that shares a network with it, itself included. */
   group: string[];
+  /**
+   * Every name that a container of the group answers to on a network of the group, a name that Docker Compose
+   * gave it included, and which container that is. Absent on a check from before 2026-12-21.
+   */
+  names?: Record<string, string>;
   checks: Check[];
   /** Of everything that was judged. Another one means that something changed. Null when there was nothing to judge. */
   fingerprint: string | null;

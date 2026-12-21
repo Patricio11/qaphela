@@ -55,13 +55,13 @@ export function recoveryProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">
 }
 
 /** With the keys in order: the database does not keep theirs. */
-const canonical = (value: unknown): string =>
+export const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, one: unknown) => (one && typeof one === "object" && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one));
 
 export type WritePermission = { ok: true; writes: WriteConfig & { origin: string } } | { ok: false; reason: string };
 
 /** What has changed about the target since the scan was queued, or null. */
-function targetProblem(snapshot: TargetSnapshot, target: WriteTarget | null): string | null {
+export function targetProblem(snapshot: TargetSnapshot, target: WriteTarget | null): string | null {
   if (!snapshot.disposable) return "The target was not marked as disposable when the scan was queued.";
   if (!target) return "The target has been removed.";
   const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt) });

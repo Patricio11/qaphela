@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { Scope } from "@/lib/scope";
+import type { PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig } from "@/scanner-images/egress-proxy/recovery-rules";
 import { type ApprovalInput, VALID_MINUTES } from "./approval-words";
@@ -21,11 +22,17 @@ export interface ChangePlan {
   recovery: RecoveryConfig | null;
   /** nuclei templates that make something new, or change what is there. Each with its class, the hash of its file and the words that were shown. */
   templates: ChangeTemplate[];
+  /**
+   * The payment checks (Phase 6B): their settings, and when those and the secrets of the stand-in were last saved.
+   * No secret is here. Saving either again is another question, and takes a new yes. Absent or null: none.
+   */
+  payment?: { settings: PaymentFlowConfig; savedAt: string } | null;
 }
 
-export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery, templates }: ChangePlan): string =>
+/** A plan without payment checks gives the digest it gave before there were any. */
+export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery, templates, payment }: ChangePlan): string =>
   createHash("sha256")
-    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)), templates: [...templates].sort((a, b) => (a.path < b.path ? -1 : 1)) }))
+    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)), templates: [...templates].sort((a, b) => (a.path < b.path ? -1 : 1)), ...(payment ? { payment } : {}) }))
     .digest("hex");
 
 export interface ChangeApproval {
@@ -46,12 +53,27 @@ export function containmentProblem(containerName: string | null, known: Containm
   return now.getTime() - new Date(known.at).getTime() > VALID_MINUTES * 60_000 ? `the check of the containment is older than ${VALID_MINUTES} minutes` : null;
 }
 
+/**
+ * The same for the payment checks, which ask for more: the stand-in provider has to be in the group that was
+ * checked, by the name of its container. So what the target calls a provider cannot be a real one.
+ */
+export function paymentContainmentProblem(config: Pick<PaymentFlowConfig, "provider">, containerName: string | null, known: Containment | null, now: Date): string | null {
+  const problem = containmentProblem(containerName, known, now);
+  if (problem) return problem;
+  const host = URL.canParse(config.provider) ? new URL(config.provider).hostname.toLowerCase() : "";
+  // By the name of its container, or by another name it answers to on a network of the group, as Docker Compose gives one.
+  const container = known?.group.find((name) => name.toLowerCase() === host) ?? known?.names?.[host];
+  if (host === "" || container === undefined || !known?.group.includes(container)) return `the stand-in provider ${host || "of the payment checks"} is not a container on a network of the target. Start it beside the target, and check the containment again`;
+  return container === containerName ? "the stand-in provider is the target itself" : null;
+}
+
 /** Turn a yes into an approval, or say why it does not count. */
 export function approve(input: ApprovalInput, now: { at: Date; by: string; plan: ChangePlan; containment: Containment | null }): { ok: true; value: ChangeApproval } | { ok: false; error: string } {
+  // The payment checks ask for more of the containment. Where that is missing they are not run, and the yes still counts for the rest (check.ts, run-scan.ts).
   const problem = containmentProblem(now.plan.containerName, now.containment, now.at);
   if (problem || !now.containment?.fingerprint || !now.plan.containerName) return { ok: false, error: `The changes were not approved: ${problem}.` };
   if (input.noRealData !== true || input.approved !== true) return { ok: false, error: "The changes were not approved: both boxes have to be ticked." };
-  if (input.plan !== planDigest(now.plan) || input.fingerprint !== now.containment.fingerprint) return { ok: false, error: "The target, its recipes, its templates or its container changed after this was shown. Open it again and read what is there now." };
+  if (input.plan !== planDigest(now.plan) || input.fingerprint !== now.containment.fingerprint) return { ok: false, error: "The target, its recipes, its payment checks, its templates or its container changed after this was shown. Open it again and read what is there now." };
   return {
     ok: true,
     value: { at: now.at.toISOString(), endsAt: new Date(now.at.getTime() + VALID_MINUTES * 60_000).toISOString(), by: now.by, container: now.plan.containerName, plan: input.plan, fingerprint: input.fingerprint },

@@ -18,6 +18,7 @@ import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
+import { paymentFlowStep } from "./tools/payment-flow";
 import { recoveryStep } from "./tools/recovery";
 import { routeChecksStep } from "./tools/routes";
 import { opengrepStep } from "./tools/sast";
@@ -108,7 +109,7 @@ export interface PlannedStep extends StepPlan {
  * confirmed something for them on a disposable target, and only then. So are the templates that make something
  * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
-export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
   // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
   // It signs in only as the people it names. A recipe, the recovery check or a template is passed on only for a step
   // that the retest names: a retest of a step that reads changes nothing, whatever else its configuration holds.
@@ -135,12 +136,14 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   // After everything that reads, so no test record is ever crawled or compared, and before the sessions are tested.
   const writes: PlannedStep[] = config.writeRecipes?.length ? [{ tool: "writes", title: "Write tests: try to change records that this scan makes", imageRef: IMAGES.egressProxy.ref, critical: false, run: writesStep }] : [];
   const recovery: PlannedStep[] = config.recovery ? [{ tool: "recovery", title: "Test the password recovery of the throwaway account", imageRef: IMAGES.egressProxy.ref, critical: false, run: recoveryStep }] : [];
+  // Only where a person confirmed its settings on a disposable target. After the write tests, so that no order of it is among what they read.
+  const paymentFlow: PlannedStep[] = config.paymentFlow ? [{ tool: "payment-flow", title: "Payment checks: pay at the stand-in provider and try to be marked as paid without paying", imageRef: IMAGES.egressProxy.ref, critical: false, run: paymentFlowStep }] : [];
   const templates: PlannedStep[] = config.changeTemplates?.length ? [{ tool: "change-templates", title: "Run the approved nuclei templates that change the target", imageRef: IMAGES.nuclei.ref, critical: false, run: changeTemplatesStep }] : [];
   const payment: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "payment-pages", title: "List the scripts of the payment pages, and what changed since the last scan", imageRef: IMAGES.egressProxy.ref, critical: false, run: paymentPagesStep }] : [];
   const exposure: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "exposure", title: "Look at what a visitor is handed for personal, financial, credential and internal information", imageRef: IMAGES.egressProxy.ref, critical: false, run: exposureStep }] : [];
   // After every scanner: it tests again what they reported. Before the templates that change the target.
   const verify: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "verify", title: "Test again, by a second method, what the scanners reported", imageRef: IMAGES.katana.ref, critical: false, run: verifyStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...writes, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
+  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...writes, ...paymentFlow, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
 }
 
 /** The tools of the steps a retest keeps of a scan's plan. No crawl when it only reads the source. */

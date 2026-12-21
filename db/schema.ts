@@ -48,6 +48,7 @@ import type { WriteRow } from "@/lib/engine/write-tests";
 import type { Scope } from "@/lib/scope";
 import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
+import type { PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import type { RecoveryConfig, RecoveryFacts } from "@/scanner-images/egress-proxy/recovery-rules";
 
 /**
@@ -233,7 +234,7 @@ export type IdentityRef = { id: string; label: string; role: string };
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
 /** `approval`: a person's yes to the changes of this one scan. Without it the scan only reads, whatever else is there. */
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, the steps that are run too because those work from them, the labels of the identities it signs in as, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; also?: string[]; signIn?: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
+export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; /** The settings of the payment checks, as a person confirmed them. Never a secret of the stand-in. */ paymentFlow?: PaymentFlowConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, the steps that are run too because those work from them, the labels of the identities it signs in as, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; also?: string[]; signIn?: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 /** `requestBudget`: the limit the scan was queued with. Absent on scans from before there was one. */
 export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string; requestBudget?: number };
@@ -502,6 +503,25 @@ export const recoveryChecks = pgTable("recovery_checks", {
   settings: jsonb("settings").$type<RecoveryConfig>().notNull(),
   /** The identity whose way of signing in was copied. */
   identityId: uuid("identity_id").references(() => scanIdentities.id, { onDelete: "set null" }),
+  confirmedAt: at("confirmed_at"),
+  confirmedBy: uuid("confirmed_by").references(() => users.id),
+  createdAt: at("created_at").notNull(),
+  updatedAt: at("updated_at").notNull(),
+});
+
+/**
+ * How the payment checks of a target are run (Phase 6B). One per target, and nothing is sent until a person
+ * confirmed it. `settings` holds no secret. The two secrets of the stand-in provider are encrypted with the
+ * vault (lib/writes/payment-secrets.ts) and are never selected outside the worker.
+ */
+export const paymentChecks = pgTable("payment_checks", {
+  targetId: uuid("target_id").primaryKey().references(() => targets.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  settings: jsonb("settings").$type<PaymentFlowConfig>().notNull(),
+  /** `v1:` and the ciphertext. What the stand-in signs its messages with. */
+  webhookSecret: text("webhook_secret").notNull(),
+  /** `v1:` and the ciphertext. What opens the stand-in's record of calls. */
+  controlToken: text("control_token").notNull(),
   confirmedAt: at("confirmed_at"),
   confirmedBy: uuid("confirmed_by").references(() => users.id),
   createdAt: at("created_at").notNull(),

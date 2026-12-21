@@ -1,0 +1,280 @@
+import { expect, test } from "@playwright/test";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import * as schema from "@/db/schema";
+import { LOCAL_USER_ID } from "@/db/seed";
+import { systemClock } from "@/lib/clock";
+import { IMAGES } from "@/lib/docker/images";
+import { saveIdentity } from "@/lib/identities/store";
+import { paymentSecretsOf } from "@/lib/writes/payment";
+import { PAY_USERS } from "../fixtures/pay-app.mjs";
+import { ContainedGroup, docker } from "./contained";
+import { checkContainment, createProject, leftovers, query, registerTarget, removeProject, scanStatus, useProject } from "./helpers";
+
+/**
+ * Phase 6B, the settings of the payment checks through the interface, with real containers: the stand-in
+ * provider under the name a Compose file would give it, and the fixed copy of the shop beside it, on a network
+ * that leads nowhere. What is proven here is everything in front of the checks: what the form takes and
+ * refuses, how the two secrets are kept, what a person is asked before a scan, and that the step says that the
+ * checks themselves are not built and sends nothing. The second and third test need the worker.
+ */
+
+const SHOTS = "screenshots/phase-6";
+const PROJECT = "E2E Phase 6B payment settings";
+const NAME = "Wren shop";
+const GROUP = new ContainedGroup("qaphela-e2e-payset-net");
+const SHOP = "qaphela-e2e-payset-shop";
+const PROVIDER = "qaphela-e2e-payset-provider-1";
+/** The name of the service, as Docker Compose gives one: an alias on the network, and not the name of the container. */
+const SERVICE = "provider";
+const BASE = `http://${SHOP}:8080`;
+const KEY = "key-of-the-merchant-0002";
+const SECRET = "secret-for-messages-0002";
+const CONTROL = "control-token-qaphela-02";
+
+const targetOf = async () => (await query<{ id: string; project: string }>("select t.id, t.project_id as project from targets t join projects p on p.id = t.project_id where p.name = $1", [PROJECT]))[0] ?? { id: "", project: "" };
+const rowOf = async () => (await query<{ settings: schema.ScanConfig["paymentFlow"]; webhook_secret: string; control_token: string; updated_at: Date }>("select c.settings, c.webhook_secret, c.control_token, c.updated_at from payment_checks c join projects p on p.id = c.project_id where p.name = $1", [PROJECT]))[0];
+const audited = async (action: string) => (await query<{ detail: Record<string, unknown> }>("select a.detail from audit_log a join projects p on p.id = a.project_id where p.name = $1 and a.action = $2 order by a.at", [PROJECT, action])).map((row) => row.detail);
+/** Everything that is stored for the project, as text, to look for a secret in. */
+const everythingStored = async () => {
+  const tables = ["targets", "payment_checks", "scans", "scan_steps", "audit_log"];
+  const rows = await Promise.all(tables.map((table) => query(`select t.* from ${table} t join projects p on p.id = t.project_id where p.name = $1`, [PROJECT])));
+  const logs = await query("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id join scans c on c.id = s.scan_id join projects p on p.id = c.project_id where p.name = $1", [PROJECT]);
+  return JSON.stringify([rows, logs]);
+};
+
+test.describe.configure({ mode: "serial" });
+test.beforeAll(() => {
+  GROUP.start();
+  GROUP.run(PROVIDER, ["--network-alias", SERVICE, "-e", `STANDIN_API_KEY=${KEY}`, "-e", `STANDIN_WEBHOOK_SECRET=${SECRET}`, "-e", `STANDIN_CONTROL_TOKEN=${CONTROL}`, "-e", `STANDIN_PUBLIC_URL=http://${SERVICE}:8080`], IMAGES.payStandIn.ref);
+  GROUP.fixture(SHOP, "contained-pay-app.mjs", "8080", JSON.stringify({ fixed: true, publicUrl: BASE, provider: { url: `http://${SERVICE}:8080`, key: KEY, secret: SECRET } }));
+});
+test.beforeEach(async ({ context }) => useProject(context, PROJECT));
+test.afterAll(async () => {
+  GROUP.stop();
+  await removeProject(PROJECT);
+});
+
+test("the settings are confirmed through the form, which takes no real card, no real provider and shows no secret again", async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  await removeProject(PROJECT);
+  await createProject(page, PROJECT);
+  await registerTarget(page, { name: NAME, baseUrl: BASE, profile: "Recon" });
+  const { id, project } = await targetOf();
+
+  // Not disposable, and no container named: the checks cannot even be set up.
+  await page.goto(`/targets/${id}/writes`);
+  const panel = page.getByRole("region", { name: "Payment checks" });
+  await expect(panel).toContainText("Not set up.");
+  await expect(panel).toContainText("The target is not marked as disposable.");
+  await expect(panel.getByRole("button", { name: "Set up payment checks" })).toHaveCount(0);
+
+  await page.goto("/targets");
+  await page.getByRole("button", { name: `Edit target ${NAME}` }).click();
+  await page.getByRole("dialog").getByLabel("Docker container (optional)").fill(SHOP);
+  await page.getByRole("dialog").getByRole("checkbox", { name: /holds only test data/ }).check();
+  await page.getByRole("button", { name: "Save target" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // Disposable now, and nobody to buy yet.
+  await page.goto(`/targets/${id}/writes`);
+  await expect(panel).toContainText("Add an identity first");
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const db = drizzle(pool, { schema });
+  for (const [label, user] of Object.entries(PAY_USERS)) {
+    const saved = await saveIdentity(db, systemClock, {
+      targetId: id,
+      userId: LOCAL_USER_ID,
+      input: { label, role: "user", kind: "json", username: label, loginPath: "/api/login", usernameField: "email", passwordField: "password", tokenField: "token", otp: false, otpSecret: "", otpField: "", otpPath: "", headerName: "", secret: user.password, checkPath: "/api/me", checkText: "", avoidPaths: "", logoutPath: "", logoutMethod: "", markers: "", enabled: true, testAccount: true },
+    });
+    expect(saved.ok, JSON.stringify(saved)).toBe(true);
+  }
+
+  await page.reload();
+  await panel.getByRole("button", { name: "Set up payment checks" }).click();
+  const dialog = page.getByRole("dialog", { name: "Payment checks" });
+  const confirm = dialog.getByRole("button", { name: "Confirm payment checks" });
+  const fill = async (fields: Record<string, string>) => {
+    for (const [label, value] of Object.entries(fields)) await dialog.getByLabel(label, { exact: true }).fill(value);
+  };
+  // Only the two published numbers that pay can be chosen at all.
+  await dialog.getByRole("combobox", { name: "Test card for the honest payment" }).click();
+  await expect(page.getByRole("option")).toHaveText(["4242 4242 4242 4242 (test card, pays)", "5555 5555 5555 4444 (test card, pays)"]);
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("combobox", { name: "Tries the buyer's order as" }).click();
+  await page.getByRole("option", { name: "bob" }).click();
+  await fill({
+    Currency: "ZAR",
+    "Make an order: POST to": "/api/orders",
+    "Make an order: fields": '{"sku": "basic"}',
+    "Amount field (optional)": "amount",
+    "Currency field (optional)": "currency",
+    "Ask to pay: POST to": "/api/orders/{order}/pay",
+    "Read the order: GET": "/api/orders/{order}",
+    "The provider's messages arrive at": "/webhooks/provider",
+    "Return page (optional)": "/orders/{order}/return",
+    "Balance: GET (optional)": "/api/wallet",
+    "Ask for a voucher: POST to (optional)": "/api/vouchers/issue",
+    "Refund an order: POST to (optional)": "/api/orders/{order}/refund",
+    "Cancel an order: POST to (optional)": "/api/orders/{order}/cancel",
+  });
+  await fill({ "Use a voucher: POST to": "/api/vouchers/redeem" });
+  await dialog.getByRole("checkbox").check();
+
+  // A real provider, by any name with a dot, and this computer: refused, whatever else is right.
+  for (const provider of ["https://api.stripe.com", "http://sandbox.payfast.co.za", "http://localhost:8080"]) {
+    await fill({ "Stand-in provider": provider, "Secret for the messages": SECRET, "Token for the record": CONTROL });
+    await dialog.getByRole("checkbox").check();
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toContainText(/named as a container beside the target|Enter the stand-in provider as http/);
+  }
+  await fill({ "Stand-in provider": `http://${SERVICE}:8080` });
+
+  // A card number as the value of a field is refused, also a test number.
+  await fill({ "Make an order: fields": '{"sku": "basic", "note": "4111 1111 1111 1111"}' });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("could be a card number");
+  await fill({ "Make an order: fields": '{"sku": "basic"}' });
+
+  // The secrets: too short, the same twice, and what is said about them never repeats them.
+  await fill({ "Secret for the messages": "tooshort-secret", "Token for the record": CONTROL });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toContainText("enter at least 16 characters");
+  await fill({ "Secret for the messages": SECRET, "Token for the record": SECRET });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toContainText("has to be another value than the secret for the messages");
+  await fill({ "Token for the record": CONTROL });
+  // Changing anything takes the tick away, and without it nothing is saved.
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await confirm.click();
+  await expect(dialog).toContainText("Tick the box to confirm");
+  expect(await rowOf()).toBeUndefined();
+  for (const name of ["Secret for the messages", "Token for the record"]) await expect(dialog.getByLabel(name, { exact: true })).toHaveAttribute("type", "password");
+  await page.screenshot({ path: `${SHOTS}/p6b-payment-form.png` });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+
+  await expect(panel.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(panel).toContainText("Saved, encrypted. They are not shown.");
+  await expect(panel).toContainText("Ends in 4242");
+  await expect(panel).toContainText("bob tries the order");
+  // The containment was never checked, and the page says what a scan would do about that.
+  await expect(panel).toContainText("A scan started now would not run them: containment is not checked.");
+  await expect(panel).toContainText("The checks themselves are not built yet.");
+  await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
+
+  // Stored: the settings without a secret, and the two secrets as ciphertext that opens for this target and this stand-in.
+  const row = await rowOf();
+  expect(row?.settings).toMatchObject({ provider: `http://${SERVICE}:8080`, card: "4242424242424242", currency: "ZAR", webhook: "/webhooks/provider", voucher: { redeem: { fields: { code: "{code}" } } } });
+  expect(row?.webhook_secret).toMatch(/^v1:/);
+  expect(row?.control_token).toMatch(/^v1:/);
+  expect(await paymentSecretsOf(db, id)).toEqual({ webhookSecret: SECRET, controlToken: CONTROL });
+  for (const secret of [SECRET, CONTROL, KEY]) {
+    expect(await everythingStored()).not.toContain(secret);
+    expect(await page.content()).not.toContain(secret);
+  }
+  expect(await audited("payment_check.confirmed")).toEqual([expect.objectContaining({ provider: `http://${SERVICE}:8080`, cardLast4: "4242", secretsReplaced: true })]);
+  expect(JSON.stringify(await audited("payment_check.confirmed"))).not.toContain("4242424242424242");
+
+  // Opened again: the secrets are not filled in, and left empty they stay as they are. A change of the settings is saved.
+  await panel.getByRole("button", { name: "Edit payment checks" }).click();
+  for (const name of ["Secret for the messages", "Token for the record"]) await expect(dialog.getByLabel(name, { exact: true })).toHaveValue("");
+  await expect(dialog.getByLabel("Stand-in provider", { exact: true })).toHaveValue(`http://${SERVICE}:8080`);
+  await dialog.getByRole("combobox", { name: "Test card for the honest payment" }).click();
+  await page.getByRole("option", { name: /^5555/ }).click();
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(panel).toContainText("Ends in 4444");
+  const again = await rowOf();
+  expect(again?.webhook_secret).toBe(row?.webhook_secret);
+  expect(again?.updated_at.getTime()).toBeGreaterThan(row?.updated_at.getTime() ?? 0);
+  expect(await paymentSecretsOf(db, id)).toEqual({ webhookSecret: SECRET, controlToken: CONTROL });
+  expect((await audited("payment_check.confirmed")).at(-1)).toMatchObject({ cardLast4: "4444", secretsReplaced: false });
+
+  // Another address of the stand-in: the saved secrets are bound to the old one, and have to be entered again.
+  await panel.getByRole("button", { name: "Edit payment checks" }).click();
+  await fill({ "Stand-in provider": `http://${PROVIDER}:8080` });
+  await dialog.getByRole("checkbox").check();
+  await confirm.click();
+  await expect(dialog).toContainText("The address of the stand-in changed, so its secrets have to be entered again.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect((await rowOf())?.settings?.provider).toBe(`http://${SERVICE}:8080`);
+  expect(project).not.toBe("");
+  await pool.end();
+});
+
+test("a scan asks for the payment checks only once the stand-in is in a containment that was checked", async ({ page }) => {
+  test.setTimeout(8 * 60_000);
+  const { id } = await targetOf();
+  // Nothing else is confirmed on this target, and the containment is not checked: there is nothing to approve, and the page says why.
+  await page.goto(`/targets/${id}`);
+  await expect(page.getByText("It only reads: containment is not checked.")).toBeVisible();
+
+  await checkContainment(page, id, "Verified");
+  const [target] = await query<{ containment: { group: string[]; names?: Record<string, string> } }>("select containment from targets where id = $1", [id]);
+  expect(target?.containment.group).toEqual([PROVIDER, SHOP]);
+  // The name of the service leads to the container of the stand-in, which is how the settings name it.
+  expect(target?.containment.names?.[SERVICE]).toBe(PROVIDER);
+
+  await page.goto(`/targets/${id}/writes`);
+  await expect(page.getByRole("region", { name: "Payment checks" })).not.toContainText("A scan started now would not run them");
+
+  await page.goto(`/targets/${id}`);
+  await page.getByRole("button", { name: `Scan ${NAME}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "This scan can change the target" });
+  const tests = dialog.getByRole("list", { name: "Tests that change something" });
+  await expect(tests).toContainText("Payment checks");
+  await expect(tests).toContainText(`at the stand-in provider http://${SERVICE}:8080, with the test card that ends in 4444`);
+  await expect(tests).toContainText("No real card is used and no real money moves.");
+  await expect(dialog.getByRole("list", { name: "What will not run" })).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/p6b-payment-offer.png` });
+  for (const box of await dialog.getByRole("checkbox").all()) await box.check();
+  await dialog.getByRole("button", { name: "Run these tests" }).click();
+  await expect(page).toHaveURL(/\/scans\/[0-9a-f-]{36}$/);
+  const scanId = page.url().split("/").pop() ?? "";
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 6 * 60_000 });
+
+  // Allowed, and then nothing is sent: the checks themselves are not built, and the step says exactly that.
+  const [step] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'payment-flow'", [scanId]);
+  expect(step?.status).toBe("skipped");
+  expect(step?.summary).toContain("Not built yet");
+  const log = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'egress-proxy'", [scanId])).map((row) => row.line).join("\n");
+  expect(log).toContain(`Payment checks: allowed, with the stand-in provider at http://${SERVICE}:8080 on the network of the target.`);
+  expect(await query("select 1 from observations where scan_id = $1 and tool = 'payment-flow'", [scanId])).toEqual([]);
+  // Nothing of it reached the stand-in or the shop's orders: no payment was made.
+  const record = JSON.parse(docker("exec", PROVIDER, "node", "-e", `fetch("http://127.0.0.1:8080/_standin/record", { headers: { "x-standin-control": "${CONTROL}" } }).then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { payments: unknown[]; calls: { as: string }[] };
+  expect(record.payments).toEqual([]);
+  expect(record.calls.filter((one) => one.as !== "control")).toEqual([]);
+
+  const [approved] = (await audited("scan.changes_approved")).slice(-1);
+  expect(approved).toMatchObject({ container: SHOP, paymentChecks: { provider: `http://${SERVICE}:8080` }, noRealData: true });
+  for (const secret of [SECRET, CONTROL]) expect(await everythingStored()).not.toContain(secret);
+  expect(leftovers()).toBe("");
+});
+
+test("without the stand-in on the network the payment checks are left out, and say so, in the offer and in the scan", async ({ page }) => {
+  test.setTimeout(8 * 60_000);
+  const { id } = await targetOf();
+  // The stand-in is gone. What the shop calls a provider now leads nowhere, and could be anything.
+  docker("rm", "-f", PROVIDER);
+  await checkContainment(page, id, "Verified");
+  await page.goto(`/targets/${id}/writes`);
+  await expect(page.getByRole("region", { name: "Payment checks" })).toContainText(`A scan started now would not run them: the stand-in provider ${SERVICE} is not a container on a network of the target.`);
+
+  // Nothing else is confirmed here, so there is nothing left to approve, and the scan only reads.
+  await page.goto(`/targets/${id}`);
+  await expect(page.getByText(`It only reads: the stand-in provider ${SERVICE} is not a container on a network of the target.`, { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: `Scan ${NAME}`, exact: true }).click();
+  await expect(page).toHaveURL(/\/scans\/[0-9a-f-]{36}$/);
+  const scanId = page.url().split("/").pop() ?? "";
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 6 * 60_000 });
+  const [step] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'payment-flow'", [scanId]);
+  expect(step?.status).toBe("skipped");
+  expect(step?.summary).toContain("Nobody approved changes for this scan.");
+  expect(leftovers()).toBe("");
+});

@@ -7,12 +7,14 @@ import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
 import { cleanupScan } from "@/lib/docker/run";
 import { type ChangeTemplate, selectChanges } from "@/lib/runners/nuclei-reviewed";
+import { confirmedPayment } from "@/lib/writes/payment";
 import { confirmedRecovery } from "@/lib/writes/recovery";
 import { fullStop } from "@/lib/writes/change-words";
 import { confirmedRecipes } from "@/lib/writes/store";
+import { paymentTests } from "@/scanner-images/egress-proxy/payment-rules";
 import { viewPath } from "@/scanner-images/egress-proxy/recipes";
 import { type RecoveryConfig, waitedMinutes, WRONG_CODES } from "@/scanner-images/egress-proxy/recovery-rules";
-import { type ChangePlan, containmentProblem, planDigest } from "./approval";
+import { type ChangePlan, containmentProblem, paymentContainmentProblem, planDigest } from "./approval";
 import type { Containment } from "./rules";
 import { verifyContainment } from "./verify";
 
@@ -49,8 +51,8 @@ type Target = typeof targets.$inferSelect;
 /** What a scan of this target would change, if a person approves it. */
 export async function changePlanOf(db: Db, target: Target): Promise<ChangePlan> {
   const disposable = target.disposableConfirmedAt !== null;
-  const [recipes, recovery] = await Promise.all([disposable ? confirmedRecipes(db, target.id) : [], disposable ? confirmedRecovery(db, target.id) : null]);
-  return { baseUrl: target.baseUrl, scope: target.scope, containerName: target.containerName, recipes, recovery, templates: disposable ? selectChanges(target.profile) : [] };
+  const [recipes, recovery, payment] = await Promise.all([disposable ? confirmedRecipes(db, target.id) : [], disposable ? confirmedRecovery(db, target.id) : null, disposable ? confirmedPayment(db, target.id) : null]);
+  return { baseUrl: target.baseUrl, scope: target.scope, containerName: target.containerName, recipes, recovery, templates: disposable ? selectChanges(target.profile) : [], ...(payment ? { payment } : {}) };
 }
 
 /** What the dialog shows before a scan that may change something. Plain data, for the browser. */
@@ -64,6 +66,8 @@ export interface ChangeOffer {
   checks: Containment["checks"];
   /** `modifies`: it changes or deletes what is already on the target. It is shown apart, and what it does there is not undone. */
   tests: { name: string; what: string; leaves: string; modifies?: string }[];
+  /** What a person confirmed for this target and this scan will not run, with the reason. The yes is for the rest. */
+  notRun?: { name: string; why: string }[];
 }
 
 export const recoveryLeaves = (recovery: RecoveryConfig): string =>
@@ -81,6 +85,15 @@ export function templateWords(one: ChangeTemplate): Pick<ChangeOffer["tests"][nu
   return { what: `Uses the flaw it looks for, and so makes something new on a target that has it. ${reviewed}`, leaves: `It leaves: ${fullStop(one.leaves)} Qaphela does not remove it.` };
 }
 
+/** What the payment checks do, for the person who approves them. Never a secret, and of the card only its last four digits. */
+export function paymentWords(settings: NonNullable<ChangePlan["payment"]>["settings"]): ChangeOffer["tests"][number] {
+  return {
+    name: "Payment checks",
+    what: `Makes orders and pays for them at the stand-in provider ${settings.provider}, with the test card that ends in ${settings.card.slice(-4)}. No real card is used and no real money moves. It tries: ${paymentTests(settings).join("; ")}.`,
+    leaves: "The orders, payments, refunds and vouchers it makes stay on the target and in the stand-in. Qaphela does not remove them.",
+  };
+}
+
 /**
  * `offer`: ask the person. `why`: there is something to run, and this is why it cannot. Null: there is nothing to run.
  * `steps`: for a retest, the steps it runs. Only their tests are shown, because only they run. The yes is still bound
@@ -88,11 +101,14 @@ export function templateWords(one: ChangeTemplate): Pick<ChangeOffer["tests"][nu
  */
 export async function changeOffer(db: Db, target: Target, now: Date, steps?: string[]): Promise<{ offer: ChangeOffer } | { why: string } | null> {
   const whole = await changePlanOf(db, target);
-  const plan = steps ? { ...whole, recipes: steps.includes("writes") ? whole.recipes : [], recovery: steps.includes("recovery") ? whole.recovery : null, templates: steps.includes("change-templates") ? whole.templates : [] } : whole;
-  if (plan.recipes.length === 0 && !plan.recovery && plan.templates.length === 0) return null;
+  const plan = steps ? { ...whole, recipes: steps.includes("writes") ? whole.recipes : [], recovery: steps.includes("recovery") ? whole.recovery : null, templates: steps.includes("change-templates") ? whole.templates : [], payment: steps.includes("payment-flow") ? whole.payment : null } : whole;
+  if (plan.recipes.length === 0 && !plan.recovery && plan.templates.length === 0 && !plan.payment) return null;
   const why = containmentProblem(target.containerName, target.containment, now);
   const { containment } = target;
   if (why || !containment?.fingerprint) return { why: why ?? "containment is not verified" };
+  // The payment checks ask for more: the stand-in has to be in the group that was checked. Without that they are left out, and said to be.
+  const noPayment = plan.payment ? paymentContainmentProblem(plan.payment.settings, target.containerName, containment, now) : null;
+  if (noPayment && plan.recipes.length === 0 && !plan.recovery && plan.templates.length === 0) return { why: noPayment };
   return {
     offer: {
       plan: planDigest(whole),
@@ -108,12 +124,14 @@ export async function changeOffer(db: Db, target: Target, now: Date, steps?: str
           what: `Creates test records with ${one.create.method} ${one.create.path}${one.create.file ? `, each with a small ${one.create.file.kind} file` : ""}, and tries to read, change and delete them as others.${viewPath(one) ? ` One more record holds a harmless mark for a browser in its text, and its owner loads ${viewPath(one)} in a browser to see whether the page shows the text as text.` : ""}`,
           leaves: one.remove ? "Removes them at the end, and looks whether they are gone." : "Cannot remove them. They stay, and are listed for you.",
         })),
+        ...(plan.payment && !noPayment ? [paymentWords(plan.payment.settings)] : []),
         ...(plan.recovery ? [{ name: "Account recovery", what: `Resets the password of ${[plan.recovery.email, plan.recovery.second].filter(Boolean).join(" and ")}.`, leaves: recoveryLeaves(plan.recovery) }] : []),
         ...plan.templates.map((one) => ({
           name: `nuclei template ${one.id}`,
           ...templateWords(one),
         })),
       ],
+      ...(noPayment ? { notRun: [{ name: "Payment checks", why: `They will not run in this scan: ${noPayment}.` }] } : {}),
     },
   };
 }

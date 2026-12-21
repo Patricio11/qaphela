@@ -404,3 +404,64 @@ Four of these five were taken up after this part was approved. See the next part
   that provider's API. That is not built.
 - **One merchant account for each stand-in.**
 - **The record is kept in memory,** the last 5,000 calls, and is gone when the container stops.
+
+## 6B, everything in front of the payment checks: settings, secrets, where they may run, and the yes for one scan (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **The checks themselves are not built.** The step `payment-flow` is planned where a person confirmed its
+  settings, asks every condition once more, and then says "Not built yet" and sends nothing. It never
+  reports that a payment flow was tested.
+- **Only the three published test card numbers are taken,** the same list as the stand-in has, and a test
+  compares the two. The honest payment needs one that pays. A card number is never the value of a field,
+  not even a test number: the card goes to the stand-in's own page and nowhere else.
+- **The stand-in is named as a container beside the target.** An address, a name with a dot or this
+  computer is refused, because it could be a real provider. A setting called "sandbox" is never asked for.
+- **The target has to be a container that is reached by its name,** marked as disposable, with a containment
+  that Qaphela checked. This is stricter than for the write tests, which may run on this computer.
+- **The stand-in may be named by its Compose service.** The check of the containment now keeps every name
+  that a container of the group answers to (`Containment.names`), and which container that is. A name that
+  two containers answer to is no name of either. A check from before this knows the names of the containers
+  only, so the containment has to be checked once more for a service name to be taken.
+- **A stand-in that is not there does not hold back the other tests.** One yes is for everything a scan
+  would change. Where the stand-in is not in the group that was checked, the payment checks are left out,
+  the dialog says so under "What will not run", and the yes counts for the rest. The worker asks again,
+  with its own check and with what Docker says at that moment.
+- **The two secrets of the stand-in are in the vault,** each bound to the target, the address of the stand-in
+  and what it is for. They are entered in fields of their own, sent once, and never sent back. Left empty on
+  an edit they stay as they are, unless the address of the stand-in changed. They are in no setting of a
+  scan, no environment variable, no log and no audit entry.
+- **Saving the settings or the secrets again ends a yes that was given before,** because the yes is bound to
+  the settings and to when they were last saved. A target without payment checks keeps the digest it had.
+- **Not in a retest.** The step reports nothing yet, so there is nothing of it to test again.
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-rules.ts` (the settings and what is wrong with them, free of Node),
+  `lib/writes/payment-secrets.ts`, `payment-permission.ts`, `payment-input.ts`, `payment.ts`, the table
+  `payment_checks` (migration 0024), `lib/scan/tools/payment-flow.ts`.
+- In `lib/containment/`: the payment checks in the plan and its digest, `paymentContainmentProblem`,
+  `paymentWords`, `notRun` in the offer, and the names of the group in the check.
+- The panel "Payment checks" on the page of the write recipes, its dialog
+  (`components/targets/payment-check.tsx`) and its two server actions.
+
+### How it was proven
+
+- `tests/unit/payment-flow-gate.test.ts`, 39 tests: the settings, the card numbers, where the checks may
+  run, the vault, and what ends a yes.
+- `tests/e2e/phase6b-payment-settings.spec.ts`, with the worker and real containers, 3 passed. Through the
+  form: a real provider, a card number in a field, short or equal secrets and a missing tick were refused,
+  and nothing was saved until all was right. The secrets were stored as ciphertext, opened again for the
+  worker, were in nothing else that is stored and not in the page. With the stand-in under a Compose name
+  the scan asked for the payment checks, allowed them, sent nothing for them, and the stand-in's own record
+  showed no call. With the stand-in removed the checks were left out, with the reason.
+- Run again: `phase3f-containment` and `phase6b-standin` (11 passed).
+
+### What it still cannot do
+
+- **No payment check runs.** The provider's message, the amount, the return page, twice at once and whose
+  payment are all still to build, and with them the findings and the proof.
+- **The proxy does not know the settings yet,** and its image is unchanged.
+- **The functions that write to the database are proven through the interface only,** not by a unit test.
+- **"What will not run" in the dialog is not covered by a test of its own.** On the test target nothing else
+  was confirmed, so there the scan only read, which is the other branch.

@@ -4,7 +4,7 @@ import type { Db } from "@/db/client";
 import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanStepPlaces, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { approvalProblem, approve, checkProblem } from "@/lib/containment/approval";
+import { approvalProblem, approve, checkProblem, paymentContainmentProblem } from "@/lib/containment/approval";
 import type { ApprovalInput } from "@/lib/containment/approval-words";
 import { changePlanOf } from "@/lib/containment/check";
 import { routeTo, RouteError, verifyContainment } from "@/lib/containment/verify";
@@ -17,6 +17,8 @@ import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import { cleanUpCanaries } from "@/lib/writes/canaries";
 import { changeLedger } from "@/lib/writes/changes";
 import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
+import { confirmedPayment, identitiesOf } from "@/lib/writes/payment";
+import { paymentProblemOn, paymentRefusal } from "@/lib/writes/payment-permission";
 import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
@@ -90,9 +92,13 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   const recovery = target.disposableConfirmedAt ? await confirmedRecovery(db, target.id) : null;
   const recoveryProblem = recovery ? recoveryProblemOn(target, recovery, await signInNames(db, target.id)) : null;
   if (recoveryProblem) throw new ScanRequestError(`Blocked: ${recoveryProblem} Edit or remove the recovery check of the target.`);
+  // Phase 6B: settings that no longer fit the target are refused out loud. Whether its containment and the place of the stand-in hold is for the approval and for the worker.
+  const payment = target.disposableConfirmedAt ? await confirmedPayment(db, target.id) : null;
+  const paymentProblem = payment ? paymentProblemOn(target, payment.settings, await identitiesOf(db, target.id)) : null;
+  if (paymentProblem) throw new ScanRequestError(`Blocked: ${paymentProblem} Edit or remove the payment checks of the target.`);
   const approved = input.approval ? approve(input.approval, { at: clock.now(), by: input.userId, plan: await changePlanOf(db, target), containment: target.containment }) : null;
   if (approved && !approved.ok) throw new ScanRequestError(approved.error);
-  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}) };
+  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
   if (target.profile !== "recon") {
     const { templates, digest } = selectTemplates(target.profile, target.scope);
     config.probes = { templates: templates.length, digest };
@@ -122,7 +128,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     subjectId: scan.id,
     userId: input.userId,
     projectId: target.projectId,
-    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null } : {}) },
+    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null, paymentChecks: payment !== null } : {}) },
   });
   if (approved)
     await logAction(db, clock, {
@@ -131,7 +137,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       subjectId: scan.id,
       userId: input.userId,
       projectId: target.projectId,
-      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, templates: (config.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
+      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, paymentChecks: payment ? { provider: payment.settings.provider, savedAt: payment.savedAt } : null, templates: (config.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
     });
   return scan.id;
 }
@@ -356,7 +362,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
   let running: EgressProxy | undefined;
   let changes: ReturnType<typeof changeLedger> | undefined;
   const recordings: EgressProxy["exchanges"][] = [];
-  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), holding: [], writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
+  const state: ScanState = { siteMap: [], sessions: new Map(), reached: [], imported: new Set(), linked: new Set(), roles: new Map(), holding: [], writes: { recipes: [], refused: "It is not allowed on this target." }, recoveryCheck: { recovery: null, refused: "It is not allowed on this target." }, paymentFlow: { config: null, refused: "It is not allowed on this target." }, changeTemplates: { templates: [], refused: "It is not allowed on this target." }, stillContained: () => Promise.resolve("Containment is not checked.") };
   // A retest also starts its crawl from the address of its finding. The scope is asked here, as for every address.
   const again = scan.config?.retest?.seed;
   if (again) {
@@ -410,10 +416,13 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const look = (own: string[]) => (deps.verify ?? verifyContainment)(docker, { container: approval?.container ?? "", baseUrl, runId: scanId, own, now: clock.now() });
       // First what costs nothing, then the check itself. A reason here closes the write tests, the recovery check and the templates alike.
       let closed: string | null = null;
-      if (scan.targetSnapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.changeTemplates?.length)) {
+      // What the worker's own check found, for the payment checks, which ask more of it.
+      let checked: Awaited<ReturnType<typeof look>> | null = null;
+      if (scan.targetSnapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.paymentFlow || scan.config.changeTemplates?.length)) {
         closed = approvalProblem(approval, { at: clock.now(), plan: now ? await changePlanOf(db, now) : null });
         if (!closed && approval) {
           const found = await look([]);
+          checked = found;
           for (const one of found.checks) proxyStep.logger.system(`Containment: ${one.ok ? "yes" : "NO"}, ${one.detail}`);
           closed = checkProblem(approval, found);
         }
@@ -435,6 +444,14 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         const refused = closed ?? (beside ? null : `The mailbox ${recovery.mailbox} is not on the network of the target.`) ?? recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
         state.recoveryCheck = { recovery: refused ? null : recovery, refused };
         proxyStep.logger.system(refused ? `Account recovery: not allowed. ${refused}` : `Account recovery: allowed for ${recovery.email}, with the mailbox at ${recovery.mailbox}.`);
+      }
+      const { paymentFlow = null } = scan.config;
+      if (paymentFlow) {
+        // `closed`: the yes of a person, bound to these settings and to when the secrets were saved, and the worker's own check of the containment. Then the target, and where Docker says the stand-in is now.
+        const loose = approval && checked ? paymentContainmentProblem(paymentFlow, approval.container, checked, clock.now()) : "containment is not checked";
+        const refused = closed ?? (loose ? `The payment checks need more than the other changes: ${loose}.` : null) ?? (scan.targetSnapshot ? paymentRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: (await confirmedPayment(db, targetId))?.settings ?? null, identities: await identitiesOf(db, targetId), route }) : "The target is not known as it was when the scan was queued.");
+        state.paymentFlow = { config: refused ? null : paymentFlow, refused };
+        proxyStep.logger.system(refused ? `Payment checks: not allowed. ${refused}` : `Payment checks: allowed, with the stand-in provider at ${paymentFlow.provider} on the network of the target.`);
       }
       const { changeTemplates = [] } = scan.config;
       if (changeTemplates.length > 0) {

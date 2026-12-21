@@ -169,6 +169,13 @@
       "when": 1797751826424,
       "tag": "0023_step_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797832304579,
+      "tag": "0024_payment_checks",
+      "breakpoints": true
     }
   ]
 }
