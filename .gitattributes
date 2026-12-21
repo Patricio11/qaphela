@@ -1,0 +1,4 @@
+# Files that run inside a Linux image keep Unix line ends on every computer.
+# With Windows line ends awk in the nuclei image stops at the first line.
+*.awk text eol=lf
+*.sh text eol=lf

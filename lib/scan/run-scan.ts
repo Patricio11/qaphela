@@ -31,6 +31,7 @@ import { pruneExchanges, storeExchanges } from "./exchanges";
 import { seenCounts } from "./counts";
 import { recordImages } from "./images";
 import { persistObservations } from "./persist";
+import { linkFixedTogether } from "./fixed-together";
 import { linkPaths } from "./paths";
 import { linkSourceToRunning } from "./correlate";
 import { linkSameWeakness } from "./same-weakness";
@@ -587,6 +588,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // After the links of one weakness: a source finding goes behind the finding that is in front.
       await linkSourceToRunning(db, clock, { projectId, targetId }, state.source?.routes);
       await linkPaths(db, clock, { projectId, targetId });
+      // No finding goes behind another for this one, so it changes no count.
+      await linkFixedTogether(db, clock, { projectId, targetId });
       summary = { ...summary, ...(await countStored(db, scanId)), urls: state.siteMap.length };
       // After the findings were joined: the counts as they are now, which no later rating changes.
       const seen = (await seenCounts(db, [scanId])).get(scanId);

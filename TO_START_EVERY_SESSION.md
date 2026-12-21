@@ -237,7 +237,7 @@ login screen until Phase 11.
 - **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
   and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
   4B was built on the branch `phase-4b` (`docs/completed/PHASE_4_COMPLETE.md`).
-- **Phase 6 is built on the branch `phase-6`, every item ticked** (`docs/completed/PHASE_6_COMPLETE.md` says where it
+- **Phase 6 is built and in `main` (2026-12-21), every item ticked** (`docs/completed/PHASE_6_COMPLETE.md` says where it
   ends and what is left, `docs/completed/PHASE_6_PROGRESS.md` records each part). Built and approved
   2026-12-20: the stack detector (`lib/engine/stack.ts`) and the source rules of the Next.js and Laravel packs
   (`scanner-images/opengrep/packs`). Built and approved 2026-12-20: the live checks of both packs
@@ -259,9 +259,12 @@ login screen until Phase 11.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in
-  `lib/docker/images.ts` and a rebuilt image, or a scan runs the old code. A payment finding cannot be tested
-  again alone yet, and the phase's "nothing but the stand-in was called" is read from Docker and three records,
-  not from a capture.
+  `lib/docker/images.ts` and a rebuilt image, or a scan runs the old code. A payment finding is tested again
+  alone with a yes for that one retest, and the step then runs whole (`payment-flow` in `CHANGES_THE_TARGET`,
+  `lib/engine/payment-looked.ts` for a case that was not judged). Payment findings of one piece of code name
+  each other on their pages (`lib/engine/fixed-together.ts`, the link `fixed_together`): none goes behind
+  another. The phase's "nothing but the stand-in was called" is read from Docker and three records, not from a
+  capture.
   To know before changing it:
   - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
     what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.

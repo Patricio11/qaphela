@@ -244,6 +244,27 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
               )}
             </Panel>
 
+            {detail.fixedTogether.length > 0 ? (
+              <Panel aria-label="Repaired together with">
+                <PanelHeader title="Repaired together with" note="Other weaknesses of the same piece of code. Each is a finding of its own, with its own proof, and stays in the list. Joined by a table that a person wrote, never by titles. This is no attack path, and it changes no severity." />
+                <div className="flex flex-col gap-4 px-5 py-4">
+                  {detail.fixedTogether.map((other) => (
+                    <div key={other.id} className="flex min-w-0 flex-col gap-1">
+                      <p className="break-words text-ink">
+                        <Link href={`/findings/${other.id}`} className="font-medium">
+                          {other.title}
+                        </Link>
+                      </p>
+                      <p className="font-mono text-[13px] break-all text-ink-2">{locationText(other.location)}</p>
+                      <p className="break-words text-[13px] text-ink-2">
+                        {other.about} The other finding is rated <span className="capitalize">{other.severity}</span>.
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            ) : null}
+
             {detail.leadsTo.length + detail.ledFrom.length > 0 ? (
               <Panel>
                 <PanelHeader title="What it leads to" note="Joined only where a check saw one finding give exactly what the other needs. Being in a path does not change this severity." action={<Link href="/findings/paths" className="font-medium whitespace-nowrap">All attack paths</Link>} />

@@ -344,7 +344,7 @@ export async function findingDetail(db: Db, findingId: string) {
     .where(eq(findings.id, findingId))
     .limit(1);
   if (!row) return null;
-  const [evidence, history, scanRows, [seen], behind, inFront, leadsTo, ledFrom] = await Promise.all([
+  const [evidence, history, scanRows, [seen], behind, inFront, leadsTo, ledFrom, fixedTogether] = await Promise.all([
     db
       .selectDistinctOn([observations.tool, observations.ruleId], {
         tool: observations.tool,
@@ -386,6 +386,12 @@ export async function findingDetail(db: Db, findingId: string) {
       .innerJoin(findings, eq(findings.id, findingLinks.findingId))
       .where(and(eq(findingLinks.kind, "leads_to"), eq(findingLinks.relatedFindingId, findingId)))
       .orderBy(asc(findings.createdAt)),
+    db
+      .select({ id: findings.id, title: findings.title, severity: findings.severity, status: findings.status, location: findings.location, about: findingLinks.about })
+      .from(findingLinks)
+      .innerJoin(findings, eq(findings.id, findingLinks.relatedFindingId))
+      .where(and(eq(findingLinks.kind, "fixed_together"), eq(findingLinks.findingId, findingId)))
+      .orderBy(asc(findings.createdAt)),
   ]);
   // What the other tools said of the same weakness: their own words, their own severity and their own evidence.
   const others = behind.length === 0 ? [] : await db.select({ id: findings.id, title: findings.title, severity: findings.severity }).from(findings).where(inArray(findings.id, behind.map((b) => b.id))).orderBy(asc(findings.createdAt));
@@ -405,6 +411,8 @@ export async function findingDetail(db: Db, findingId: string) {
     /** Attack paths: the findings that need what this one gives, and the ones that give what this one needs. */
     leadsTo,
     ledFrom,
+    /** Other weaknesses of the same piece of code, each a finding of its own in the list (`lib/engine/fixed-together.ts`). */
+    fixedTogether,
     /** The findings that stand behind this one. */
     sameWeakness: others.map((other) => ({
       ...other,

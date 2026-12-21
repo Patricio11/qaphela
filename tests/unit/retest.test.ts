@@ -115,12 +115,37 @@ describe("which steps a retest runs", () => {
     expect(planRetest([saw("config"), saw("exposure")], ["httpx"])).toEqual({ ok: false, why: "The profile of the target no longer runs the steps config and exposure, which reported this finding." });
   });
 
+  it("the payment checks are run again whole, signed in as everybody, and only with a yes", () => {
+    const people = [{ id: "i1", label: "alice", role: "user" }, { id: "i2", label: "bob", role: "user" }];
+    const paymentFlow = { owner: "i1", other: "i2" } as never;
+    const set = stepsFor("standard", { identities: people, paymentFlow }).map((step) => step.tool);
+    expect(set).toContain("payment-flow");
+    // The findings of the payment checks name no identity. The step still needs the buyer and the second identity.
+    const plan = planRetest([saw("payment-flow")], set, ["alice", "bob"]);
+    expect(plan).toEqual(visitor(["payment-flow"], { signIn: ["alice", "bob"], changes: ["payment-flow"] }));
+    expect(planRetest([saw("payment-flow")], set)).toEqual({ ok: false, why: "The step payment-flow needs somebody to sign in as, and the target has no identity that is switched on." });
+    // The settings were removed, or the target is not disposable any more: a scan does not plan the step, so a retest does not either.
+    expect(planRetest([saw("payment-flow")], FULL, ["alice", "bob"])).toEqual({ ok: false, why: "The step payment-flow reported this finding, and a scan of the target no longer runs it: the target is not marked as disposable any more, or what the step works with was removed." });
+
+    // The plan of the run: the settings are handed on only to a retest that names the step.
+    const all = { identities: people, paymentFlow, writeRecipes: [{ id: "r", name: "Notes" } as never] };
+    const tools = (steps: string[], signIn: string[] = []) => planFor("standard", { ...all, retest: { findingId: "f", steps, signIn } }).map((step) => step.tool);
+    expect(tools(["payment-flow"], ["alice", "bob"])).toEqual(["httpx", "katana", "sign-in", "katana", "sign-in", "katana", "payment-flow"]);
+    expect(tools(["config"])).not.toContain("payment-flow");
+    expect(tools(["writes"], ["alice", "bob"])).not.toContain("payment-flow");
+    expect(planFor("standard", { identities: people, retest: { findingId: "f", steps: ["payment-flow"], signIn: ["alice", "bob"] } }).map((step) => step.tool)).not.toContain("payment-flow");
+
+    const lines = plan.ok ? sayRetest(plan, "standard") : [];
+    expect(lines.some((line) => line.startsWith("The payment checks run whole, as in a scan: an honest payment at the stand-in provider"))).toBe(true);
+    expect(lines.at(-1)).toBe("It changes the target, so it asks for your approval first, as a scan does. The worker checks the containment again before anything is changed.");
+  });
+
   it("every step that is run alone without a yes is a real step, and none of them changes the target", () => {
     const everywhere = [...FULL, ...stepsFor("deep").map((step) => step.tool)];
     for (const step of RETESTED_ALONE) expect(everywhere).toContain(step);
     for (const not of ["writes", "recovery", "change-templates", "verify", "sign-in", "katana", "syft"]) expect(RETESTED_ALONE).not.toContain(not);
-    // The three that change the target, and no other: each is planned only from what a person confirmed for it.
-    expect(CHANGES_THE_TARGET).toEqual(["change-templates", "recovery", "writes"]);
+    // The four that change the target, and no other: each is planned only from what a person confirmed for it.
+    expect(CHANGES_THE_TARGET).toEqual(["change-templates", "payment-flow", "recovery", "writes"]);
     for (const step of CHANGES_THE_TARGET) expect(everywhere).not.toContain(step);
     // A step that sends crafted requests is run again only where a scan runs it: on Deep, which the owner chose for the target.
     for (const tool of TOOLS.filter((one) => one.intrusive)) expect(tool.profiles).toEqual(["deep"]);

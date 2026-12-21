@@ -66,18 +66,35 @@ is left. The record of each part as it was built, with what was decided and how 
   proxy's log of every request of the scan, the stand-in's record of every call it got, and the shop's own
   count. A capture of packets needs the TShark image that Phase 8 plans.
 
+## After the close: three things that were left, done on 2026-12-21
+
+- **A payment finding is tested again alone.** `payment-flow` is among the steps that change the target
+  (`CHANGES_THE_TARGET`, `lib/engine/retest.ts`), so a retest runs it only on a disposable target, with a yes
+  for that one retest that is bound to the containment and to the settings, and the worker asks all of it again.
+  It runs whole, as every step does: the honest payment first and then every case, signed in as everybody,
+  because its findings name no identity. The page says so before it is started. A retest whose honest payment
+  did not go through, or where the case of the finding could not be judged, says "not looked" and never "not
+  seen" (`lib/engine/payment-looked.ts`).
+- **The payment findings name each other.** A table that a person wrote (`lib/engine/fixed-together.ts`) joins
+  the findings that are faults of one piece of code: the four of the handler of the provider's message, the
+  refund that is taken twice with the refund that a stranger takes, and the three of whose order it is. It is a
+  link of its own kind (`fixed_together`), and not "the same weakness": each finding stays in the list with its
+  own proof, none goes behind another, no severity moves, and it is no attack path. The page of a finding has
+  the panel "Repaired together with", which says what both are in and what to do there. Two findings are joined
+  only when the same scan saw both last, so a repaired one is not named.
+- **`npm run images:build` runs through.** `.gitattributes` keeps `*.awk` and `*.sh` with Unix line ends on
+  every computer, and `classify.awk` was checked out again. All images were built on 2026-12-21.
+
 ## What is left
 
-- **A finding of the payment checks cannot be tested again alone.** A retest has no approval for the payment
-  checks yet, so `payment-flow` is not among the steps that a retest may run. A scan looks for it.
-- **The payment findings are not joined to each other or to others.** Two of them sit in the handler of the
-  provider's message, and a stranger's refund and a refund race are both about the same endpoint. Nothing in
-  `lib/engine/same-weakness.ts` or `correlate.ts` knows a payment rule yet.
+- **The payment findings are joined to no finding of another step,** and to no attack path. A stranger who
+  reads an order and a message that is not verified are not yet said to lead to each other: no check saw one
+  used for the other.
+- **The comparison of two scans** still reads a payment case that could not be judged as "the step ran". Only
+  the retest reads the facts of the run.
 - **The stand-in speaks a protocol of its own.** An application that is built for one real provider cannot be
   pointed at it without work.
 - **"More decimals" is not a case** of the amount check.
 - **A scan leaves what it made:** orders, one or two paid test payments, a refund, a top-up and vouchers. That
   is why the target has to be disposable. Nothing undoes them.
 - **A case that held is not told to the ledger as "no effect seen".** Its change stays at "response received".
-- **`npm run images:build` stops at the nuclei image on this computer,** because `classify.awk` is checked out
-  with Windows line ends. The image from 2026-12-15 is unchanged and is what runs.

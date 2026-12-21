@@ -553,7 +553,7 @@ Four of these five were taken up after this part was approved. See the next part
 ### What it still cannot do
 
 - **The panel shows only on a scan.** A retest is of one finding, and the honest payment reports none, so
-  no retest runs it. When a payment check reports a finding, `payment-flow` joins `CHANGES_THE_TARGET` in
+  no retest ran it then. Since 2026-12-21 `payment-flow` is in `CHANGES_THE_TARGET` in
   `lib/engine/retest.ts`, with the approval for one retest that the other steps that change the target need.
 
 ## 6B, the provider's message (webhook) check (built and approved 2026-12-21)
@@ -825,16 +825,14 @@ the worker and the proxy's image, found what that showed, and changed it.
   what Docker says (the shop is on one network, that network is internal, only the shop and the stand-in are on
   it, an address outside does not answer from inside the shop) and the three records: the proxy's log, the
   stand-in's record and the shop's own count. A capture needs the TShark image of Phase 8.
-- **A finding of the payment checks cannot be tested again alone.** `payment-flow` is not in
-  `CHANGES_THE_TARGET` (`lib/engine/retest.ts`), and a retest has no approval for the payment checks yet. The
-  page of the finding says that a scan looks for it.
-- **The findings are not joined to each other.** Two of them are in the handler of the provider's message, and
-  nothing in `same-weakness.ts` or `correlate.ts` knows a payment rule.
+- **A finding of the payment checks could not be tested again alone, and the findings were not joined to each
+  other.** Both were done after the close, on 2026-12-21: `payment-flow` is in `CHANGES_THE_TARGET`, and
+  `lib/engine/fixed-together.ts` joins the findings of one piece of code. `PHASE_6_COMPLETE.md` says how.
 - **A case that held leaves its change at "response received".** The check knows that no effect was seen, and
   the ledger is told only where one was.
 - **"More decimals" is not a case,** and a scan leaves orders, a top-up, a refund and vouchers behind on the
   target, which is why it has to be disposable.
-- **`npm run images:build` stops at the nuclei image on this computer:** `classify.awk` is checked out with
-  Windows line ends, which awk in the image does not read. The image from 2026-12-15 is still there and is what
-  ran. The proxy and the stand-in were built by themselves.
+- **`npm run images:build` stopped at the nuclei image on this computer:** `classify.awk` was checked out with
+  Windows line ends, which awk in the image does not read. Repaired after the close, on 2026-12-21, by
+  `.gitattributes`, and every image builds again.
 

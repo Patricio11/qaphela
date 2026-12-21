@@ -223,5 +223,77 @@ test("on a network that leads nowhere one scan finds every planted case, and not
   // No secret and no card number in anything that is stored of the scan.
   const stored = JSON.stringify([changes, found, flow, await query("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1", [scanId])]);
   for (const secret of [SECRET, CONTROL, KEY, "4242424242424242"]) expect(stored).not.toContain(secret);
+
+  // The findings that are faults of one piece of code name each other, and none goes behind another: the four of
+  // the handler of the provider's message (twelve links), the two refunds (two), and the three of whose order it is (six).
+  const links = await query<{ one: string; other: string; about: string }>(
+    "select (select o.rule_id from observations o where o.finding_id = l.finding_id limit 1) as one, (select o.rule_id from observations o where o.finding_id = l.related_finding_id limit 1) as other, l.about from finding_links l join findings f on f.id = l.finding_id where f.target_id = $1 and l.kind = 'fixed_together'",
+    [id],
+  );
+  expect(links).toHaveLength(20);
+  const named = (rule: string) => links.filter((one) => one.one === rule).map((one) => one.other).sort();
+  expect(named("payment-callback:signature")).toEqual(["payment-amount:unchecked", "payment-callback:idempotency", "payment-callback:replay"]);
+  expect(named("payment-race:refund")).toEqual(["payment-whose:other-refund"]);
+  expect(named("payment-whose:other-refund")).toEqual(["payment-race:refund", "payment-whose:other-cancel", "payment-whose:other-read"]);
+  for (const alone of ["payment-amount:client", "payment-return:marks-paid", "payment-race:voucher"]) expect(named(alone)).toEqual([]);
+  expect(await query("select 1 from finding_links l join findings f on f.id = l.finding_id where f.target_id = $1 and l.kind in ('duplicates', 'correlates')", [id])).toEqual([]);
+  expect(leftovers()).toBe("");
+});
+
+test("a payment finding names the findings it is repaired with, and is tested again alone only after a yes", async ({ page }) => {
+  test.setTimeout(12 * 60_000);
+  const id = await targetOf();
+  const [{ findingId } = { findingId: "" }] = await query<{ findingId: string }>('select f.id as "findingId" from findings f join observations o on o.finding_id = f.id where f.target_id = $1 and o.rule_id = $2 limit 1', [id, "payment-race:refund"]);
+  expect(findingId).not.toBe("");
+  const paidBefore = recordOf().payments.filter((one) => one.status === "paid").length;
+
+  await page.goto(`/findings/${findingId}`);
+  const together = page.getByRole("region", { name: "Repaired together with" });
+  await expect(together).toContainText("One account can refund another's order into its own wallet");
+  await expect(together).toContainText("Both are in the code that refunds an order.");
+  await expect(together.getByRole("link")).toHaveCount(1);
+
+  // The page says what the retest does, and that it asks first.
+  const panel = page.getByRole("region", { name: "Retest", exact: true });
+  await expect(panel).toContainText("signs in as alice and bob and crawls as each of them, and runs the step payment-flow.");
+  await expect(panel).toContainText("The payment checks run whole, as in a scan");
+  await expect(panel).toContainText("It changes the target, so it asks for your approval first, as a scan does.");
+  const dialog = page.getByRole("dialog", { name: "This retest changes the target" });
+  await panel.getByRole("button", { name: "Test this finding again" }).click();
+  await expect(dialog.getByRole("list", { name: "Tests that change something" })).toContainText("Payment checks");
+  // Without both boxes nothing is queued, and nothing is paid.
+  await dialog.getByRole("button", { name: "Do not test again" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await query("select 1 from scans s join targets t on t.id = s.target_id where t.id = $1 and s.kind = 'retest'", [id])).toEqual([]);
+  expect(recordOf().payments.filter((one) => one.status === "paid")).toHaveLength(paidBefore);
+
+  // With the yes: the crawl, the two sign-ins and the payment checks, and no other step.
+  await panel.getByRole("button", { name: "Test this finding again" }).click();
+  for (const box of await dialog.getByRole("checkbox").all()) await box.check();
+  await dialog.getByRole("button", { name: "Run these tests" }).click();
+  await expect(page).toHaveURL(/\/scans\/[0-9a-f-]{36}$/);
+  const retestId = page.url().split("/").pop() ?? "";
+  await expect(scanStatus(page)).toContainText("Done", { timeout: 8 * 60_000 });
+  const steps = await query<{ tool: string; status: string; summary: string }>("select tool, status, summary from scan_steps where scan_id = $1 order by position", [retestId]);
+  expect([...new Set(steps.map((step) => step.tool))]).toEqual(["egress-proxy", "httpx", "katana", "sign-in", "payment-flow"]);
+  const step = steps.find((one) => one.tool === "payment-flow");
+  expect(step?.status, step?.summary).toBe("done");
+
+  // It ran whole: the honest payment again, and every finding of the step was seen again, this one among them.
+  expect(recordOf().payments.filter((one) => one.status === "paid")).toHaveLength(paidBefore + 2);
+  expect((await query<{ rule: string }>("select rule_id as rule from observations where scan_id = $1 and tool = any($2) order by rule_id", [retestId, TOOLS])).map((one) => one.rule)).toEqual(RULES);
+  expect(await query("select 1 from observations where scan_id = $1 and finding_id = $2", [retestId, findingId])).not.toEqual([]);
+  const [started] = await query<{ detail: { steps: string[]; changesTheTarget: string[]; identities: string[] } }>("select detail from audit_log where action = 'retest.started' and subject_id = $1", [findingId]);
+  expect(started?.detail).toMatchObject({ steps: ["payment-flow"], changesTheTarget: ["payment-flow"], identities: ["alice", "bob"] });
+  const [approved] = await query<{ detail: { retestOf: string; paymentChecks: { provider: string }; noRealData: boolean } }>("select detail from audit_log where action = 'scan.changes_approved' and subject_id = $1", [retestId]);
+  expect(approved?.detail).toMatchObject({ retestOf: findingId, paymentChecks: { provider: `http://${PROVIDER}:8080` }, noRealData: true });
+  // The proxy's own log of the retest: the shop and the stand-in, and no other host.
+  const sent = await proxyRequests(retestId);
+  expect([...new Set(sent.filter((one) => one.decision === "allow").map((one) => one.host))].sort()).toEqual([PROVIDER, SHOP].sort());
+
+  await page.goto(`/findings/${findingId}`);
+  await expect(panel).toContainText("Seen again: the finding is still there.");
+  // The links hold after the retest too: it saw both findings of the pair.
+  await expect(together).toContainText("One account can refund another's order into its own wallet");
   expect(leftovers()).toBe("");
 });

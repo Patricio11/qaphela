@@ -111,12 +111,12 @@ export interface PlannedStep extends StepPlan {
  */
 export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
   // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
-  // It signs in only as the people it names. A recipe, the recovery check or a template is passed on only for a step
+  // It signs in only as the people it names. A recipe, the recovery check, the payment settings or a template is passed on only for a step
   // that the retest names: a retest of a step that reads changes nothing, whatever else its configuration holds.
   if (config.retest) {
     const { signIn = [] } = config.retest;
     const kept = retestTools(config.retest);
-    const changes = { ...(kept.has("writes") && config.writeRecipes ? { writeRecipes: config.writeRecipes } : {}), ...(kept.has("recovery") && config.recovery ? { recovery: config.recovery } : {}), ...(kept.has("change-templates") && config.changeTemplates ? { changeTemplates: config.changeTemplates } : {}) };
+    const changes = { ...(kept.has("writes") && config.writeRecipes ? { writeRecipes: config.writeRecipes } : {}), ...(kept.has("recovery") && config.recovery ? { recovery: config.recovery } : {}), ...(kept.has("change-templates") && config.changeTemplates ? { changeTemplates: config.changeTemplates } : {}), ...(kept.has("payment-flow") && config.paymentFlow ? { paymentFlow: config.paymentFlow } : {}) };
     return planFor(profile, { identities: (config.identities ?? []).filter((identity) => signIn.includes(identity.label)), ...changes }).filter((step) => kept.has(step.tool));
   }
   const { identities = [] } = config;

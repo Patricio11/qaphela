@@ -49,8 +49,11 @@ export type Profile = (typeof PROFILES)[number];
 export const IDENTITY_KINDS = ["form", "json", "browser", "header", "cookie"] as const;
 export type IdentityKind = (typeof IDENTITY_KINDS)[number];
 
-/** `leads_to`: what the first finding gives is what the second needs (`lib/engine/paths.ts`). */
-export const LINK_KINDS = ["correlates", "confirms", "duplicates", "leads_to"] as const;
+/**
+ * `leads_to`: what the first finding gives is what the second needs (`lib/engine/paths.ts`).
+ * `fixed_together`: two weaknesses of one piece of code, repaired in one visit (`lib/engine/fixed-together.ts`). Neither goes behind the other.
+ */
+export const LINK_KINDS = ["correlates", "confirms", "duplicates", "fixed_together", "leads_to"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
 /**
