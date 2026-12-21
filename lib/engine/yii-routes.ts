@@ -231,7 +231,13 @@ function actionsOf(index: PhpIndex, one: PhpClass): { id: string; handler: YiiHa
       }
     }
   }
-  if (names.some((name) => /^yii\\rest\\ActiveController$/i.test(name))) for (const id of ["index", "view", "create", "update", "delete"]) if (!found.has(id)) found.set(id, { id, handler: { kind: "builtin", name: id }, needs: /^(?:index|create)$/.test(id) ? [] : ["id"] });
+  // What `yii\rest\ActiveController` brings is there only while every `actions()` on the way hands on what its parent
+  // gave, and without the ones that are taken out by name.
+  const bodies = [...index.family(one)].flatMap((each) => each.methods.get("actions")?.body ?? []);
+  const written = bodies.map((body) => body.code);
+  const replaced = written.some((code) => !/\bparent\s*::\s*actions\b/.test(code));
+  const taken = new Set(bodies.map((body) => body.text).flatMap((code) => [...code.matchAll(/\bunset\s*\(([^;]*)\)\s*;/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/\[\s*['"]([\w-]+)['"]\s*\]/g)].map((name) => name[1] ?? ""))));
+  if (!replaced && names.some((name) => /^yii\\rest\\ActiveController$/i.test(name))) for (const id of ["index", "view", "create", "update", "delete"]) if (!found.has(id) && !taken.has(id)) found.set(id, { id, handler: { kind: "builtin", name: id }, needs: /^(?:index|create)$/.test(id) ? [] : ["id"] });
   const verbs = verbsOf(index, one);
   return [...found.values()].map((each) => {
     const only = verbs.get(each.id) ?? verbs.get("*");

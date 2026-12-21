@@ -1234,11 +1234,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 - [x] **Yii 2: an action that no filter stands before.** The comparison that Next.js and Laravel have, for
       `behaviors()`, modules and the filters of the configuration.
       *(Built 2026-12-21, not yet approved. `lib/engine/yii-gap.ts`, the step `routes`. Seven planted actions
-      with safe twins, `tests/fixtures/yii-gap-repo.mjs`. Not yet run on real source.)*
+      with safe twins, `tests/fixtures/yii-gap-repo.mjs`. Run on real source 2026-12-21, which repaired three
+      mistakes of the rule.)*
 - [x] **Five small reads:** the password as HTTP Basic, a token in the address that opens a page alone, a
       redirect from https to http, an inner name in a response header, a log left behind.
-      *(Built 2026-12-21, not yet approved. The redirect is proven in a unit test only: no fixture serves https.
-      `tests/e2e/pentest-report-checks.spec.ts`.)*
+      *(Built 2026-12-21, not yet approved. `tests/e2e/pentest-report-checks.spec.ts` and, for the redirect,
+      `pentest-redirect.spec.ts`. A scan of a real local copy added the empty log as a finding of its own.)*
+- [ ] **Ask for what the Yii rule reports,** as a visitor, where the action only reads, so that a finding of
+      the source is confirmed on the running target.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

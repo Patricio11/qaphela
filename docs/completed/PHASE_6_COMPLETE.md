@@ -122,8 +122,16 @@ compared routes with what runs before them for Next.js and for Laravel, and not 
 - **Proven.** `tests/fixtures/yii-gap-repo.mjs` plants seven such actions, each with a safe twin beside it.
   `tests/unit/yii-gap.test.ts` (20 tests) wants exactly the seven with their lines. In a scan on real containers
   (`tests/e2e/pentest-report-checks.spec.ts`) the step `routes` reports exactly the seven.
-- **Not done.** It was not run on the source of the system the report is about. No project with that source is
-  registered here, and a first run on real source will show which of the three reasons is too loud.
+- **Run on real source (2026-12-21).** The source of a local copy of a payment system, a Yii 2 application of
+  238 controllers, was read in about three minutes. The first run reported 22 actions, and reading them showed
+  three mistakes of the rule, now repaired and each with a test: what `yii\rest\ActiveController` brings along
+  was counted for a controller whose `actions()` replaces the list of its parent (eight of the 22), an address
+  that was retired and only refuses was reported, and a message whose signature is worked out by a helper of the
+  application was not known as signed. After that: 2,051 actions, 1,931 with a filter before them, 120 without,
+  13 reported. The 13 are for a person to judge. Most are pages that a payer opens without an account, which is
+  meant, but some change money or delete a file by what the caller sends, and those are worth the reading. One
+  is still wrong: a base class for REST controllers that names no model. Nothing was sent to the application
+  for this: the rule reads source.
 
 ### Five small checks, all of them reads
 
@@ -159,9 +167,22 @@ database after the scans holds no password, no Basic header and no line of the l
 checks wrote holds the token. The proxy's
 image is `qaphela/egress-proxy:0.26.0`.
 
-**Where the proof ends.** The redirect check is proven in a unit test only, with the answers written by the
-test: no fixture here serves https, so no scan on containers has shown it. The Basic check tries one address.
-The token check looks at four pages at most in one scan.
+**The redirect on containers (2026-12-21).** `tests/e2e/pentest-redirect.spec.ts` starts two small sites that
+speak https with a certificate made by the test: the one whose old address sends the visitor on over http gets
+the finding at that address, the one that stays on https gets none. The test needs `openssl` and is skipped
+where there is none.
+
+**A scan of the local copy of the payment system (2026-12-21).** Standard, signed out, by its address alone
+and with no source folder. It showed one more thing to repair: the log that the report named is there, but it
+is empty, so there were no lines to judge and the check said nothing. An empty log is now a finding of its own
+(`config:log-file-empty`, Info): the server says that the file holds nothing (`content-length: 0`) and refuses
+a made-up name ending in `.log` beside it. The next scan reported it, and the file is in the web folder of the
+source. The other four checks had nothing to find there signed out: the redirect of that copy stays on https,
+no response header names a server, and the Basic and the token checks need an identity, and the project has
+none yet.
+
+**Where the proof ends.** The Basic check tries one address. The token check looks at four pages at most in
+one scan. The checks that need somebody signed in have not been run on a real application.
 
 **Found while proving it, and not repaired.** A token that stands in a link of a page is kept wherever the
 scan keeps the address as it saw it: the list of addresses, the recorded answers, the log of the steps and a
@@ -171,6 +192,11 @@ know that it is a secret. To strike it everywhere, the scan would have to treat 
 open a page as a secret from then on, and clean what was already written. That is a change of its own.
 
 ### What of the report was left for later
+
+- **An action that the Yii rule reports is not asked for on the running target.** The rule reads source, and
+  the check of what a visitor reaches takes its addresses from the crawl, which does not find an address that
+  no page links to. Asking for the reported actions that only read, as a visitor, would turn "no filter in the
+  source" into "answers a stranger", which is what the report's gravest finding was.
 
 - **Identifiers that are easy to guess**, as a fact that an attack path can use.
 - **Scripts from another site without a hash**, on pages that are not payment pages.

@@ -111,6 +111,25 @@ describe("a log that was left where the web server hands it out", () => {
     expect((await only("/shop/debug.log")).drafts.map((one) => one.location.value)).toEqual(["http://wharf.test/shop/debug.log"]);
     expect((await only("/error.log")).drafts.map((one) => one.location.value)).toEqual(["http://wharf.test/error.log"]);
   });
+
+  it("an empty log is reported as Info, only when the server says it is empty and refuses a made-up name beside it", async () => {
+    const empty = (over: { length?: string; others?: number } = {}) =>
+      checkConfig({
+        baseUrl: "http://wharf.test/",
+        scripts: [],
+        seen: [],
+        failed: [],
+        ask: async (url): Promise<ConfigAnswer> => (new URL(url).pathname === "/geckodriver.log" ? { status: 200, headers: { "content-type": "application/octet-stream", ...(over.length === undefined ? {} : { "content-length": over.length }) }, body: "" } : { status: over.others ?? 404, headers: over.others === 200 ? { "content-length": "0" } : {}, body: "" }),
+        random: () => "x",
+        local: false,
+      });
+    const got = (await empty({ length: "0" })).drafts;
+    expect(got).toMatchObject([{ ruleId: "config:log-file-empty", severity: "info", confidence: "medium", title: "An empty log file is where the web server hands it out: geckodriver.log", location: { value: "http://wharf.test/geckodriver.log" } }]);
+    // A body that did not come through is not an empty file, and a server that answers every name proves nothing.
+    expect((await empty({ length: "5120" })).drafts).toEqual([]);
+    expect((await empty()).drafts).toEqual([]);
+    expect((await empty({ length: "0", others: 200 })).drafts).toEqual([]);
+  });
 });
 
 describe("where nothing is wrong", () => {

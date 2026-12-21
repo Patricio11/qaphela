@@ -381,17 +381,44 @@ export async function checkConfig(input: ConfigInput): Promise<ConfigResult> {
 
   // 6. Logs that were left where the web server hands them out.
   const logs: { url: string; file: string; lines: number; truncated: boolean; status: number }[] = [];
+  const empty: { url: string; file: string; root: string; status: number }[] = [];
   for (const root of roots) {
     for (const file of LOG_FILES) {
       const url = `${root}${file}`;
       const answer = await ask(url);
       const lines = ok(answer) && !isHtml(answer) ? logLines(answer.body) : null;
       if (lines !== null) logs.push({ url, file, lines, truncated: answer.truncated === true, status: answer.status });
+      // The server says itself that the file has nothing in it. A body that did not come through is not that.
+      else if (ok(answer) && !isHtml(answer) && answer.body === "" && header(answer, "content-length").trim() === "0") empty.push({ url, file, root, status: answer.status });
     }
     // The folder of the application is asked first, and the root of the site only when nothing was there.
-    if (logs.length > 0) break;
+    if (logs.length > 0 || empty.length > 0) break;
   }
   const log = logs[0];
+  // An empty file has no form to judge. What counts is that a made-up name beside it is refused: then the server
+  // answered for a file that is there, and not for every name.
+  const bare = log ? undefined : empty[0];
+  if (bare) {
+    const control = await ask(`${bare.root}${input.random()}.log`);
+    if (!control.blocked && control.status > 0 && !ok(control)) {
+      drafts.push(
+        draftOf({
+          rule: "log-file-empty",
+          title: `An empty log file is where the web server hands it out: ${bare.file}`,
+          category: "info_leak",
+          cwe: "CWE-532",
+          severity: "info",
+          confidence: "medium",
+          reasons: ["The target answered for a file with the name of a log, said that it holds nothing, and refused a made-up name beside it. So the file is there, in a folder that visitors can read.", "It is empty now, so nothing is given away today. This is Info: on another copy of the application, or once the tool that writes it runs again, the same address hands out what is written."],
+          url: bare.url,
+          description: `The address ${bare.url} answered ${bare.status} with nothing in it, and a made-up name in the same folder answered ${control.status}.${empty.length > 1 ? ` The same holds for ${empty.length - 1} more: ${empty.slice(1, 6).map((one) => one.url).join(", ")}.` : ""} A tool wrote this file into the folder that the web server serves.`,
+          remediation: "Take the file out of the folder that the web server serves, and make the tool that writes it write somewhere else. Make the server refuse every address that ends in `.log`. Look at the same address on every other copy of the application: there the file may not be empty.",
+          evidence: [`GET ${bare.url}`, `Status: ${bare.status}, content-length: 0`, `GET of a made-up name ending in .log in the same folder: ${control.status}`],
+          references: ["https://cwe.mitre.org/data/definitions/532.html"],
+        }),
+      );
+    }
+  }
   if (log) {
     drafts.push(
       draftOf({

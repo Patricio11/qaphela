@@ -65,7 +65,9 @@ export const YII_CHECK = /\buser\s*->\s*(?:isGuest\b|getIsGuest\s*\(|can\s*\(|id
 /** And sends the caller away. */
 const REFUSES = /\bthrow\b|->\s*redirect\s*\(|\bloginRequired\s*\(|\breturn\s+false\b|\bdenyAccess\s*\(/;
 /** A message of another system carries its own proof. */
-const SIGNED = /\b(?:hash_equals|hash_hmac|openssl_verify)\s*\(|\b(?:validateSignature|verifySignature|verifyHeader|constructEvent)\s*\(/;
+const SIGNED = /\b(?:hash_equals|hash_hmac|openssl_verify)\s*\(|\b(?:validateSignature|verifySignature|verifyHeader|constructEvent)\s*\(|\b(?:get|make|build|calc|calculate|compute|generate|create|check|expected)\w*(?:Signature|Hmac|Checksum)\w*\s*\(/i;
+/** An address that was retired: all its code does is refuse. */
+const ONLY_REFUSES = /^[\s{]*throw\b/;
 /** Pages that are open on purpose. */
 const OPEN = /(?:^|\/)(?:login|log-in|logout|log-out|signin|sign-in|signup|sign-up|register|error|captcha|auth|oauth|request-password-reset|reset-password|forgot-password|verify-email|resend-verification-email|webhooks?|callback|notify|ipn|health|healthz|ping|status|options|offline|maintenance)(?:\/|$)/i;
 const WRITES = /->\s*(?:save|delete|update|insert|updateAttributes|updateAll|updateCounters|deleteAll|link|unlink|unlinkAll|execute|softDelete)\s*\(|::\s*(?:deleteAll|updateAll|updateAllCounters)\s*\(/;
@@ -305,6 +307,7 @@ export function yiiGaps(actions: readonly YiiGuarded[]): YiiGapResult {
     if (OPEN.test(action.route) || action.guests) continue;
     const onlyChanging = action.methods.length > 0 && !action.methods.includes("GET");
     const code = action.handler?.code ?? "";
+    if (ONLY_REFUSES.test(code)) continue;
     const changes = onlyChanging || /^(?:create|update|delete)$/.test(action.builtin ?? "") || WRITES.test(code);
     const record = action.builtin === "view" || (action.needs.length > 0 && READS.test(code));
     // Only in a module, and only where the controller names no such filter at all. A filter that leaves an action out by

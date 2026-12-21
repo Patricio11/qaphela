@@ -262,11 +262,14 @@ login screen until Phase 11.
   (`lib/engine/yii-gap.ts`, the rule `routes:yii-action-without-access-check`, read through `yiiGuarded` in
   `lib/engine/yii-changes.ts`), and five small reads: the password as HTTP Basic (`session:basic`, inside the
   proxy), a token in the address that opens a page alone (`headers:token-in-url`), a redirect from https to
-  http (`headers:redirect-to-http`, unit-proven only), an inner name in a response header
-  (`headers:internal-name`) and a log left behind (`config:log-file`). Fixtures:
+  http (`headers:redirect-to-http`, `tests/e2e/pentest-redirect.spec.ts`, needs `openssl`), an inner name in a
+  response header (`headers:internal-name`) and a log left behind (`config:log-file`, and `config:log-file-empty`
+  for one with nothing in it). Fixtures:
   `tests/fixtures/yii-gap-repo.mjs`, and the options `pentest` of `header-app.mjs` and `log` of
-  `config-app.mjs`. Proof on containers: `tests/e2e/pentest-report-checks.spec.ts`. The Yii rule has not been
-  run on real source yet. `docs/completed/PHASE_6_COMPLETE.md` has the bounds of each.
+  `config-app.mjs`. Proof on containers: `tests/e2e/pentest-report-checks.spec.ts`. The Yii rule was run on the
+  source of the local payment system on 2026-12-21 (13 of 2,051 actions reported, for a person to judge), and
+  the project "Callpay (local)" was scanned by its address, signed out. It has no identity and no source folder
+  yet, so nothing that needs a sign-in has run there. `docs/completed/PHASE_6_COMPLETE.md` has the bounds of each.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

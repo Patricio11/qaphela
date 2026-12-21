@@ -57,6 +57,9 @@ describe("an action of Yii that no filter checks the caller for", () => {
     for (const route of ["site/login", "site/signup", "site/error", "site/captcha", "site/request-password-reset", "api/webhook/stripe", "payment/callback", "epos/notify", "api/v1/ping"]) expect(yiiGaps([list, action(route, { methods: ["POST"] })]).gaps, route).toEqual([]);
     expect(yiiGaps([list, action("site/enter", { methods: ["POST"], guests: true })]).gaps).toEqual([]);
     expect(yiiGaps([list, action("hook/receive", { methods: ["POST"], handler: handler("{ if (!hash_equals($a, $b)) { return; } $m->save(); }") })]).gaps).toEqual([]);
+    expect(yiiGaps([list, action("payout/decision", { methods: ["POST"], handler: handler("{ if (Eps::getSignature($data) == $post['signature']) { $m->save(); } }") })]).gaps).toEqual([]);
+    // An address that was retired: all it does is refuse.
+    expect(yiiGaps([list, action("old/pay", { methods: ["POST"], handler: handler("{\n  throw new GoneHttpException('No longer here.');\n}") })]).gaps).toEqual([]);
   });
 
   it("says nothing of an action whose code is not in the source, and counts it", () => {
@@ -174,6 +177,16 @@ describe("how a Yii app says which filter stands before an action", () => {
     expect(drop?.handler).toMatchObject({ name: "app\\controllers\\OrderController::actionDrop", file: "controllers/OrderController.php", line: 15 });
     expect(drop?.handler?.code).toContain("user->id");
     expect(drop?.handler?.snippet).toContain("public function actionDrop($id)");
+  });
+
+  it("what a REST controller brings along is there only while `actions()` hands on what its parent gave", async () => {
+    const rest = (body: string) => `<?php\nnamespace app\\controllers;\nclass TagController extends \\yii\\rest\\ActiveController {\n  public $modelClass = 'app\\models\\Tag';\n  ${body}\n}`;
+    const names = async (body: string) => [...(await read({ "controllers/TagController.php": rest(body) })).keys()].filter((route) => route.startsWith("tag/")).sort();
+    expect(await names("")).toEqual(["tag/create", "tag/delete", "tag/index", "tag/update", "tag/view"]);
+    // A list of its own, with nothing of the parent in it: the five are gone.
+    expect(await names("public function actions() { return ['notify' => ['class' => 'app\\actions\\NotifyAction']]; }")).toEqual(["tag/notify"]);
+    // The parent's list with two taken out by name.
+    expect(await names("public function actions() { $actions = parent::actions(); unset($actions['delete'], $actions['create']); return $actions; }")).toEqual(["tag/index", "tag/update", "tag/view"]);
   });
 });
 
