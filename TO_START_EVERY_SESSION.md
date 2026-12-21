@@ -246,8 +246,11 @@ login screen until Phase 11.
   route calls, and the conditions of a middleware. Built 2026-12-20, approved 2026-12-21: the part of 6B that
   only reads, the scripts of a payment page (`lib/engine/payment-page.ts`, the step `payment-pages`). Built
   and approved 2026-12-21: the stand-in provider (`scanner-images/pay-standin`) and the two copies of
-  a payment app (`tests/fixtures/pay-app.mjs`). Not built: the payment checks themselves, which will run
-  against those two.
+  a payment app (`tests/fixtures/pay-app.mjs`). Built and approved 2026-12-21: the settings of the payment
+  checks, their two secrets in the vault, where they may run, and the yes for one scan
+  (`scanner-images/egress-proxy/payment-rules.ts`, `lib/writes/payment.ts`). Built and approved 2026-12-21: the honest payment that goes
+  first (`scanner-images/egress-proxy/payment-check.ts`, the step `payment-flow`), the positive control.
+  Not built: the payment checks that look for a weakness, which will run against those two copies.
   To know before changing it:
   - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
     what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.

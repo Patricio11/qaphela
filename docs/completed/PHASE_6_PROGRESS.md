@@ -405,7 +405,7 @@ Four of these five were taken up after this part was approved. See the next part
 - **One merchant account for each stand-in.**
 - **The record is kept in memory,** the last 5,000 calls, and is gone when the container stops.
 
-## 6B, everything in front of the payment checks: settings, secrets, where they may run, and the yes for one scan (built 2026-12-21, not approved yet)
+## 6B, everything in front of the payment checks: settings, secrets, where they may run, and the yes for one scan (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -466,7 +466,7 @@ Four of these five were taken up after this part was approved. See the next part
 - **"What will not run" in the dialog is not covered by a test of its own.** On the test target nothing else
   was confirmed, so there the scan only read, which is the other branch.
 
-## 6B, the honest payment: one order, paid at the stand-in, and proven from both sides (built 2026-12-21, not approved yet)
+## 6B, the honest payment: one order, paid at the stand-in, and proven from both sides (built and approved 2026-12-21)
 
 ### What was decided
 
