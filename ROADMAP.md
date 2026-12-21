@@ -1177,7 +1177,7 @@ holds:
       struck from the log and the findings; every forged message is held in the ledger before it is sent, and
       the proof is the order and balance read back plus the stand-in's own record, never a status code. The
       signature, wrong-secret, changed-body and old cases run for any configured target; the "same one twice"
-      case needs a top-up order recipe and the balance, which the settings form does not take yet (follow-up).*
+      case needs a top-up order recipe and the balance, which the settings form does not take yet (follow-up). The form takes the top-up since the same day. Approved 2026-12-21.*
 - [x] **The amount:** changed in the browser's request, negative, zero, with more decimals, in another
       currency. Is what was paid compared with what was owed?
       *Built 2026-12-21: the check in `scanner-images/egress-proxy/payment-check.ts` (`checkAmount`), the
@@ -1186,14 +1186,14 @@ holds:
       nothing, and a valid signed message that names an amount which is not what was owed. The proof is the
       order read back and the stand-in's own record of the payment the application asked it to make, never a
       status code, and the card is never paid. The first three run only where the settings name the amount or
-      currency field; the comparison of what was paid with what was owed runs always.*
+      currency field; the comparison of what was paid with what was owed runs always. Approved 2026-12-21.*
 - [x] **The return page:** does opening "payment successful" mark an order as paid?
       *Built 2026-12-21: the check in `scanner-images/egress-proxy/payment-check.ts` (`checkReturn`), the
       finding in `lib/engine/payment-return.ts`. It makes a fresh pending order, asks to pay so the stand-in
       holds a payment, and then opens the return page with the provider's own success query, the way a payer's
       browser would arrive. No card is paid and no message is sent. The proof is the order read back and the
       stand-in's own record: weak only where the order turns paid though the stand-in took no payment. Runs
-      only where the settings name the return page.*
+      only where the settings name the return page. Approved 2026-12-21.*
 - [x] **Twice at once:** the same payment, refund or voucher in two requests together. A handful of
       requests, never a flood.
       *Built 2026-12-21: the check in `scanner-images/egress-proxy/payment-check.ts` (`checkRace`), the
@@ -1201,19 +1201,20 @@ holds:
       through the ledger like every change. The proof is the balance read back, never a status code: for the
       voucher, a fresh one is redeemed a handful of times at once and weak where the balance rises by more than
       one redemption; for the refund, the order the honest payment paid is refunded a handful of times at once
-      and weak where the balance rises by more than the one refund. The refund race reuses that one paid order,
-      so the whole suite pays one card. Runs where the settings name a voucher or a refund path, with a balance.*
+      and weak where the balance rises by more than the one refund. It runs before the whose check, while that
+      order still reads as paid. Runs where the settings name a voucher or a refund path, with a balance.
+      Approved 2026-12-21.*
 - [x] **Whose payment:** one merchant reads, refunds or cancels another's. This is the Phase 3 engine
       with payment recipes.
       *Built 2026-12-21: the check in `scanner-images/egress-proxy/payment-check.ts` (`checkWhose`), the
       findings in `lib/engine/payment-whose.ts`. It runs as a second signed-in identity asking for the buyer's
-      own order: to read it, to cancel a fresh one of the buyer's, and to refund the one the honest payment
-      paid. The proof is the buyer's own read-back of that order, never a status code: weak only where the
+      own order: to read it, to cancel a fresh one of the buyer's, and to refund one that reads as paid. The proof is the buyer's own read-back of that order, never a status code: weak only where the
       buyer reads the order back changed by a request that was not theirs (or, for the read, where the stranger
       is shown the order at all). It needs the proxy's second-identity sender (`paymentOf` in `proxy.ts`). It
-      runs before the refund race so both reuse the one paid order, and the whole suite still pays one card.
-      Runs only where the settings name the second identity, and cancel and refund only where their paths are
-      named.*
+      runs after the refund race, which uses the first paid order up, so where a refund is configured a second
+      honest payment is made with the same test card for the stranger to try to refund. Runs only where the
+      settings name the second identity, and cancel and refund only where their paths are named. Approved
+      2026-12-21.*
 - [x] **The proof is the state the merchant reads back**, and the stand-in's own record of calls, never a
       status code. As in 3D, the honest payment goes first.
 - [x] **A vulnerable and a fixed copy** of a small payment app, with every case planted.
@@ -1221,6 +1222,11 @@ holds:
 **Done when:** every planted case is found on the vulnerable copy and none on the fixed one, the checks
 are refused for a target that has a route out, and a capture of the target's network shows that nothing
 but the stand-in was ever called.
+*(Run 2026-12-21, `tests/e2e/phase6b-payment-checks.spec.ts` and `phase6b-payment-settings.spec.ts`, with the
+worker and real containers: one scan found all eleven planted cases on the vulnerable copy and none on the
+fixed one, and a pair with a route out was refused before anything was ordered. What was called is read from
+what Docker says of the network and from three records, the proxy's, the stand-in's and the shop's. It is not
+a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PHASE_6_COMPLETE.md`.)*
 
 ---
 

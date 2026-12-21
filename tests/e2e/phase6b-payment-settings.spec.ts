@@ -164,7 +164,7 @@ test("the settings are confirmed through the form, which takes no real card, no 
   await expect(panel).toContainText("bob tries the order");
   // The containment was never checked, and the page says what a scan would do about that.
   await expect(panel).toContainText("A scan started now would not run them: containment is not checked.");
-  await expect(panel).toContainText("Of the checks, only the honest payment is built.");
+  await expect(panel).toContainText("A scan makes an honest payment at the stand-in first.");
   await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
 
   // Stored: the settings without a secret, and the two secrets as ciphertext that opens for this target and this stand-in.
@@ -242,7 +242,7 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   // Allowed, and the honest payment went through. The provider's message check held on the fixed copy, so no finding.
   const [step] = await query<{ status: string; summary: string }>("select status, summary from scan_steps where scan_id = $1 and tool = 'payment-flow'", [scanId]);
   expect(step?.status, step?.summary).toBe("done");
-  for (const text of ["The honest payment went through", "the test card that ends in 4444, 150.00 ZAR", "No real card was used and no real money moved.", `to the stand-in provider at http://${SERVICE}:8080, and none anywhere else.`, "The provider's message check:", "The amount check:", "The return page check:", "The same request twice at once:", "Whose order it is:", "does not cover every way a payment can go wrong"]) expect(step?.summary, text).toContain(text);
+  for (const text of ["The honest payment went through", "the test card that ends in 4444, 150.00 ZAR", "No real card was used and no real money moved.", `to the stand-in provider at http://${SERVICE}:8080, and none anywhere else.`, "The provider's message check:", "The amount check:", "The return page check:", "The same request twice at once:", "Whose order it is:", "do not cover every way a payment can go wrong"]) expect(step?.summary, text).toContain(text);
   const log = (await query<{ line: string }>("select l.line from scan_step_logs l join scan_steps s on s.id = l.step_id where s.scan_id = $1 and s.tool = 'egress-proxy'", [scanId])).map((row) => row.line).join("\n");
   expect(log).toContain(`Payment checks: allowed, with the stand-in provider at http://${SERVICE}:8080 on the network of the target.`);
   // The honest payment reports nothing, and the weakness checks found nothing on the fixed copy.
@@ -271,23 +271,25 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   await expect(panel).toContainText("The return page check:");
   await expect(panel).toContainText("The same request twice at once:");
   await expect(panel).toContainText("Whose order it is:");
-  await expect(panel).toContainText("does not cover every way a payment can go wrong");
+  await expect(panel).toContainText("do not cover every way a payment can go wrong");
   expect((await panel.innerText()).replace(/[\s-]/g, "")).not.toContain("5555555555554444");
   await page.screenshot({ path: `${SHOTS}/p6b-payment-panel.png`, fullPage: true });
 
   // The second half of the proof, from the stand-in itself: one payment, paid, and one message that the shop took.
   const record = JSON.parse(docker("exec", PROVIDER, "node", "-e", `fetch("http://127.0.0.1:8080/_standin/record", { headers: { "x-standin-control": "${CONTROL}" } }).then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { payments: { status: string }[]; deliveries: object[]; calls: { as: string; path: string }[] };
-  // One payment was paid (the honest one); the message check asks to pay but never pays a card, so the rest stay created.
+  // Two payments were paid with the test card: the honest one, which the refund race then refunds, and a second
+  // for the stranger's refund to be tried on. The other checks ask to pay and never pay, so the rest stay created.
   expect(record.payments).toContainEqual(expect.objectContaining({ status: "paid", amount: 15000, currency: "ZAR", card_last4: "4444" }));
-  expect(record.payments.filter((one) => one.status === "paid")).toHaveLength(1);
-  // The stand-in sent one message, for the honest payment. The forged messages went to the target, not through it.
-  expect(record.deliveries).toMatchObject([{ type: "payment.paid", to: `${BASE}/webhooks/provider`, status: 200 }]);
+  expect(record.payments.filter((one) => one.status === "paid")).toHaveLength(2);
+  // The stand-in sent one message for each of the two. The forged messages went to the target, not through it.
+  expect(record.deliveries).toMatchObject(Array(2).fill({ type: "payment.paid", to: `${BASE}/webhooks/provider`, status: 200 }));
   expect(record.calls.filter((one) => one.as === "refused")).toEqual([]);
   // And the first half, from the shop itself: the order the honest payment paid, refunded once by the twice-at-once
-  // check (which reuses it so the suite pays one card), every forged message refused, and nothing that must not happen.
+  // check, the second paid order still paid because the stranger's refund was refused, every forged message
+  // refused, and nothing that must not happen.
   const shop = JSON.parse(docker("exec", SHOP, "node", "-e", `fetch("http://127.0.0.1:9900/").then((r) => r.text()).then((t) => process.stdout.write(t))`)) as { planted: object; orders: { owner: string; status: string; paid: number }[] };
   expect(shop.orders).toContainEqual(expect.objectContaining({ owner: "alice", status: "refunded", paid: 15000 }));
-  expect(shop.orders.filter((one) => one.status === "paid")).toHaveLength(0);
+  expect(shop.orders.filter((one) => one.status === "paid")).toHaveLength(1);
   expect(shop.planted).toEqual({ paidWithoutPayment: [], believed: [], creditedTooMuch: 0, strangers: [] });
 
   // Every request that changed something was written down before it was sent. The honest payment's three were seen afterwards.
@@ -298,6 +300,11 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   expect(changes[2]?.excerpt).toBe("card=test card ending in 4444");
   // Five forged messages, all to the target's webhook, all written down before they were sent: four from the
   // provider's message check, and one from the amount check (a valid message naming an amount that is not owed).
+  // Each change is in the ledger as what it is: the refunds, the cancel, the vouchers and the return page too,
+  // which is opened by GET and written down first all the same.
+  for (const op of ["refund", "cancel", "voucher", "return"]) expect(changes.some((one) => one.op === op), op).toBe(true);
+  expect(changes.filter((one) => one.op === "return").map((one) => one.method)).toEqual(["GET"]);
+  expect(changes.filter((one) => one.op === "ask-to-pay").every((one) => one.url.endsWith("/pay"))).toBe(true);
   const webhooks = changes.filter((one) => one.op === "webhook");
   expect(webhooks).toHaveLength(5);
   expect(webhooks.map((one) => `${one.method} ${one.url}`)).toEqual(Array(5).fill(`POST ${BASE}/webhooks/provider`));
@@ -305,7 +312,7 @@ test("a scan asks for the payment checks only once the stand-in is in a containm
   const own = (await proxyRequests(scanId)).filter((one) => one.kind === "payment" || one.kind === "provider");
   expect(own.filter((one) => one.decision !== "allow")).toEqual([]);
   expect([...new Set(own.map((one) => `${one.kind} ${one.host}`))].sort()).toEqual([`payment ${SHOP}`, `provider ${SERVICE}`]);
-  expect(own.filter((one) => one.kind === "provider" && one.method === "POST")).toHaveLength(1);
+  expect(own.filter((one) => one.kind === "provider" && one.method === "POST")).toHaveLength(2);
   // No other host was let through by this scan at all.
   expect([...new Set((await proxyRequests(scanId)).filter((one) => one.decision === "allow").map((one) => one.host))].sort()).toEqual([SERVICE, SHOP].sort());
   // The test card is a setting, and no secret. Still, the ledger and the logs of the scan hold its last four digits only.

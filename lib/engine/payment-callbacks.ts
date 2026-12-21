@@ -71,7 +71,7 @@ const draftFor = (kind: Kind, weak: CallbackResult[], at: { origin: string; webh
 
 /** What the provider's message check found, as findings. The `at` is the target's origin and the webhook path of the settings. */
 export function callbackDrafts(facts: Pick<PaymentFacts, "callbacks">, at: { origin: string; webhook: string }): ObservationDraft[] {
-  const weak = facts.callbacks.filter((one) => one.outcome === "weak");
+  const weak = (facts.callbacks ?? []).filter((one) => one.outcome === "weak");
   const drafts: ObservationDraft[] = [];
   const signature = weak.filter((one) => SIGNATURE.includes(one.check));
   if (signature.length > 0) drafts.push(draftFor(SIGNATURE_KIND, signature, at, "auth"));

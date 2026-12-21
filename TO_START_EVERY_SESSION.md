@@ -237,7 +237,8 @@ login screen until Phase 11.
 - **Phase 5 is closed** (2026-12-20, branch `phase-5`, `docs/completed/PHASE_5_COMPLETE.md`). Every item is built
   and ticked. What was moved out of it is listed under "Left for later" at the end of Phase 5 in `ROADMAP.md`.
   4B was built on the branch `phase-4b` (`docs/completed/PHASE_4_COMPLETE.md`).
-- **Phase 6 has begun on the branch `phase-6`** (`docs/completed/PHASE_6_PROGRESS.md`). Built and approved
+- **Phase 6 is built on the branch `phase-6`, every item ticked** (`docs/completed/PHASE_6_COMPLETE.md` says where it
+  ends and what is left, `docs/completed/PHASE_6_PROGRESS.md` records each part). Built and approved
   2026-12-20: the stack detector (`lib/engine/stack.ts`) and the source rules of the Next.js and Laravel packs
   (`scanner-images/opengrep/packs`). Built and approved 2026-12-20: the live checks of both packs
   (`lib/runners/framework.ts`, run by the step `config`). Built and approved 2026-12-20: middleware that
@@ -250,7 +251,17 @@ login screen until Phase 11.
   checks, their two secrets in the vault, where they may run, and the yes for one scan
   (`scanner-images/egress-proxy/payment-rules.ts`, `lib/writes/payment.ts`). Built and approved 2026-12-21: the honest payment that goes
   first (`scanner-images/egress-proxy/payment-check.ts`, the step `payment-flow`), the positive control.
-  Not built: the payment checks that look for a weakness, which will run against those two copies.
+  Built and approved 2026-12-21: the five payment checks that follow it in the same step, for the provider's
+  message, the amount, the return page, twice at once and whose order it is (findings in
+  `lib/engine/payment-callbacks.ts`, `payment-amount.ts`, `payment-return.ts`, `payment-race.ts`,
+  `payment-whose.ts`). One scan finds all eleven planted cases of `tests/fixtures/pay-app.mjs` and none on its
+  fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.25.0`.
+  To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
+  identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
+  op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in
+  `lib/docker/images.ts` and a rebuilt image, or a scan runs the old code. A payment finding cannot be tested
+  again alone yet, and the phase's "nothing but the stand-in was called" is read from Docker and three records,
+  not from a capture.
   To know before changing it:
   - A live check is one GET of a fixed address, counts only by the form of its answer, and keeps nothing of
     what it read but a count. It gets all three copies of `tests/fixtures/framework-app.mjs`.

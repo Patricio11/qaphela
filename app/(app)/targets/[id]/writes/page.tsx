@@ -262,7 +262,7 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
                       <span className="font-medium text-ink">A scan started now would not run them:</span> {paymentWaits}. Check the containment on <Link href={`/targets/${target.id}`}>the page of the target</Link>. The other tests are not held back by this.
                     </p>
                   ) : null}
-                  <p className="mt-1 text-ink-2">Of the checks, only the honest payment is built. A scan makes one order and pays for it at the stand-in, and reports no finding yet.</p>
+                  <p className="mt-1 text-ink-2">A scan makes an honest payment at the stand-in first. Where that goes through it tries the provider&apos;s message, the amount, the return page, the same request several times at once, and the order of the buyer as the second identity, each where the settings name what it needs.</p>
                 </>
               ) : (
                 <p className="text-ink-2">

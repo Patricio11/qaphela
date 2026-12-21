@@ -5,9 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ReceivedResponse, SentRequest } from "@/scanner-images/egress-proxy/identity";
 import { type CallbackSend, checkPayment, type PaymentTools, type StandInRecord } from "@/scanner-images/egress-proxy/payment-check";
 import type { PaymentFlowConfig, WhoseCheck } from "@/scanner-images/egress-proxy/payment-rules";
+import { amountDrafts } from "@/lib/engine/payment-amount";
+import { callbackDrafts } from "@/lib/engine/payment-callbacks";
+import { raceDrafts } from "@/lib/engine/payment-race";
+import { returnDrafts } from "@/lib/engine/payment-return";
 import { whoseDrafts } from "@/lib/engine/payment-whose";
 import { CONTROL_HEADER, createStandIn, type StandIn } from "@/scanner-images/pay-standin/standin";
-import { createPayApp, PAY_USERS } from "../fixtures/pay-app.mjs";
+import { createPayApp, PAY_USERS, PAY_WEAK } from "../fixtures/pay-app.mjs";
 
 /**
  * The "whose payment" check (scanner-images/egress-proxy/payment-check.ts), against the stand-in and both copies
@@ -15,7 +19,8 @@ import { createPayApp, PAY_USERS } from "../fixtures/pay-app.mjs";
  * it, to cancel a fresh one of hers, and to refund the one the honest payment paid. On the copy that does not
  * check ownership each of these takes effect, and alice reads the change back; on the careful copy none does.
  *
- * It reuses the one order the honest payment paid for the read and the refund, so the whole suite pays one card.
+ * The refund race runs first and uses the order the honest payment paid. So where a refund is configured the
+ * stranger's refund is tried on an order from a second honest payment, with the same test card at the stand-in.
  */
 
 const KEY = "key-of-the-merchant-0011";
@@ -113,14 +118,63 @@ describe("the whose-payment check", () => {
     for (const draft of drafts) expect(draft.verification).toBe("verified");
   });
 
-  it("finds nothing on the copy that checks ownership, builds no finding, and leaves the paid order paid", async () => {
+  it("finds nothing on the copy that checks ownership, builds no finding, and pays a second test payment for the refund only", async () => {
     const { standIn, tools, config, shopUrl } = await pair({ fixed: true });
     const facts = await checkPayment(config(), tools);
     expect(facts.worked).toBe(true);
     expect(outcomes(facts)).toEqual({ "other-read": "sound", "other-cancel": "sound", "other-refund": "sound" });
     expect(whoseDrafts(facts, { origin: shopUrl, readPath: "/api/orders/{order}", cancelPath: "/api/orders/{order}/cancel", refundPath: "/api/orders/{order}/refund" })).toEqual([]);
-    // The stranger's refund was refused, so the one paid order stays paid for the refund race, and one card was paid.
-    expect([...standIn.payments.values()].filter((one) => one.status === "paid")).toHaveLength(1);
+    // The refund race refunded the first order, so the stranger's refund was tried on a second one, which stays paid.
+    expect([...standIn.payments.values()].filter((one) => one.status === "paid")).toHaveLength(2);
+    // Without a refund to try there is no second payment.
+    const alone = await pair({ fixed: true });
+    await checkPayment(alone.config({ refundPath: undefined }), alone.tools);
+    expect([...alone.standIn.payments.values()].filter((one) => one.status === "paid")).toHaveLength(1);
+  });
+
+  it("finds every planted case at once on the copy with all of them, and none on the fixed copy", async () => {
+    const everything = { amountField: "amount", currencyField: "currency", returnPath: "/orders/{order}/return", topup: { path: "/api/orders", type: "json" as const, fields: { sku: "topup" }, idField: "id" }, voucher: { issuePath: "/api/vouchers/issue", codeField: "code", redeem: { path: "/api/vouchers/redeem", type: "json" as const, fields: { code: "{code}" } } } };
+    const all = (facts: Awaited<ReturnType<typeof checkPayment>>) => Object.fromEntries([...facts.callbacks, ...facts.amounts, ...facts.returns, ...facts.races, ...facts.whose].map((one) => [one.check, one.outcome]));
+    const CASES = ["unsigned", "mismatched", "tampered", "old", "twice", "client-amount", "free-order", "client-currency", "unchecked", "marks-paid", "voucher", "refund", "other-read", "other-cancel", "other-refund"];
+    const draftsOf = (facts: Awaited<ReturnType<typeof checkPayment>>, origin: string) => [
+      ...callbackDrafts(facts, { origin, webhook: "/webhooks/provider" }),
+      ...amountDrafts(facts, { origin, orderPath: "/api/orders", webhook: "/webhooks/provider" }),
+      ...returnDrafts(facts, { origin, returnPath: everything.returnPath }),
+      ...raceDrafts(facts, { origin, refundPath: "/api/orders/{order}/refund", voucher: everything.voucher }),
+      ...whoseDrafts(facts, { origin, readPath: "/api/orders/{order}", cancelPath: "/api/orders/{order}/cancel", refundPath: "/api/orders/{order}/refund" }),
+    ];
+
+    // All eleven of PAY_WEAK together: no case hides another.
+    const weak = await pair({ weak: PAY_WEAK });
+    const found = await checkPayment(weak.config(everything), weak.tools);
+    expect(found.worked).toBe(true);
+    expect(found.notes).toEqual([]);
+    expect(all(found)).toEqual(Object.fromEntries(CASES.map((name) => [name, "weak"])));
+    expect(draftsOf(found, weak.shopUrl).map((one) => one.ruleId).sort()).toEqual(["payment-amount:client", "payment-amount:unchecked", "payment-callback:idempotency", "payment-callback:replay", "payment-callback:signature", "payment-race:refund", "payment-race:voucher", "payment-return:marks-paid", "payment-whose:other-cancel", "payment-whose:other-read", "payment-whose:other-refund"]);
+    // The shop's own count says the same of each kind.
+    expect(weak.shop.planted.believed).toEqual(expect.arrayContaining(["missing", "wrong", "old", "twice"]));
+    expect(weak.shop.planted.strangers.map((one) => one.split(" ")[0]).sort()).toEqual(["cancel", "read", "refund"]);
+    expect(weak.shop.planted.creditedTooMuch).toBeGreaterThan(0);
+    // Two test payments at the stand-in, and no more: the honest one, and the one for the stranger's refund.
+    expect([...weak.standIn.payments.values()].filter((one) => one.status === "paid")).toHaveLength(2);
+
+    const fixed = await pair({ fixed: true });
+    const held = await checkPayment(fixed.config(everything), fixed.tools);
+    expect(held.worked).toBe(true);
+    expect(all(held)).toEqual(Object.fromEntries(CASES.map((name) => [name, "sound"])));
+    expect(draftsOf(held, fixed.shopUrl)).toEqual([]);
+    expect(fixed.shop.planted).toEqual({ paidWithoutPayment: [], believed: [], creditedTooMuch: 0, strangers: [] });
+  });
+
+  it("leaves out only this check where the second identity is not signed in, and says so", async () => {
+    const { tools, config } = await pair({ weak: ["other-read"] });
+    const without = { ...tools };
+    delete without.sendAsOther;
+    const facts = await checkPayment(config(), without);
+    expect(facts.worked).toBe(true);
+    expect(facts.whose).toEqual([]);
+    expect(facts.callbacks.length).toBeGreaterThan(0);
+    expect(facts.notes.join(" ")).toContain("The second identity is not signed in");
   });
 
   it("does not run where no second identity is named, and keeps the secret out of the facts", async () => {

@@ -523,7 +523,7 @@ Four of these five were taken up after this part was approved. See the next part
 - **Only the stand-in's payment page is known.** A provider with another kind of page is refused in the
   settings already.
 
-## 6B, the honest payment on the page of a scan (built 2026-12-21, not approved yet)
+## 6B, the honest payment on the page of a scan (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -556,7 +556,7 @@ Four of these five were taken up after this part was approved. See the next part
   no retest runs it. When a payment check reports a finding, `payment-flow` joins `CHANGES_THE_TARGET` in
   `lib/engine/retest.ts`, with the approval for one retest that the other steps that change the target need.
 
-## 6B, the provider's message (webhook) check (built 2026-12-21, not approved yet)
+## 6B, the provider's message (webhook) check (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -597,8 +597,8 @@ Four of these five were taken up after this part was approved. See the next part
 
 ### What it still cannot do
 
-- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
-  updated by inspection to the new behaviour (the message check runs and holds on the fixed copy).
+- **The e2e specs had not been run on this code** when it was written. They were run on 2026-12-21 with the
+  image `qaphela/egress-proxy:0.25.0`, see "6B, closed" below.
 
 ### Follow-up, done 2026-12-21
 
@@ -608,7 +608,7 @@ Four of these five were taken up after this part was approved. See the next part
   `components/targets/payment-check.tsx` shows the top-up path (with its type, fields and id field) under
   the balance. `tests/unit/payment-flow-gate.test.ts` covers the round-trip and the scope path.
 
-## 6B, the amount check (built 2026-12-21, not approved yet)
+## 6B, the amount check (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -651,10 +651,10 @@ Four of these five were taken up after this part was approved. See the next part
   integer it would otherwise owe, so a fractional value shows nothing the lower-amount case does not; the
   wording claims only what is tested. A unit-confusion bug (sending 10.00 for 1000 cents) would need a
   fixture that plants it.
-- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
-  updated by inspection to the new behaviour (the amount check runs and holds on the fixed copy).
+- **The e2e specs had not been run on this code** when it was written. They were run on 2026-12-21 with the
+  image `qaphela/egress-proxy:0.25.0`, see "6B, closed" below.
 
-## 6B, the return page check (built 2026-12-21, not approved yet)
+## 6B, the return page check (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -681,7 +681,7 @@ Four of these five were taken up after this part was approved. See the next part
   facts. `tests/unit/payment-baseline.test.ts` keeps a case with no return page, so the honest payment
   itself is seen not to open it.
 
-## 6B, the twice-at-once check (built 2026-12-21, not approved yet)
+## 6B, the twice-at-once check (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -713,7 +713,7 @@ Four of these five were taken up after this part was approved. See the next part
   exactly one card paid for the whole suite, and both left unjudged without the balance, with no secret in
   the facts.
 
-## 6B, the whose-payment check (built 2026-12-21, not approved yet)
+## 6B, the whose-payment check (built and approved 2026-12-21)
 
 ### What was decided
 
@@ -753,10 +753,88 @@ Four of these five were taken up after this part was approved. See the next part
 
 ### What it still cannot do
 
-- **A combined-weakness target can mask the refund race.** On a target where both the stranger refund and
-  the refund race are weak, the whose check (which runs first) refunds the one paid order, so the refund
-  race then finds nothing left to refund. Each is found on its own; only a target with both missing at once
-  hides the race behind the whose finding. This keeps the one-card invariant, which was the trade chosen.
-- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
-  updated by inspection to the new behaviour (the whose check runs and holds on the fixed copy, and the
-  settings form already carries the second identity and the cancel path).
+- **It hid the refund race on a target with both weaknesses,** as it was first built: it ran before the race and
+  refunded the one paid order. Changed the same day, see "6B, closed" below: the race runs first, and the
+  stranger's refund gets a paid order of its own.
+- **The e2e specs had not been run on this code** when it was written. They were run on 2026-12-21 with the
+  image `qaphela/egress-proxy:0.25.0`, see "6B, closed" below.
+
+## 6B, closed: every planted case in one scan, and the whole of it run with real containers (built and approved 2026-12-21)
+
+The five checks above were each proven alone and over HTTP in one process. This part ran them together, through
+the worker and the proxy's image, found what that showed, and changed it.
+
+### What was found, and what was decided
+
+- **The image of the proxy was not the code.** `proxy.ts` and `payment-check.ts` had changed and the image was
+  still `0.24.0`, built before them. A scan with it would have ended in the step: the old proxy hands back facts
+  without the results of the checks. The image is `qaphela/egress-proxy:0.25.0` now, and the step reads facts
+  from an older proxy without failing.
+- **The refund race runs before the whose check.** The race refunds the order that the honest payment paid,
+  while that order still reads as paid. Turning the two around alone would only have hidden the other one: after
+  the race the order is refunded, and a stranger's refund of it is refused by any shop.
+- **So the stranger's refund gets a paid order of its own.** Where a refund is configured and a second identity
+  is named, a second honest payment is made with the same test card at the stand-in, and the stranger tries to
+  refund that order. A scan therefore pays the test card once, or twice where both are set. The rule that
+  matters is unchanged: only a published test card, only at the stand-in, and each payment in the ledger first.
+- **A second identity that is not signed in holds back only its own check.** Before, the proxy refused the whole
+  command, and the honest payment and the four other checks were lost with it. Now the facts carry a note.
+- **The ledger says what each change is.** A refund, a cancel and a voucher were written down as "Ask to pay".
+  They are `refund`, `cancel` and `voucher` now, for the buyer and for the second identity alike.
+- **The return page is written down before it is opened.** It is a GET, and no GET was held. On a weak target
+  this one marks an order as paid, so it is held as the op `return`. No other GET of the checks is.
+- **The whose findings are access control,** as the findings of the access engine are, and no longer "other".
+  Their fingerprints changed with that, which costs nothing: none was ever stored by a scan.
+- **A finding of the payment checks says how it was reached** (`HOW` in `lib/engine/impact.ts`), for each of the
+  five tools.
+- **The panel on the page of the write recipes** said that only the honest payment is built. It says what a
+  scan does now.
+- **Outside the payment checks, one thing:** the step `payment-pages` took whichever address of a route the
+  crawl reached first, so `/pay/1001` or `/pay/1002` named the finding from one scan to the next, and its e2e
+  spec failed every other run. Of two addresses of one route it takes the first by its text now.
+
+### What was built
+
+- In `payment-check.ts`: the order of the two checks, the second honest payment, `refundOrder` for the whose
+  check, and the note for a second identity without a session. In `proxy.ts`: `opOf`, `holdsGet` on `OwnWay`,
+  and the second sender only where its identity is signed in. In `hold.ts` and `lib/writes/change-words.ts`:
+  the four ops and their words.
+- `tests/e2e/phase6b-payment-checks.spec.ts`: the copy of the shop with all eleven cases, in containers.
+
+### How it was proven
+
+- `tests/unit/payment-whose.test.ts`, 6 tests now. One runs the whole of it with all eleven of `PAY_WEAK` and
+  every setting: all 15 cases are weak, the eleven findings are built, and the shop's own count agrees. The
+  same on the fixed copy: all 15 held, no finding, and the shop counted nothing.
+- `tests/e2e/phase6b-payment-checks.spec.ts`, with the worker and real containers, 2 passed.
+  - A pair on a network that still reaches this computer: containment "Not verified", the step skipped, no
+    change in the ledger, no order at the shop and not one call in the stand-in's record.
+  - On a network that leads nowhere, one scan: eleven findings, all verified, three of them access control.
+    Two payments with the test card and one message for each. Every change in the ledger under its own op, the
+    return page as the only GET. The proxy let requests through to the shop and the stand-in and to no other
+    host. No secret and no card number in the ledger, the findings, the facts or the logs.
+- `tests/e2e/phase6b-payment-settings.spec.ts` (the fixed copy), 3 passed: all cases held and no finding.
+  `phase6b-standin` 3 passed, `phase6b-payment-pages` 2 passed.
+- `npm run check`: typecheck, lint, 83 files with 1,693 unit tests, and the build. In each of two full runs one
+  test that this work does not touch failed once and passed when run again and alone (a port that another test
+  took in `egress-proxy.test.ts`, and a browser that took over a minute in `sign-in.test.ts`).
+
+### What it still cannot do
+
+- **No capture of packets.** The ROADMAP asks for a capture of the target's network. What was read instead is
+  what Docker says (the shop is on one network, that network is internal, only the shop and the stand-in are on
+  it, an address outside does not answer from inside the shop) and the three records: the proxy's log, the
+  stand-in's record and the shop's own count. A capture needs the TShark image of Phase 8.
+- **A finding of the payment checks cannot be tested again alone.** `payment-flow` is not in
+  `CHANGES_THE_TARGET` (`lib/engine/retest.ts`), and a retest has no approval for the payment checks yet. The
+  page of the finding says that a scan looks for it.
+- **The findings are not joined to each other.** Two of them are in the handler of the provider's message, and
+  nothing in `same-weakness.ts` or `correlate.ts` knows a payment rule.
+- **A case that held leaves its change at "response received".** The check knows that no effect was seen, and
+  the ledger is told only where one was.
+- **"More decimals" is not a case,** and a scan leaves orders, a top-up, a refund and vouchers behind on the
+  target, which is why it has to be disposable.
+- **`npm run images:build` stops at the nuclei image on this computer:** `classify.awk` is checked out with
+  Windows line ends, which awk in the image does not read. The image from 2026-12-15 is still there and is what
+  ran. The proxy and the stand-in were built by themselves.
+

@@ -999,6 +999,8 @@ export interface OwnWay {
   kind: "recovery" | "login" | "payment";
   gate: ChangeGate | undefined;
   describe: (request: SentRequest) => Pick<HeldChange, "op" | "excerpt" | "bodySha256" | "bodyBytes" | "cleanup"> & { path: string };
+  /** A GET that is held like a change, because a weak target changes something when it is opened. Absent: no GET is held. */
+  holdsGet?: (request: SentRequest) => boolean;
 }
 
 /** The way of an identity's sign-in. Only the names of the fields are kept. `cleaning`: is it for removing records? */
@@ -1048,7 +1050,7 @@ export function createSender(config: ProxyConfig, identity: Pick<IdentityConfig,
       // Credentials never go over a connection that could be anyone's. A local address is exempt: there a self-signed certificate is normal.
       const options = { host: decision.upstreamHost, port: target.port, method: request.method, path: target.path, headers, agent: false as const };
       const local = isHere(target.host, decision.upstreamHost, config);
-      const change = request.method !== "GET" ? changeId() : null;
+      const change = request.method !== "GET" || way?.holdsGet?.(request) ? changeId() : null;
       const gate = way?.gate;
       const ended = (end: ChangeEnd) => change !== null && gate?.ended(change, end);
       const attempt = (retried: boolean) => {
@@ -1272,18 +1274,31 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
   if (new URL(payment.provider).hostname.toLowerCase() === target) return Promise.reject(new Error("The stand-in provider is the target itself."));
   if (typeof controlToken !== "string" || secretProblem(controlToken, "The token for the record") !== null) return Promise.reject(new Error("The token for the record of the stand-in was not given."));
   if (!buyer || buyer.config.id !== payment.owner) return Promise.reject(new Error("The identity that buys is not signed in."));
-  if (payment.other !== undefined && (!other || other.config.id !== payment.other)) return Promise.reject(new Error("The second identity is not signed in."));
+  // A second identity that is not signed in holds back only the check that needs it (payment-check.ts says so in a note).
+  const stranger = payment.other !== undefined && other && other.config.id === payment.other ? other : undefined;
   if (typeof webhookSecret !== "string" || secretProblem(webhookSecret, "The secret for the messages") !== null) return Promise.reject(new Error("The secret for the stand-in's messages was not given."));
   const held = [controlToken, webhookSecret];
   const strike = (text: string) => held.reduce((out, secret) => out.split(secret).join("****"), text);
   const log = (entry: ProxyLogEntry) => write({ ...entry, ...(entry.path === undefined ? {} : { path: strike(entry.path) }), ...(entry.reason === undefined ? {} : { reason: strike(entry.reason) }) });
+  // What a request of the checks is, by the path of the settings it goes to. The ledger says so in its own words.
+  const fits = (pattern: string | undefined, path: string) => pattern !== undefined && new RegExp(`^${pattern.split("{order}").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+")}$`).test(path);
+  const opOf = (request: SentRequest): HeldChange["op"] => {
+    const [path = ""] = request.path.split("?");
+    if (path === payment.order.path || path === payment.topup?.path) return "order";
+    if (fits(payment.refundPath, path)) return "refund";
+    if (fits(payment.cancelPath, path)) return "cancel";
+    if (path === payment.voucher?.issuePath || path === payment.voucher?.redeem.path) return "voucher";
+    if (fits(payment.returnPath, path)) return "return";
+    if (fits(payment.pay.path, path)) return "ask-to-pay";
+    return request.method === "GET" ? "read" : "update";
+  };
   // The fields of an order are fixed values of the settings, and none of them is a secret (payment-rules.ts).
-  const describe: OwnWay["describe"] = (request) => ({ op: request.path === payment.order.path || request.path === payment.topup?.path ? "order" : "ask-to-pay", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
-  const sender = createSender(config, { origin: payment.origin, label: buyer.config.label }, log, undefined, { kind: "payment", gate, describe });
-  // The second identity, for the "whose payment" check: its own session, with a describe that tells its reads
-  // from its mutations. Built only where the settings name it and it is signed in.
-  const otherDescribe: OwnWay["describe"] = (request) => ({ op: request.method === "GET" ? "read" : "update", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
-  const otherSender = payment.other && other ? createSender(config, { origin: payment.origin, label: other.config.label }, log, undefined, { kind: "payment", gate, describe: otherDescribe }) : undefined;
+  const describe: OwnWay["describe"] = (request) => ({ op: opOf(request), path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
+  // The return page is opened by GET, and a weak target marks an order as paid for it. So it is written down first too.
+  const holdsGet = (request: SentRequest) => opOf(request) === "return";
+  const sender = createSender(config, { origin: payment.origin, label: buyer.config.label }, log, undefined, { kind: "payment", gate, describe, holdsGet });
+  // The second identity, for the "whose payment" check, with its own session. Built only where it is signed in.
+  const otherSender = stranger ? createSender(config, { origin: payment.origin, label: stranger.config.label }, log, undefined, { kind: "payment", gate, describe }) : undefined;
   const provider = createProviderClient(payment, controlToken, log, gate);
   // The forged provider's messages. Sent as nobody, for the signature is what a webhook authenticates with, not a session.
   const webhookDescribe: OwnWay["describe"] = (request) => ({ op: "webhook", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
@@ -1306,10 +1321,10 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
       return sender({ ...request, headers: { ...request.headers, ...headers, ...(cookie ? { cookie } : {}) } });
     },
     // As the second identity, with that identity's own session. Built only where the settings name it.
-    ...(otherSender && other
+    ...(otherSender && stranger
       ? {
           sendAsOther: (request: SentRequest) => {
-            const { cookies, headers } = other.credentials();
+            const { cookies, headers } = stranger.credentials();
             const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join("; ");
             return otherSender({ ...request, headers: { ...request.headers, ...headers, ...(cookie ? { cookie } : {}) } });
           },

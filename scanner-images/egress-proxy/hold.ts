@@ -15,8 +15,8 @@ export interface HeldChange {
   id: string;
   /** `write`: of the write tests, on a record of their own. `recovery`: of the account recovery check, for a throwaway account. `payment`: of the payment checks, to the target or to the page of the stand-in provider. `login`: signs an identity in or out. `scan`: of a scanner, which made it up. `template`: of one nuclei template that was approved for this scan, its GETs included. */
   kind: "write" | "recovery" | "payment" | "login" | "scan" | "template";
-  /** `order`, `ask-to-pay`, `pay`, `webhook`: of the payment checks. `pay` goes to the stand-in provider, with a published test card. `webhook` is a forged provider's message, sent to the target to test how it checks one. */
-  op: "create" | "update" | "delete" | "read" | "reset-request" | "reset" | "sign-in" | "sign-out" | "probe" | "order" | "ask-to-pay" | "pay" | "webhook";
+  /** `order`, `ask-to-pay`, `pay`, `webhook`: of the payment checks. `pay` goes to the stand-in provider, with a published test card. `webhook` is a forged provider's message, sent to the target to test how it checks one. `refund`, `cancel`, `voucher`, `return`: of the payment checks too, on an order or a voucher of the test. `return` is the page the provider sends a payer back to, which is a GET that a weak target changes an order on. */
+  op: "create" | "update" | "delete" | "read" | "reset-request" | "reset" | "sign-in" | "sign-out" | "probe" | "order" | "ask-to-pay" | "pay" | "webhook" | "refund" | "cancel" | "voucher" | "return";
   method: string;
   url: string;
   /** Who it is sent as. Absent: nobody. */

@@ -236,17 +236,47 @@ export async function checkPayment(config: PaymentFlowConfig & { origin: string 
       returns = ran.results;
       notes.push(...ran.notes);
     }
-    // The "whose payment" check runs before the refund race, so both can reuse the one order that was paid: the
-    // stranger reads and refunds that order, and the race refunds it, and the whole suite still pays one card.
-    if (config.other && tools.sendAsOther) {
-      const ran = await checkWhose(config, { send, sendAsOther: tools.sendAsOther, seen: tools.seen, paidOrder: { id } }).catch((error: unknown) => ({ results: [] as WhoseResult[], notes: [`The "whose payment" check could not be run: ${error instanceof Error ? error.message : "no answer"}.`] }));
-      whose = ran.results;
-      notes.push(...ran.notes);
-    }
     if (config.voucher || config.refundPath) {
-      // The refund race reuses the order the honest payment just paid, so the whole suite pays exactly one card.
+      // The refund race runs first and on the order the honest payment paid, while that order still reads as paid.
       const ran = await checkRace(config, { send, record, seen: tools.seen, paidOrder: { id, amount: after.amount } }).catch((error: unknown) => ({ results: [] as RaceResult[], notes: [`The twice-at-once check could not be run: ${error instanceof Error ? error.message : "no answer"}.`] }));
       races = ran.results;
+      notes.push(...ran.notes);
+    }
+    if (config.other && !tools.sendAsOther) notes.push("The second identity is not signed in, so whether it can reach the buyer's order was not tried.");
+    if (config.other && tools.sendAsOther) {
+      // The stranger's refund needs an order that is still paid. The refund race has used the first one up, so a
+      // second honest payment is made for it, with the same test card at the stand-in. Without a refund race the
+      // one paid order is used, and the suite pays one card.
+      let refundOrder: { id: string } | { note: string } = { id };
+      if (config.refundPath && String(await status()) !== config.read.paid) {
+        refundOrder = await (async (): Promise<{ id: string } | { note: string }> => {
+          const again = await send({ method: "POST", path: config.order.path, headers: { ...json, "content-type": made.contentType }, body: made.body });
+          const next = fieldOf(again.body, config.order.idField);
+          if (again.status >= 400 || next === null || typeof next === "boolean" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(String(next))) return { note: `making a second order answered ${again.status} and named no order` };
+          const second = String(next);
+          const ask = await send({ method: "POST", path: at(config.pay.path, second), headers: { ...json, "content-type": "application/json" }, body: "{}" });
+          if (ask.status >= 400) return { note: `asking to pay for a second order answered ${ask.status}` };
+          const where = payPageOf(fieldOf(ask.body, config.pay.urlField), config.provider);
+          if ("problem" in where) return { note: where.problem };
+          if (!(await record()).payments.some((one) => one.id === where.payment && one.status === "created")) return { note: "the stand-in does not know the payment of the second order" };
+          const payed = await tools.pay(where.payment, cardDigits(config.card));
+          if (payed.status !== 303) return { note: `the stand-in's page answered ${payed.status} to the test card` };
+          const reads = async () => {
+            const read = await send({ method: "GET", path: at(config.read.path, second), headers: json });
+            return read.status === 200 ? String(fieldOf(read.body, config.read.statusField)) : "";
+          };
+          let state = await reads();
+          for (let tried = 1; tried < SETTLE_TRIES && state !== config.read.paid; tried++) {
+            await tools.wait(SETTLE_MS);
+            state = await reads();
+          }
+          if (state !== config.read.paid || !(await record()).payments.some((one) => one.id === where.payment && one.status === "paid")) return { note: "a second honest payment did not go through" };
+          for (const change of [again.change, ask.change, payed.change]) if (change !== undefined) tools.seen?.(change, `The buyer read a second order back as ${config.read.paid}, and the stand-in's record shows its payment as paid.`);
+          return { id: second };
+        })().catch((error: unknown) => ({ note: error instanceof Error ? error.message : "no answer" }));
+      }
+      const ran = await checkWhose(config, { send, sendAsOther: tools.sendAsOther, seen: tools.seen, paidOrder: { id }, refundOrder }).catch((error: unknown) => ({ results: [] as WhoseResult[], notes: [`The "whose payment" check could not be run: ${error instanceof Error ? error.message : "no answer"}.`] }));
+      whose = ran.results;
       notes.push(...ran.notes);
     }
     return done(true, { amount: after.amount, currency: after.currency, cardLast4: after.card_last4 ?? "", messageStatus: message?.status ?? 0 });
@@ -636,7 +666,7 @@ export interface RaceContext {
   send: (request: SentRequest) => Promise<ReceivedResponse>;
   record: () => Promise<StandInRecord>;
   seen?: (change: string, detail: string) => void;
-  /** The order the honest payment paid, reused by the refund race so the suite pays only one card. */
+  /** The order the honest payment paid, which the refund race refunds. */
   paidOrder: { id: string; amount: number };
 }
 
@@ -755,15 +785,18 @@ export interface WhoseContext {
   /** To the target, as the second identity, with that identity's own session. */
   sendAsOther: (request: SentRequest) => Promise<ReceivedResponse>;
   seen?: (change: string, detail: string) => void;
-  /** The order the honest payment paid, reused so the stranger reads and refunds it without a second card. */
+  /** The order the honest payment paid, which the stranger tries to read. */
   paidOrder: { id: string };
+  /** An order of the buyer's that still reads as paid, for the stranger to try to refund, or why there is none. */
+  refundOrder: { id: string } | { note: string };
 }
 
 /**
  * The "whose payment" check (ROADMAP.md, Phase 6B). It runs after the honest payment has worked, and only where
  * the settings name a second identity. It asks, as that second identity, for the buyer's own order: to read it,
- * to cancel it, and to refund it. The cancel case makes a fresh pending order of the buyer's to cancel; the read
- * and refund cases reuse the order the honest payment paid, so the whole suite still pays one card.
+ * to cancel it, and to refund it. The cancel case makes a fresh pending order of the buyer's to cancel, the read
+ * case uses the order the honest payment paid, and the refund case an order of the buyer's that still reads as
+ * paid: the same one where no refund race ran, and one from a second honest payment where it did.
  *
  * The proof is the buyer's own read-back of the order, never a status code: a case is weak only where the buyer
  * reads the order back changed by a request that was not theirs (or, for the read, where the stranger is shown
@@ -825,15 +858,17 @@ export async function checkWhose(config: PaymentFlowConfig & { origin: string },
     }
   }
 
-  // The second identity refunds the buyer's paid order. This runs before the refund race, so the one paid order
-  // is reused and no second card is paid.
+  // The second identity refunds an order of the buyer's that still reads as paid.
   const refundPath = config.refundPath;
   if (refundPath) {
     try {
-      const before = await ownerReads(tools.paidOrder.id);
+      if ("note" in tools.refundOrder) throw new Error(tools.refundOrder.note);
+      const paid = tools.refundOrder.id;
+      const before = await ownerReads(paid);
       if (before === null) throw new Error("the buyer could not read the paid order back");
-      const answer = await tools.sendAsOther({ method: "POST", path: at(refundPath, tools.paidOrder.id), headers: { ...json, "content-type": "application/json" }, body: "{}" });
-      const after = await ownerReads(tools.paidOrder.id);
+      if (String(before) !== config.read.paid) throw new Error(`the buyer's order reads as ${String(before)}, so there is nothing to refund`);
+      const answer = await tools.sendAsOther({ method: "POST", path: at(refundPath, paid), headers: { ...json, "content-type": "application/json" }, body: "{}" });
+      const after = await ownerReads(paid);
       if (after !== null && String(after) !== String(before)) {
         if (answer.change) tools.seen?.(answer.change, `The second identity refunded the buyer's order: the buyer reads it back as ${String(after)}, where it was ${String(before)}.`);
         results.push({ check: "other-refund", outcome: "weak", detail: `The second identity refunded an order that was the buyer's: the buyer reads it back as ${String(after)}, where it was ${String(before)} before.` });

@@ -47,7 +47,7 @@ export const paymentFlowStep: ToolStep = async (env) => {
   });
   env.state.paymentFacts = facts;
   for (const note of facts.notes) env.log.system(note);
-  for (const one of facts.callbacks) env.log.system(one.detail);
+  for (const one of facts.callbacks ?? []) env.log.system(one.detail);
   for (const one of facts.amounts ?? []) env.log.system(one.detail);
   for (const one of facts.returns ?? []) env.log.system(one.detail);
   for (const one of facts.races ?? []) env.log.system(one.detail);

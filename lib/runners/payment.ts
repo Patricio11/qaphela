@@ -47,8 +47,10 @@ const plain = (url: string): string => {
 export async function checkPaymentPages(input: PaymentInput): Promise<PaymentResult> {
   const notes: string[] = [];
   // One address of a route, as a visitor where a visitor reached it. Addresses that name a payment come first.
+  // Of two addresses of one route the first by its text is taken, so that the order of the crawl does not decide
+  // which of them a finding names from one scan to the next.
   const routes = new Map<string, { url: string; by: string | null }>();
-  for (const one of [...input.reached].sort((a, b) => Number(a.by !== null) - Number(b.by !== null))) {
+  for (const one of [...input.reached].sort((a, b) => Number(a.by !== null) - Number(b.by !== null) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0))) {
     let key = "";
     try {
       key = `${new URL(one.url).origin}${routeTemplate(one.url)}`;

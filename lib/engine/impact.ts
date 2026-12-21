@@ -211,6 +211,11 @@ const HOW: Record<string, (rule: string) => string> = {
   trivy: () => `Trivy read the packages and the configuration files of the project's source and compared them with a database of known vulnerabilities. ${NOTHING_SENT}`,
   "osv-scanner": () => `OSV-Scanner read the packages of the project's source and compared them with the OSV database. ${NOTHING_SENT}`,
   gitleaks: () => "gitleaks read text for the forms of known secrets: the project's source and its history, or the scripts that the target sends to a browser.",
+  "payment-callbacks": () => `${OWN} payment checks made a test order, sent the target a message that a payment provider would send, forged, and read the order and the balance back. The provider was Qaphela's stand-in, and no real money moved.`,
+  "payment-amount": () => `${OWN} payment checks made a test order with an amount or a currency in the request, and compared what the stand-in provider was then asked to charge with the real price. No card was paid for it.`,
+  "payment-return": () => `${OWN} payment checks made a test order, opened the page that the provider sends a payer back to, without paying, and read the order back.`,
+  "payment-race": () => `${OWN} payment checks sent the same request four times at once and compared the balance before and after. Never more than a handful.`,
+  "payment-whose": () => `${OWN} payment checks asked for an order of the buyer as a second identity, and judged by what the buyer then read back of that order.`,
   "payment-pages": () => `${OWN} check read the HTML of the payment pages that the crawl reached, twice, and the scripts that the target serves for them. The pages were not run, and only reads were sent.`,
   routes: () => `${OWN} check compared the routes of the project's source with the middleware that runs before them, and read the code of the routes as text. ${NOTHING_SENT}`,
   opengrep: (rule) =>
