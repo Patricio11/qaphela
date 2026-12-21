@@ -517,7 +517,9 @@ Four of these five were taken up after this part was approved. See the next part
   the return page, twice at once and another account's order are all still to build.
 - **It leaves one paid order behind** on the target, which is why the target must be disposable. Nothing
   undoes it.
-- **A retest does not run it.** The page of a scan has a panel for it since 2026-12-21 (below).
+- **A retest does not run it,** because a retest runs again the steps that reported one finding, and this
+  step reports none. It comes in with the first payment check that reports a finding. The page of a scan
+  has a panel for it since 2026-12-21 (below).
 - **Only the stand-in's payment page is known.** A provider with another kind of page is refused in the
   settings already.
 
@@ -550,4 +552,6 @@ Four of these five were taken up after this part was approved. See the next part
 
 ### What it still cannot do
 
-- **A retest does not run the payment checks,** so the panel shows only on a scan.
+- **The panel shows only on a scan.** A retest is of one finding, and the honest payment reports none, so
+  no retest runs it. When a payment check reports a finding, `payment-flow` joins `CHANGES_THE_TARGET` in
+  `lib/engine/retest.ts`, with the approval for one retest that the other steps that change the target need.
