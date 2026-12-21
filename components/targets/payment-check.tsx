@@ -107,6 +107,14 @@ export function PaymentDialog({ targetId, initial, identities, saved, trigger }:
           <Input label="Return page (optional)" mono {...field("returnPath")} placeholder="/orders/{order}/return" hint="Where the provider sends the payer back. Empty: not tried." />
           <Input label="Balance: GET (optional)" mono {...field("walletPath")} hint="Needed to judge a voucher or a refund." />
           {input.walletPath.trim() !== "" ? <Input label="Balance: its field" mono {...field("walletField")} /> : null}
+          <Input label="Make a top-up order: POST to (optional)" mono {...field("topupPath")} placeholder="/api/orders" hint="An order that pays into the balance when it settles. The same provider's message is then delivered twice, and the balance is read to see whether the second one was taken a second time. Needs the balance above. Empty: not checked." />
+          {input.topupPath.trim() !== "" ? (
+            <>
+              <Select label="Make a top-up order: sent as" options={TYPES} value={input.topupType} onValueChange={set("topupType")} />
+              <Textarea label="Make a top-up order: fields" mono rows={3} {...field("topupFields")} hint="What an honest buyer sends for a top-up, without an amount. Never a card number." />
+              <Input label="Make a top-up order: the answer names the order in" mono {...field("topupIdField")} />
+            </>
+          ) : null}
           <Input label="Ask for a voucher: POST to (optional)" mono {...field("voucherIssuePath")} hint="How a fresh voucher is had on this test system. Empty: not tried." />
           {input.voucherIssuePath.trim() !== "" || input.voucherRedeemPath.trim() !== "" ? (
             <>

@@ -42,6 +42,8 @@ const config: PaymentFlowConfig = {
   cancelPath: "/api/orders/{order}/cancel",
 };
 const withConfig = (over: object): PaymentFlowConfig => ({ ...config, ...over }) as PaymentFlowConfig;
+/** The same shop, with a top-up order so the same provider's message twice can be judged against the balance. */
+const withTopup: PaymentFlowConfig = { ...config, topup: { path: "/api/topups", type: "json", fields: { sku: "topup" }, idField: "id" } };
 
 const confirmedAt = new Date("2026-12-21T08:00:00.000Z");
 const target: WriteTarget = { baseUrl: "http://shop:8080", scope: { origins: [{ host: "shop", port: 8080 }], pathPrefixes: ["/"] } as WriteTarget["scope"], disposableConfirmedAt: confirmedAt, containerName: "shop" };
@@ -142,6 +144,14 @@ describe("the settings of the payment checks", () => {
 
   it("name every path, for the scope", () => {
     expect(paymentPaths(config)).toEqual(["/api/orders", "/api/orders/1/pay", "/api/orders/1", "/webhooks/provider", "/orders/1/return", "/api/wallet", "/api/vouchers/issue", "/api/vouchers/redeem", "/api/orders/1/refund", "/api/orders/1/cancel"]);
+    // A top-up order adds its own path, after the order it is made like.
+    expect(paymentPaths(withTopup)).toEqual(["/api/orders", "/api/topups", "/api/orders/1/pay", "/api/orders/1", "/webhooks/provider", "/orders/1/return", "/api/wallet", "/api/vouchers/issue", "/api/vouchers/redeem", "/api/orders/1/refund", "/api/orders/1/cancel"]);
+  });
+
+  it("take a top-up order only with the balance, and carry it through the dialog and back", () => {
+    expect(paymentProblem(withTopup)).toBeNull();
+    expect(paymentProblem(withConfig({ topup: withTopup.topup, wallet: undefined, voucher: undefined, refundPath: undefined }))).toContain("A top-up cannot be judged without the balance");
+    expect(paymentOf(paymentInputOf(withTopup))).toEqual({ ok: true, config: withTopup });
   });
 
   it("go through their dialog and back unchanged", () => {

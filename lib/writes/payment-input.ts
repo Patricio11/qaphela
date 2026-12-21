@@ -32,6 +32,11 @@ export interface PaymentInput {
   returnPath: string;
   walletPath: string;
   walletField: string;
+  /** A top-up order that credits the wallet. Empty path: the same message twice is not checked. Needs the wallet. */
+  topupPath: string;
+  topupType: string;
+  topupFields: string;
+  topupIdField: string;
   voucherIssuePath: string;
   voucherCodeField: string;
   voucherRedeemPath: string;
@@ -65,6 +70,10 @@ export const EMPTY_PAYMENT: PaymentInput = {
   returnPath: "",
   walletPath: "",
   walletField: "balance",
+  topupPath: "",
+  topupType: "json",
+  topupFields: '{\n  "sku": "topup"\n}',
+  topupIdField: "id",
   voucherIssuePath: "",
   voucherCodeField: "code",
   voucherRedeemPath: "",
@@ -75,7 +84,7 @@ export const EMPTY_PAYMENT: PaymentInput = {
 };
 
 export function paymentInputOf(config: PaymentFlowConfig): PaymentInput {
-  const { order, pay, read, wallet, voucher } = config;
+  const { order, pay, read, wallet, topup, voucher } = config;
   return {
     ...EMPTY_PAYMENT,
     provider: config.provider,
@@ -97,6 +106,7 @@ export function paymentInputOf(config: PaymentFlowConfig): PaymentInput {
     webhookPath: config.webhook,
     returnPath: config.returnPath ?? "",
     ...(wallet ? { walletPath: wallet.path, walletField: wallet.field } : {}),
+    ...(topup ? { topupPath: topup.path, topupType: topup.type, topupFields: JSON.stringify(topup.fields, null, 2), topupIdField: topup.idField } : {}),
     ...(voucher ? { voucherIssuePath: voucher.issuePath, voucherCodeField: voucher.codeField, voucherRedeemPath: voucher.redeem.path, voucherRedeemType: voucher.redeem.type, voucherRedeemFields: JSON.stringify(voucher.redeem.fields, null, 2) } : {}),
     refundPath: config.refundPath ?? "",
     cancelPath: config.cancelPath ?? "",
@@ -114,6 +124,7 @@ export function paymentOf(input: PaymentInput): { ok: true; config: PaymentFlowC
   };
   const set = (text: string) => text.trim() !== "";
   const order = send(input.orderPath, input.orderType, input.orderFields, "orderFields");
+  const topup = set(input.topupPath) ? send(input.topupPath, input.topupType, input.topupFields, "topupFields") : null;
   const redeem = set(input.voucherIssuePath) || set(input.voucherRedeemPath) ? send(input.voucherRedeemPath, input.voucherRedeemType, input.voucherRedeemFields, "voucherRedeemFields") : null;
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
   return {
@@ -132,6 +143,7 @@ export function paymentOf(input: PaymentInput): { ok: true; config: PaymentFlowC
       webhook: input.webhookPath.trim(),
       ...(set(input.returnPath) ? { returnPath: input.returnPath.trim() } : {}),
       ...(set(input.walletPath) ? { wallet: { path: input.walletPath.trim(), field: input.walletField.trim() } } : {}),
+      ...(topup ? { topup: { ...topup, idField: input.topupIdField.trim() } } : {}),
       ...(redeem ? { voucher: { issuePath: input.voucherIssuePath.trim(), codeField: input.voucherCodeField.trim(), redeem } } : {}),
       ...(set(input.refundPath) ? { refundPath: input.refundPath.trim() } : {}),
       ...(set(input.cancelPath) ? { cancelPath: input.cancelPath.trim() } : {}),

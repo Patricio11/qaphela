@@ -555,3 +555,51 @@ Four of these five were taken up after this part was approved. See the next part
 - **The panel shows only on a scan.** A retest is of one finding, and the honest payment reports none, so
   no retest runs it. When a payment check reports a finding, `payment-flow` joins `CHANGES_THE_TARGET` in
   `lib/engine/retest.ts`, with the approval for one retest that the other steps that change the target need.
+
+## 6B, the provider's message (webhook) check (built 2026-12-21, not approved yet)
+
+### What was decided
+
+- **The first payment check that looks for a weakness.** It runs only after the honest payment has gone
+  through, which is its positive control. It forges five provider messages against fresh pending orders:
+  with no signature, signed with a secret that is not the provider's, with a valid signature taken over a
+  body that was then changed, with a valid signature from outside the tolerance window, and the same valid
+  message delivered twice.
+- **The decrypted webhook secret stays in the proxy.** The check says only which secret to use (the
+  provider's or a wrong one), what to sign over, and how old to make the signature. The secret is never in
+  a log, a finding or an environment variable, and it is struck from any refusal the proxy reports. It
+  reaches the proxy on standard input, beside the token for the record, and nowhere else.
+- **Every forged message is held in the ledger before it is sent,** as a `payment` change of a new op,
+  `webhook`, sent as nobody (a webhook is authenticated by its signature, not a session).
+- **The proof is never a status code.** A message was believed only where the order turns paid though the
+  stand-in took no payment for it and sent no message, read back from both the owner's order and the
+  stand-in's own record. Idempotency is judged by the balance read back, doubled by a second settlement.
+- **The idempotency case uses a top-up order,** because a top-up settled twice is a doubled balance that
+  can be read. A new optional `topup` recipe in the settings describes it; it needs the balance (`wallet`).
+
+### What was built
+
+- `scanner-images/egress-proxy/payment-check.ts`: `checkCallbacks`, the five cases, and the `callback`
+  tool on `PaymentTools`. `payment-rules.ts`: the `topup` recipe, `CallbackCheck`, `CallbackResult`, and
+  `callbacks` on `PaymentFacts`. `proxy.ts`: the webhook secret on the `payment-check` command, the signing
+  with it (held in the proxy), and the forged-message sender. `lib/engine/payment-callbacks.ts`: the three
+  findings (signature not verified, believed after its window, acted on twice). The step `payment-flow`
+  stores them and says the outcome; the panel and `lib/scan/payment-flow-sentences.ts` show it.
+
+### How it was proven
+
+- `tests/unit/payment-callbacks.test.ts`, 4 tests, over HTTP against both copies of the known-answer shop:
+  every case is found on the copy with the checks missing (three findings), none on the fixed copy (no
+  finding), the secret is not in the facts, and the idempotency case is skipped without a top-up and a
+  balance. `tests/unit/payment-flow-words.test.ts` and `tests/unit/payment-baseline.test.ts` cover the
+  words and the proxy's handling of the second secret.
+- `npm run check` passed: typecheck, lint, 1670 unit tests, and the build.
+
+### What it still cannot do
+
+- **The settings form does not take a top-up recipe yet,** so the idempotency case does not run on a
+  production scan; it reports "not judged". The signature, wrong-secret, changed-body and old cases run
+  for any configured target. Wiring the top-up into the form (`lib/writes/payment-input.ts`,
+  `components/targets/payment-check.tsx`) is the follow-up.
+- **The e2e specs need rebuilt scanner images** to exercise the new proxy path; their assertions were
+  updated by inspection to the new behaviour (the message check runs and holds on the fixed copy).

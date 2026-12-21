@@ -2,8 +2,8 @@ import type { PaymentFacts } from "@/scanner-images/egress-proxy/payment-rules";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** What the step of the payment checks cannot say yet. The same words in the summary of the step and on the page of the scan. */
-export const PAYMENT_NOT_BUILT = "The checks that look for a weakness are not built yet, so this says nothing about how safe the payments of this target are, and reports no finding.";
+/** What the payment checks still cannot say. The same words in the summary of the step and on the page of the scan. */
+export const PAYMENT_REMAINING = "The amount, the return page, the same request twice at once, and whose payment it is, are not checked yet, so this does not yet say everything about how safe the payments of this target are.";
 
 export interface PaymentFlowWords {
   /** Did the honest payment go through, in one sentence. */
@@ -26,5 +26,27 @@ export function paymentFlowWords(facts: PaymentFacts): PaymentFlowWords {
     outcome: `The honest payment went through: an order was paid at the stand-in provider with the test card that ends in ${cardLast4}, ${(amount / 100).toFixed(2)} ${currency}.`,
     proof: ["The buyer read the order back as paid.", `The stand-in's record shows the payment as paid, and its message to the target as taken (${messageStatus}).`],
     record,
+  };
+}
+
+export interface PaymentCallbackWords {
+  /** The provider's message check in one sentence. Empty where it did not run. */
+  summary: string;
+  /** One sentence for each case that was tried. */
+  lines: string[];
+}
+
+/**
+ * The provider's message (webhook) check in words (scanner-images/egress-proxy/payment-check.ts). Pure. The
+ * facts hold no secret, signature or body, so neither do the words.
+ */
+export function paymentCallbackWords(facts: Pick<PaymentFacts, "callbacks">): PaymentCallbackWords {
+  // A scan from before this check was built has no callbacks in its stored facts.
+  const callbacks = facts.callbacks ?? [];
+  if (callbacks.length === 0) return { summary: "The provider's message was not checked.", lines: [] };
+  const of = (outcome: string) => callbacks.filter((one) => one.outcome === outcome).length;
+  return {
+    summary: `The provider's message check: ${count(of("weak"), "weak point")}, ${of("sound")} held, ${of("unknown")} not judged.`,
+    lines: callbacks.map((one) => one.detail),
   };
 }

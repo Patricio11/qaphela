@@ -1170,8 +1170,14 @@ holds:
       11.6.1 ask for this). A payment page over plain HTTP. A secret key in a script (4A).
       *Built 2026-12-20, approved 2026-12-21: the step `payment-pages` (`lib/engine/payment-page.ts`). The
       page is read as HTML and not run, so a script that another script adds is not in the list.*
-- [ ] **The provider's message (webhook):** without a signature, with a wrong one, with a right one over
+- [x] **The provider's message (webhook):** without a signature, with a wrong one, with a right one over
       a changed body, an old one, and the same one twice.
+      *Built 2026-12-21: the check in `scanner-images/egress-proxy/payment-check.ts` (`checkCallbacks`), the
+      findings in `lib/engine/payment-callbacks.ts`. The decrypted webhook secret stays in the proxy and is
+      struck from the log and the findings; every forged message is held in the ledger before it is sent, and
+      the proof is the order and balance read back plus the stand-in's own record, never a status code. The
+      signature, wrong-secret, changed-body and old cases run for any configured target; the "same one twice"
+      case needs a top-up order recipe and the balance, which the settings form does not take yet (follow-up).*
 - [ ] **The amount:** changed in the browser's request, negative, zero, with more decimals, in another
       currency. Is what was paid compared with what was owed?
 - [ ] **The return page:** does opening "payment successful" mark an order as paid?

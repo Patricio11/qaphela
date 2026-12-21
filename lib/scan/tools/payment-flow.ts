@@ -1,9 +1,10 @@
+import { callbackDrafts } from "@/lib/engine/payment-callbacks";
 import { VaultError } from "@/lib/vault";
 import { unsettledOn } from "@/lib/writes/changes";
 import { paymentSecretsOf } from "@/lib/writes/payment";
-import { PAYMENT_NOT_BUILT, paymentFlowWords } from "../payment-flow-sentences";
+import { PAYMENT_REMAINING, paymentCallbackWords, paymentFlowWords } from "../payment-flow-sentences";
 import { StepError, StepSkip } from "../steps";
-import { egressMark, egressSince, type ToolStep } from "../tool-env";
+import { egressMark, egressSince, storedSentence, type ToolStep } from "../tool-env";
 
 /**
  * The payment checks of a contained target (ROADMAP.md, Phase 6B). Every condition is asked here once more, at
@@ -37,11 +38,14 @@ export const paymentFlowStep: ToolStep = async (env) => {
     else env.signal.addEventListener("abort", stop, { once: true });
   });
   const mark = egressMark(env);
-  const facts = await Promise.race([env.proxy.checkPayment(secrets.controlToken), cancelled]).catch((error: unknown) => {
+  const facts = await Promise.race([env.proxy.checkPayment({ webhookSecret: secrets.webhookSecret, controlToken: secrets.controlToken }), cancelled]).catch((error: unknown) => {
     throw error instanceof StepError ? error : new StepError(error instanceof Error ? error.message : "The payment checks could not be run.");
   });
   env.state.paymentFacts = facts;
   for (const note of facts.notes) env.log.system(note);
+  for (const one of facts.callbacks) env.log.system(one.detail);
+  // The provider's message check reports findings; the honest payment itself reports none.
+  const stored = await env.store(callbackDrafts(facts, { origin: new URL(env.baseUrl).origin, webhook: config.webhook }));
 
   // What this step itself sent, from the proxy's own log: to the target as the buyer, and to the stand-in. To nothing else.
   const sent = (await egressSince(env, mark)).filter((entry) => entry.kind === "payment" || entry.kind === "provider");
@@ -50,5 +54,6 @@ export const paymentFlowStep: ToolStep = async (env) => {
   const calls = `${sent.filter((entry) => entry.kind === "payment" && entry.decision === "allow").length} request(s) went to the target as the buyer and ${sent.filter((entry) => entry.kind === "provider" && entry.decision === "allow").length} to the stand-in provider at ${config.provider}, and none anywhere else.`;
   const words = paymentFlowWords(facts);
   if (!facts.worked || !facts.baseline) return { summary: `${words.outcome} ${facts.notes.join(" ")} ${calls} ${words.record}`, value: undefined };
-  return { summary: `${words.outcome} ${words.proof.join(" ")} No real card was used and no real money moved. ${calls} ${words.record} ${PAYMENT_NOT_BUILT}`, value: undefined };
+  const callbacks = paymentCallbackWords(facts);
+  return { summary: `${words.outcome} ${words.proof.join(" ")} No real card was used and no real money moved. ${callbacks.summary} ${storedSentence(stored)} ${calls} ${words.record} ${PAYMENT_REMAINING}`, value: undefined };
 };

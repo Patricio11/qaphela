@@ -48,6 +48,12 @@ export interface PaymentFlowConfig {
   currency: string;
   /** Makes an order. `idField`: where its answer names the order. */
   order: PaymentSend & { idField: string };
+  /**
+   * Makes a top-up order, one whose price is added to the buyer's balance when it is paid. The idempotency
+   * check of the provider's message uses it, because a top-up settled twice is a doubled balance that can be
+   * read back. Needs `wallet`. Absent: idempotency on a top-up is not tried.
+   */
+  topup?: PaymentSend & { idField: string };
   /** The fields of the order that a browser could add to say the amount and the currency. Absent: not tried. */
   amountField?: string;
   currencyField?: string;
@@ -110,7 +116,7 @@ function sendProblem(send: PaymentSend, what: string, holders: string[]): string
 /** What is wrong with the settings, as a sentence, or null. */
 export function paymentProblem(config: PaymentFlowConfig): string | null {
   if (!config || typeof config !== "object") return "The settings of the payment checks are not set.";
-  const { provider, card, owner, other, currency, order, amountField, currencyField, pay, read, webhook, returnPath, wallet, voucher, refundPath, cancelPath } = config;
+  const { provider, card, owner, other, currency, order, topup, amountField, currencyField, pay, read, webhook, returnPath, wallet, voucher, refundPath, cancelPath } = config;
   if (typeof provider !== "string" || !URL.canParse(provider)) return "Enter the address of the stand-in provider, for example http://provider:8080.";
   const at = new URL(provider);
   if (at.protocol !== "http:" || at.origin !== provider.replace(/\/$/, "") || at.username !== "" || at.password !== "") return "Enter the stand-in provider as http://, the name of its container and a port, and nothing after it.";
@@ -125,6 +131,7 @@ export function paymentProblem(config: PaymentFlowConfig): string | null {
     sendProblem(order, "Making an order", []) ??
     pathProblem(order.path, "Making an order", false) ??
     nameProblem(order.idField, "Making an order, the field with the order") ??
+    (topup === undefined ? null : (sendProblem(topup, "Making a top-up order", []) ?? pathProblem(topup.path, "Making a top-up order", false) ?? nameProblem(topup.idField, "Making a top-up order, the field with the order"))) ??
     (amountField === undefined ? null : nameProblem(amountField, "The amount field")) ??
     (currencyField === undefined ? null : nameProblem(currencyField, "The currency field")) ??
     (!pay || typeof pay !== "object" ? "Asking to pay: it is not set." : null) ??
@@ -148,13 +155,14 @@ export function paymentProblem(config: PaymentFlowConfig): string | null {
     if (wallet === undefined) return "A voucher cannot be judged without the balance. Say where the balance is read.";
   }
   if (refundPath !== undefined && wallet === undefined) return "A refund cannot be judged without the balance. Say where the balance is read.";
+  if (topup !== undefined && wallet === undefined) return "A top-up cannot be judged without the balance. Say where the balance is read.";
   return null;
 }
 
 /** Every path of the settings, with a number in the place of the order. For the scope. */
 export function paymentPaths(config: PaymentFlowConfig): string[] {
-  const { order, pay, read, webhook, returnPath, wallet, voucher, refundPath, cancelPath } = config;
-  return [order.path, pay.path, read.path, webhook, returnPath, wallet?.path, voucher?.issuePath, voucher?.redeem.path, refundPath, cancelPath].flatMap((path) => (path === undefined ? [] : [path.replace("{order}", "1")]));
+  const { order, topup, pay, read, webhook, returnPath, wallet, voucher, refundPath, cancelPath } = config;
+  return [order.path, topup?.path, pay.path, read.path, webhook, returnPath, wallet?.path, voucher?.issuePath, voucher?.redeem.path, refundPath, cancelPath].flatMap((path) => (path === undefined ? [] : [path.replace("{order}", "1")]));
 }
 
 /** What is wrong with one of the two secrets of the stand-in, or null. Never says anything of the secret itself. */
@@ -178,6 +186,25 @@ export function paymentTests(config: PaymentFlowConfig): string[] {
   ];
 }
 
+/**
+ * The cases of the provider's message (webhook) check, each a message forged and sent to the target:
+ *   unsigned    with no signature at all
+ *   mismatched  signed with a secret that is not the provider's
+ *   tampered    a valid signature taken over a different body than the one sent
+ *   old         a valid signature whose timestamp is outside the tolerance window
+ *   twice       the same valid message delivered a second time, to see whether it is acted on again
+ */
+export const CALLBACK_CHECKS = ["unsigned", "mismatched", "tampered", "old", "twice"] as const;
+export type CallbackCheck = (typeof CALLBACK_CHECKS)[number];
+
+/** `weak` was shown to be so, `sound` was tried and held, `unknown` could not be judged. */
+export interface CallbackResult {
+  check: CallbackCheck;
+  outcome: "weak" | "sound" | "unknown";
+  /** One sentence. Never a secret, a signature, a card number or a body. */
+  detail: string;
+}
+
 /** What the honest payment came to, as the stand-in's own record has it. Never a card number: its last four digits. */
 export interface PaymentBaseline {
   /** In the smallest unit of the currency. */
@@ -196,6 +223,11 @@ export interface PaymentFacts {
    */
   worked: boolean;
   baseline: PaymentBaseline | null;
+  /**
+   * The provider's message (webhook) check: one result for each case that was tried. Empty where the honest
+   * payment did not go through, so there was nothing to build a message against.
+   */
+  callbacks: CallbackResult[];
   /** One sentence each. Never a secret, a card number or a body. */
   notes: string[];
   /** Calls that reached the stand-in during the check, by who made them. The second half of the proof. */

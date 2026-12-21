@@ -1,10 +1,11 @@
 import { Panel, PanelHeader } from "@/components/ui/panel";
-import { PAYMENT_NOT_BUILT, paymentFlowWords } from "@/lib/scan/payment-flow-sentences";
+import { PAYMENT_REMAINING, paymentCallbackWords, paymentFlowWords } from "@/lib/scan/payment-flow-sentences";
 import type { PaymentFacts } from "@/scanner-images/egress-proxy/payment-rules";
 
-/** The honest payment of a scan, and both halves of its proof. It reports no finding. */
+/** The honest payment of a scan, both halves of its proof, and the provider's message check. */
 export function PaymentFlowResults({ facts, provider }: { facts: PaymentFacts; provider: string | null }) {
   const words = paymentFlowWords(facts);
+  const callbacks = paymentCallbackWords(facts);
   return (
     <Panel aria-label="Payment checks">
       <PanelHeader
@@ -30,7 +31,19 @@ export function PaymentFlowResults({ facts, provider }: { facts: PaymentFacts; p
           </ul>
         ) : null}
         <p className="text-ink-2">{words.record}</p>
-        <p className="text-[13px] text-ink-3">{PAYMENT_NOT_BUILT}</p>
+        {facts.callbacks?.length ? (
+          <div className="space-y-1 border-t border-rule pt-2">
+            <p className="font-medium text-ink">{callbacks.summary}</p>
+            <ul aria-label="The provider's message check" className="list-disc space-y-1 pl-5 text-ink-2">
+              {callbacks.lines.map((line) => (
+                <li key={line} className="break-words">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="text-[13px] text-ink-3">{PAYMENT_REMAINING}</p>
       </div>
     </Panel>
   );

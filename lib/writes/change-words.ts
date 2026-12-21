@@ -40,7 +40,7 @@ export function cleanupWord({ cleanup, reportedBy, op }: Pick<Change, "cleanup" 
   return words[cleanup];
 }
 
-const OP_WORD: Record<Change["op"], string> = { create: "Create a test record", update: "Change a test record", delete: "Delete a test record", read: "Read a test record by POST", "reset-request": "Ask for a password reset", reset: "Set a new password", "sign-in": "Sign in", "sign-out": "Sign out", probe: "Request of a scanner", order: "Make a test order", "ask-to-pay": "Ask to pay for a test order", pay: "Pay at the stand-in provider with a test card" };
+const OP_WORD: Record<Change["op"], string> = { create: "Create a test record", update: "Change a test record", delete: "Delete a test record", read: "Read a test record by POST", "reset-request": "Ask for a password reset", reset: "Set a new password", "sign-in": "Sign in", "sign-out": "Sign out", probe: "Request of a scanner", order: "Make a test order", "ask-to-pay": "Ask to pay for a test order", pay: "Pay at the stand-in provider with a test card", webhook: "Send a forged provider's message" };
 export const opWord = (change: Pick<Change, "op"> & Partial<Pick<Change, "template">>): string => (change.template ? `Request of the nuclei template ${change.template.id}` : OP_WORD[change.op]);
 
 export const fullStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -53,7 +53,7 @@ export function whatToDo(change: Change): string | null {
     return `${about[change.op] ?? "The throwaway account may have changed."} Only the throwaway account is concerned. Check that the application works for it, or make a new one, and then say so here.`;
   }
   if (change.kind === "payment") {
-    const about = { order: "A test order may have been made.", "ask-to-pay": "A payment for a test order may have been started at the stand-in provider.", pay: "A payment may have been made at the stand-in provider, with a test card. No real card was used, and no real money moved." } as Partial<Record<Change["op"], string>>;
+    const about = { order: "A test order may have been made.", "ask-to-pay": "A payment for a test order may have been started at the stand-in provider.", pay: "A payment may have been made at the stand-in provider, with a test card. No real card was used, and no real money moved.", webhook: "A forged provider's message was sent to the target, to test how it checks one. No real card was used, and no real money moved." } as Partial<Record<Change["op"], string>>;
     return `${about[change.op] ?? "A test order may have changed."} Look at the orders of the buyer on the target and at the record of the stand-in. Qaphela does not remove them. When you know what is there, say so here.`;
   }
   if (change.template?.class === "state-modifying")

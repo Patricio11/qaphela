@@ -16,7 +16,7 @@
  * It never follows a redirect itself: the scanner receives the 3xx and must ask again through
  * the proxy, where the new host is checked like any other.
  */
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -29,7 +29,7 @@ import { type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
-import { checkPayment, type StandInRecord } from "./payment-check.ts";
+import { type CallbackSend, checkPayment, type StandInRecord } from "./payment-check.ts";
 import { type PaymentFacts, type PaymentFlowConfig, paymentProblem, secretProblem } from "./payment-rules.ts";
 import { checkRecovery, type Mail } from "./recovery-check.ts";
 import { type LeftToken, type RecoveryConfig, type RecoveryFacts, recoveryProblem } from "./recovery-rules.ts";
@@ -1247,11 +1247,21 @@ export function createProviderClient(payment: NonNullable<ProxyConfig["payment"]
   };
 }
 
+/** The name of the header the stand-in signs its messages with. The same as SIGNATURE_HEADER in pay-standin/standin.ts. */
+const STANDIN_SIGNATURE_HEADER = "x-standin-signature";
+/** How far outside the tolerance window an "old" forged message is dated. Longer than any sensible window. */
+const CALLBACK_OLD_SECONDS = 3600;
+/** `t=<seconds>,v1=<hmac of "t.body">`: the form the stand-in and the large providers use. */
+const webhookSignature = (secret: string, timestamp: number, body: string): string => `t=${timestamp},v1=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
+/** A secret that is not the given one, for the forged message signed with the wrong secret. */
+const notTheSecret = (secret: string): string => `${secret}~qaphela~not-the-secret`;
+
 /**
  * The payment checks of a running proxy. Refused where they may not run, whatever the worker said: the settings
  * are judged again, the target has to be a container that Docker gave the address of, and so has the stand-in.
+ * The two secrets of the stand-in stay here: they are never put in a log, a finding or an environment variable.
  */
-export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
+export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, webhookSecret: unknown, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
   const { payment } = config;
   if (!payment) return Promise.reject(new Error("the payment checks were not set up for this scan"));
   const problem = paymentProblem(payment);
@@ -1262,12 +1272,27 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
   if (new URL(payment.provider).hostname.toLowerCase() === target) return Promise.reject(new Error("The stand-in provider is the target itself."));
   if (typeof controlToken !== "string" || secretProblem(controlToken, "The token for the record") !== null) return Promise.reject(new Error("The token for the record of the stand-in was not given."));
   if (!buyer || buyer.config.id !== payment.owner) return Promise.reject(new Error("The identity that buys is not signed in."));
-  const strike = (text: string) => text.split(controlToken).join("****");
+  if (typeof webhookSecret !== "string" || secretProblem(webhookSecret, "The secret for the messages") !== null) return Promise.reject(new Error("The secret for the stand-in's messages was not given."));
+  const held = [controlToken, webhookSecret];
+  const strike = (text: string) => held.reduce((out, secret) => out.split(secret).join("****"), text);
   const log = (entry: ProxyLogEntry) => write({ ...entry, ...(entry.path === undefined ? {} : { path: strike(entry.path) }), ...(entry.reason === undefined ? {} : { reason: strike(entry.reason) }) });
   // The fields of an order are fixed values of the settings, and none of them is a secret (payment-rules.ts).
-  const describe: OwnWay["describe"] = (request) => ({ op: request.path === payment.order.path ? "order" : "ask-to-pay", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
+  const describe: OwnWay["describe"] = (request) => ({ op: request.path === payment.order.path || request.path === payment.topup?.path ? "order" : "ask-to-pay", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
   const sender = createSender(config, { origin: payment.origin, label: buyer.config.label }, log, undefined, { kind: "payment", gate, describe });
   const provider = createProviderClient(payment, controlToken, log, gate);
+  // The forged provider's messages. Sent as nobody, for the signature is what a webhook authenticates with, not a session.
+  const webhookDescribe: OwnWay["describe"] = (request) => ({ op: "webhook", path: request.path.split("?")[0] ?? "", ...describeBody(request.body) });
+  const webhookSender = createSender(config, { origin: payment.origin, label: "a forged provider's message" }, log, undefined, { kind: "payment", gate, describe: webhookDescribe });
+  const callback = async (message: CallbackSend): Promise<{ status: number; change?: string }> => {
+    const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+    if (message.sign) {
+      const timestamp = Math.floor(Date.now() / 1000) - (message.sign.age === "old" ? CALLBACK_OLD_SECONDS : 0);
+      const secret = message.sign.secret === "wrong" ? notTheSecret(webhookSecret) : webhookSecret;
+      headers[STANDIN_SIGNATURE_HEADER] = webhookSignature(secret, timestamp, message.sign.over);
+    }
+    const answer = await webhookSender({ method: "POST", path: message.path, headers, body: message.body });
+    return { status: answer.status, ...(answer.change === undefined ? {} : { change: answer.change }) };
+  };
   return checkPayment(payment, {
     // As the buyer: with what makes a request signed in now, and nothing that an answer sets is kept.
     send: (request) => {
@@ -1277,6 +1302,7 @@ export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => 
     },
     record: provider.record,
     pay: provider.pay,
+    callback,
     seen: (change, detail) => gate?.checked(change, { effect: "seen", detail }),
     wait,
   });
@@ -1497,8 +1523,8 @@ export type ProxyCommand =
   | { cmd: "second-step"; id: string; pages: PrivatePage[] }
   /** Test the recovery of the throwaway account this proxy was started with. */
   | { cmd: "recovery-check" }
-  /** Run the payment checks this proxy was started with, as the buyer. The token for the stand-in's record comes here and nowhere else. */
-  | { cmd: "payment-check"; controlToken: string }
+  /** Run the payment checks this proxy was started with, as the buyer. The two secrets of the stand-in come here and nowhere else: the token for its record, and the secret its messages are signed with. */
+  | { cmd: "payment-check"; controlToken: string; webhookSecret: string }
   /** Open the raw TCP relays for the step that needs them, or close them. */
   | { cmd: "relay"; on: boolean }
   /** Hold the visitor's port to fewer methods than the profile, for one step. Null: the profile's own again. It can never add one. */
@@ -1653,11 +1679,11 @@ if (rawConfig) {
         (error: unknown) => write({ event: "recovery-facts", id: "recovery", ok: false, reason: error instanceof Error ? error.message : "no answer" }),
       );
     } else if (command.cmd === "payment-check") {
-      const { controlToken } = command;
-      paymentOf(config, write, gate, config.payment ? sessions.get(config.payment.owner) : undefined, controlToken).then(
+      const { controlToken, webhookSecret } = command;
+      paymentOf(config, write, gate, config.payment ? sessions.get(config.payment.owner) : undefined, controlToken, webhookSecret).then(
         (facts) => write({ event: "payment-facts", id: "payment", ok: true, facts }),
-        // A reason could repeat what it was told. The token is struck out of it.
-        (error: unknown) => write({ event: "payment-facts", id: "payment", ok: false, reason: (error instanceof Error ? error.message : "no answer").split(String(controlToken)).join("****") }),
+        // A reason could repeat what it was told. Both secrets are struck out of it.
+        (error: unknown) => write({ event: "payment-facts", id: "payment", ok: false, reason: [String(controlToken), String(webhookSecret)].reduce((out, secret) => out.split(secret).join("****"), error instanceof Error ? error.message : "no answer") }),
       );
     } else if (command.cmd === "session-check") {
       const { id } = command;

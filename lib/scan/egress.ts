@@ -95,8 +95,8 @@ export interface EgressProxy {
   checkSecondStep(identityId: string, pages: PrivatePage[]): Promise<SecondStepFacts>;
   /** Test the recovery of the throwaway account. Rejects where that may not run. No token, message or password comes back. */
   checkRecovery(): Promise<RecoveryFacts>;
-  /** Run the payment checks as the buyer. `controlToken`: for the record of the stand-in. It goes to the proxy on its standard input and nowhere else. Rejects where the checks may not run. */
-  checkPayment(controlToken: string): Promise<PaymentFacts>;
+  /** Run the payment checks as the buyer. The two secrets of the stand-in (the token for its record and the secret its messages are signed with) go to the proxy on its standard input and nowhere else. Rejects where the checks may not run. */
+  checkPayment(secrets: { webhookSecret: string; controlToken: string }): Promise<PaymentFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
   /** For one step, allow only these of the profile's methods. Null: all of the profile's again. */
@@ -345,8 +345,8 @@ export async function startEgressProxy(
       if (reply.event !== "recovery-facts" || !reply.ok) throw new Error(reply.event === "recovery-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },
-    async checkPayment(controlToken) {
-      const reply = await ask("payment-facts:payment", { cmd: "payment-check", controlToken }, PAYMENT_TIMEOUT_MS);
+    async checkPayment(secrets) {
+      const reply = await ask("payment-facts:payment", { cmd: "payment-check", controlToken: secrets.controlToken, webhookSecret: secrets.webhookSecret }, PAYMENT_TIMEOUT_MS);
       if (reply.event !== "payment-facts" || !reply.ok) throw new Error(reply.event === "payment-facts" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },

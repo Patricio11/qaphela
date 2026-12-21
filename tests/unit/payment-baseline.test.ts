@@ -260,7 +260,7 @@ describe("the proxy's side of it", () => {
     const payment = { ...settings("http://provider:8080"), origin: "http://shop:8080", providerVia: "172.30.0.3" };
     const config = (over: Partial<ProxyConfig> = {}): ProxyConfig => ({ allow: [{ host: "shop", port: 8080 }], pinned: ["shop"], payment, ...over }) as ProxyConfig;
     const buyer = { config: { id: "alice", label: "alice" }, credentials: () => ({ cookies: {}, headers: {} }) } as unknown as IdentitySession;
-    const run = (given: ProxyConfig, who: IdentitySession | null = buyer, token: unknown = CONTROL) => paymentOf(given, () => {}, undefined, who ?? undefined, token);
+    const run = (given: ProxyConfig, who: IdentitySession | null = buyer, token: unknown = CONTROL, secret: unknown = SECRET) => paymentOf(given, () => {}, undefined, who ?? undefined, token, secret);
     await expect(run(config({ payment: undefined }))).rejects.toThrow("were not set up for this scan");
     // Not a container that Docker gave the address of: on this computer, or under a name that was looked up.
     await expect(run(config({ pinned: undefined }))).rejects.toThrow("only on a target that is a container");
@@ -276,5 +276,8 @@ describe("the proxy's side of it", () => {
     await expect(run(config(), buyer, null)).rejects.toThrow("was not given");
     await expect(run(config(), null)).rejects.toThrow("identity that buys is not signed in");
     await expect(run(config(), { ...buyer, config: { id: "bob", label: "bob" } } as unknown as IdentitySession)).rejects.toThrow("identity that buys is not signed in");
+    // The secret the provider's messages are signed with is held to the same rules as the token for the record.
+    await expect(run(config(), buyer, CONTROL, "short")).rejects.toThrow("secret for the stand-in's messages was not given");
+    await expect(run(config(), buyer, CONTROL, null)).rejects.toThrow("was not given");
   });
 });
