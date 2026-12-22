@@ -138,7 +138,7 @@ export const IMAGES = {
   egressProxy: {
     kind: "local",
     key: "egressProxy",
-    ref: "qaphela/egress-proxy:0.29.0",
+    ref: "qaphela/egress-proxy:0.30.0",
     context: "egress-proxy",
     purpose: "Scope enforcement: the only way out of a scan network",
   } satisfies LocalImage as LocalImage,

@@ -1327,11 +1327,17 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       so far**: Laravel and Next.js belong to "The same for every framework" above. No allowance takes
       from this list; a person opens a path by name. (3) `tests/unit/active-app.test.ts` sends every
       form of the planted app through the real proxy code, with and without the yes, in the suite. The
-      image is `qaphela/egress-proxy:0.29.0`. **Still open:** a write is known by the name of what is
+      image is `qaphela/egress-proxy:0.30.0`. **Still open:** a write is known by the name of what is
       called, so a message sent by a function with a plain name is missed; where the reader stopped
       early on a route, nothing is said of it; a command that the code runs is not counted as leaving
       the application; nuclei and the other steps still only read when signed in; the Deep scan with
       ZAP on containers is still proven by hand.
+      **Seen on the first Deep scan with the yes, 2026-12-22, and repaired:** the page that proves the
+      session answered once with an error of the server (500) while ZAP sent its attack requests. The
+      proxy took that for the end of the session, and 4,085 requests of the step were not sent; four
+      minutes later the same session answered as before. Now an error of the server on that page is
+      asked again after 2, 5, 15 and 30 seconds before anything is given up (`ERROR_PAUSES_MS` in
+      `scanner-images/egress-proxy/identity.ts`, image `0.30.0`).
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

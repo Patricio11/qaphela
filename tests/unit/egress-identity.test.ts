@@ -137,6 +137,8 @@ describe("a signed-in identity", () => {
   const PASSWORD = "correct-horse-battery";
   let sessionValue = "";
   let logins = 0;
+  /** So many of the next answers of `/me` are an error of the server. */
+  let failing = 0;
   const got: { method: string; url: string; cookie: string; auth: string }[] = [];
   const app = http.createServer((req, res) => {
     let body = "";
@@ -163,6 +165,7 @@ describe("a signed-in identity", () => {
         return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: { token: `tok-${sessionValue}` } }));
       }
       if (req.url === "/open") return void res.writeHead(200).end("anyone");
+      if (req.url === "/me" && failing > 0) return void res.writeHead((failing--, 500)).end("the server failed");
       if (!signedIn) return void res.writeHead(401).end("sign in");
       res.writeHead(200, { "content-type": "text/plain", "set-cookie": `sid=${sessionValue}; Path=/; HttpOnly` }).end(`hello A, your session is ${sessionValue}`);
     });
@@ -310,6 +313,23 @@ describe("a signed-in identity", () => {
     await ask(proxyPort, `http://localhost:${port}/reset-password`);
     expect(got.length).toBe(before + 1);
     proxy.close();
+  });
+
+  it("asks again when the check answers with an error of the server, and does not take that for the end of the session", async () => {
+    const full = identity();
+    const waits: number[] = [];
+    const session = new IdentitySession(full, createSender(config, full, (entry) => log.push(entry), undefined, signInWay(full, testLedger().gate)), () => clock, (state, detail) => states.push(`${state}: ${detail}`), async (ms) => void waits.push(ms));
+    await session.start();
+    states.length = 0;
+    const before = logins;
+    failing = 2;
+    expect(await session.verify()).toBe(true);
+    expect(waits).toEqual([2000, 5000]);
+    // Nothing was signed in again, and nothing was said to have ended.
+    expect(logins).toBe(before);
+    expect(states).toEqual([]);
+    expect(session.state).toBe("active");
+    failing = 0;
   });
 
   it("signs in again when the session drops, then gives up and stops asking, so an account is not locked out", async () => {

@@ -257,6 +257,8 @@ export function actionLinks(html: string, pageUrl: string): Map<string, string> 
 }
 
 export type SessionState = "active" | "lost";
+/** How long to wait before the check of a session is asked again, each time that the server answered with an error of its own. */
+export const ERROR_PAUSES_MS = [2_000, 5_000, 15_000, 30_000];
 
 /** Sign-ins per identity per scan. After that the identity is given up, so an account is never locked out by retries. */
 const MAX_LOGINS = 3;
@@ -590,7 +592,14 @@ export class IdentitySession {
       try {
         if (this.state === "lost") return false;
         this.lastCheck = this.now();
-        if (this.looksSignedIn(await this.check(true))) return true;
+        let answer = await this.check(true);
+        // An error of the server says nothing of the session: under attack requests a page can fail for a moment. Asked again before anything is given up.
+        for (const pause of ERROR_PAUSES_MS) {
+          if (answer.status < 500) break;
+          await this.wait(pause);
+          answer = await this.check(true);
+        }
+        if (this.looksSignedIn(answer)) return true;
         const canRetry = (this.config.kind === "json" || this.config.kind === "form") && this.logins < MAX_LOGINS;
         if (canRetry) {
           await this.signIn();
