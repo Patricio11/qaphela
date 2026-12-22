@@ -7,7 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
 import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
+import { ACTIVE_NEVER_REASON, ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
+import { readActiveRules } from "@/lib/targets/active-rules";
 import { createEgressProxy, createSender, signInWay, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import { testLedger } from "./write-setup";
 
@@ -256,6 +257,31 @@ describe("a signed-in identity", () => {
       expect((await ask(proxyPort, url(path), { method: "POST" })).status, path).toBe(403);
       expect(log.at(-1), path).toMatchObject({ decision: "deny", identity: "user A" });
     }
+    // The lists of the target: one name is opened, one harmless address is shut. What signs out stays shut whatever is written.
+    const ruled = createEgressProxy({ ...active, activeRules: { never: ["/me"], may: ["/payments", "/logout"] } }, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
+    const ruledPort = await listen(ruled);
+    expect((await ask(ruledPort, url("/payments/new"), { method: "POST" })).status).toBe(200);
+    expect((await ask(ruledPort, url("/me"), { method: "POST" })).status).toBe(403);
+    expect((await ask(ruledPort, url("/me"))).status).not.toBe(403);
+    expect((await ask(ruledPort, url("/logout"), { method: "POST" })).status).toBe(403);
+    expect(got.length).toBe(before + 2);
+    got.length = before;
+    ledger.saved.delete([...ledger.saved.keys()].at(-1)!);
+    ruled.close();
+
+    // What the source says of a form that is sent: shut for more than a read, whatever the address is called, until a person opens the path by name.
+    const sourceSends = [{ route: "/notes/tell", why: "mail->send" }, { route: "/notes/open", why: "a POST to another system" }];
+    const told = createEgressProxy({ ...active, sourceSends, activeRules: { may: ["/notes/open"] } }, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
+    const toldPort = await listen(told);
+    expect((await ask(toldPort, url("/notes/tell"), { method: "POST" })).status).toBe(403);
+    expect(log.at(-1)).toMatchObject({ decision: "deny", reason: expect.stringContaining("leaves the application (mail->send)") });
+    expect((await ask(toldPort, url("/notes/tell"))).status).not.toBe(403);
+    expect((await ask(toldPort, url("/notes/open"), { method: "POST" })).status).toBe(200);
+    expect(got.length).toBe(before + 2);
+    got.length = before;
+    ledger.saved.delete([...ledger.saved.keys()].at(-1)!);
+    told.close();
+
     // Other methods stay shut on every profile, and nothing of all this reached the target or the ledger.
     for (const method of ["PUT", "DELETE", "PATCH"]) expect((await ask(proxyPort, url("/me"), { method })).status, method).toBe(403);
     expect(got.length).toBe(before);
@@ -334,6 +360,24 @@ describe("an attack request as a signed-in identity (level 2)", () => {
       expect(activeRefusal(path), path).toBe(ACTIVE_REASON);
     // Only the path is read: what a parameter is called is what is tested.
     for (const path of ["/", "/search", "/profile/update", "/orders/5/notes", "/reports/list?email=a%40b.test&password=x", "/products?sort=pay", "/pages/repayable", "/company/address"]) expect(activeRefusal(path), path).toBeNull();
+  });
+
+  it("goes by the two lists of a target, and a path is opened only as far as it is written", () => {
+    const rules = { never: ["/reports/export", "/payment/search/all/"], may: ["/payment/search", "/api/messages"] };
+    for (const path of ["/reports/export", "/reports/export/csv?x=1", "/payment/search/all", "/payment/search/all/now"]) expect(activeRefusal(path, rules), path).toBe(ACTIVE_NEVER_REASON);
+    for (const path of ["/payment/search", "/payment/search/by-date?from=1", "/api/messages/find", "/reports/exports"]) expect(activeRefusal(path, rules), path).toBeNull();
+    // Beside what was opened, the names decide as before.
+    for (const path of ["/payment/searches", "/payment/new", "/api/message", "/payments"]) expect(activeRefusal(path, rules), path).toBe(ACTIVE_REASON);
+    expect(activeRefusal("/payment/search", {})).toBe(ACTIVE_REASON);
+  });
+
+  it("reads the two lists as a person writes them, and opens nothing that signs out or deletes", () => {
+    expect(readActiveRules({ never: " /reports/export \n\n/reports/export\n/admin", may: "/payment/search" })).toEqual({ ok: true, rules: { never: ["/reports/export", "/admin"], may: ["/payment/search"] } });
+    expect(readActiveRules({ never: "", may: " \n" })).toEqual({ ok: true, rules: null });
+    for (const bad of ["/", "payment", "//other.example/x", "/a?b=1", "/a b", "https://other.example/a", `/${"a".repeat(201)}`]) expect(readActiveRules({ never: bad, may: "" }).ok, bad).toBe(false);
+    for (const shut of ["/logout", "/items/delete", "/orders/9/refund"]) expect(readActiveRules({ never: "", may: shut }), shut).toMatchObject({ ok: false });
+    expect(readActiveRules({ never: "/a", may: "/a" })).toMatchObject({ ok: false });
+    expect(readActiveRules({ never: Array.from({ length: 31 }, (_, i) => `/p${i}`).join("\n"), may: "" }).ok).toBe(false);
   });
 });
 

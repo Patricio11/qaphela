@@ -3,6 +3,7 @@ import type { Db } from "@/db/client";
 import { targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
+import { readActiveRules } from "./active-rules";
 
 /**
  * Level 2 (ROADMAP 6C): the yes of a person to attack requests as the signed-in identities of one target.
@@ -16,6 +17,17 @@ export const ACTIVE_CONSENT =
   "A Deep scan will send its forms and its attack requests as the identities of this target, a POST too. Forms are sent many times with odd values, so records are made and changed on the target, and a form that sends a message may send one. Qaphela does not undo any of it. It never goes to an address that by its name signs out, deletes, cancels, refunds, pays, sends a message or changes a password or a role, and every such request is written down before it is sent. Use accounts that are made for testing.";
 
 type Outcome = { ok: true } | { ok: false; error: string };
+
+export async function saveActiveRules(db: Db, clock: Clock, input: { targetId: string; never: string; may: string; userId: string }): Promise<Outcome> {
+  const [target] = await db.select().from(targets).where(eq(targets.id, input.targetId)).limit(1);
+  if (!target) return { ok: false, error: "No such target." };
+  const read = readActiveRules(input);
+  if (!read.ok) return read;
+  const { rules } = read;
+  await db.update(targets).set({ activeRules: rules, updatedAt: clock.now() }).where(eq(targets.id, target.id));
+  await logAction(db, clock, { action: "target.active_rules_changed", subjectType: "target", subjectId: target.id, projectId: target.projectId, userId: input.userId, detail: { before: target.activeRules ?? null, after: rules } });
+  return { ok: true };
+}
 
 export async function setActiveSignedIn(db: Db, clock: Clock, input: { targetId: string; on: boolean; userId: string }): Promise<Outcome> {
   const [target] = await db.select().from(targets).where(eq(targets.id, input.targetId)).limit(1);

@@ -45,6 +45,8 @@ export interface SourceReading {
   routes: SourceRoute[];
   /** For the guard in the proxy. */
   changes: SourceChange[];
+  /** Level 2, only where it was asked for and only of a Yii app so far: routes that send a message or ask another system when something is sent to them. */
+  sends?: SourceChange[];
   /** Routes, layouts and middleware, with what each does on a GET. */
   places: Place[];
   /** What a person allowed and was applied, and what no longer fits the source and was not. */
@@ -177,7 +179,7 @@ function withIndex(changes: SourceChange[], folder: string): SourceChange[] {
 }
 
 /** `targetPath`: the path of the target's own address. A Laravel app can live below it without knowing. */
-export async function readSource(repoPath: string, allowances: Allowance[] = [], targetPath = "/"): Promise<SourceReading> {
+export async function readSource(repoPath: string, allowances: Allowance[] = [], targetPath = "/", also: { sends?: boolean } = {}): Promise<SourceReading> {
   const at = (relative: string) => path.join(/* turbopackIgnore: true */ repoPath, relative);
   const root = await fs.realpath(/* turbopackIgnore: true */ repoPath).catch(() => null);
   if (root === null) return { routes: [], changes: [], places: [], allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], packages: { read: [], unread: [] }, cut: false };
@@ -275,7 +277,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
   const [packagesRead, packagesUnread] = [new Set<string>(), new Set<string>()];
   let packageBytes = 0;
   const laravel = php && isLaravel ? readLaravel(php.code, php.views, await installedPhp()) : null;
-  const yii = php && isYii ? readYii(php.code, php.views, await installedPhp()) : null;
+  const yii = php && isYii ? readYii(php.code, php.views, await installedPhp(), undefined, also) : null;
   const ofPhp = laravel ?? yii;
   for (const name of ofPhp?.packagesRead ?? []) packagesRead.add(name);
   const routes = [...ofNext, ...(ofPhp?.routes ?? [])];
@@ -426,6 +428,9 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
   if (ofPhp && tooMuch(changes)) changes = [...changes.filter((one) => !one.route.startsWith(`${folder}/index.php/`)), { route: `${folder}/index.php/{path}`, rest: laravel ? "any" : "some", why: "it may be a route that its source changes something on" }];
   const crowded = ofPhp !== null && tooMuch(changes);
   if (crowded) changes = [{ ...EVERYWHERE, why: "the source has more routes that change something than the proxy can be told" }];
+  // No allowance takes from this list: it is about what leaves the application, and a person opens such a path by name on the target page.
+  let sends = yii && also.sends ? withIndex(guardFor(yii.sent, routes, rewrites, ofNext.length === 0 ? yii.wins : undefined).changes, folder) : undefined;
+  if (sends && tooMuch(sends)) sends = [{ ...EVERYWHERE, why: "the source has more routes that send something on than the proxy can be told" }];
   const middleware = places.filter((place) => place.patterns && CODE.test(place.file));
   const sendsOn = await Promise.all(middleware.map(async ({ file }) => /\.\s*rewrite\s*\(/.test(maskSource((await load(`./${path.posix.basename(file)}`, file))?.text ?? "").code)));
   const listed = routes.filter((route) => !yii?.unlisted.has(route));
@@ -434,6 +439,7 @@ export async function readSource(repoPath: string, allowances: Allowance[] = [],
   return {
     routes: listed.map((route) => ({ ...route, template: addressOf(route), ...(why.has(route) ? { changes: why.get(route) } : {}) })),
     changes,
+    ...(sends ? { sends } : {}),
     // Other names of a page are guarded, and not counted.
     places: yii ? places.map((place) => ({ ...place, routes: place.routes.filter((route) => !yii.unlisted.has(route)) })) : places,
     allowed: allowances.filter(still),

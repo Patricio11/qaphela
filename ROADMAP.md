@@ -1315,6 +1315,23 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       204 signed-in POSTs to `/notes/find` and 210 to `/profile/update`, and none to `/account/delete`,
       `/payments/new`, `/messages/send`, `/account/password` or `/logout`; the session lasted the whole
       scan. Without the yes, the same scan: no signed-in POST at all, and no High finding.
+      **Three of the limits repaired, 2026-12-22, not yet approved.** (1) Two lists for one target, in
+      the same panel: paths that no attack request goes to, and paths that may be sent to although the
+      list of names or the source holds them back (`activeRules` of a target,
+      `lib/targets/active-rules.ts`, audited as `target.active_rules_changed`). What by its name signs
+      out, deletes, cancels, refunds or sends cannot be opened there. (2) The source is read a second
+      time as when a form is sent (`sent` in the readers, `leavesBy` in
+      `lib/engine/source-changes.ts`): a route whose code sends a message or asks another system stays
+      shut for signed-in attack requests whatever it is called (`sendReason`, `sourceSends`, told to the
+      proxy with the command `source-changes`). Only where a scan has the yes, and **only of a Yii app
+      so far**: Laravel and Next.js belong to "The same for every framework" above. No allowance takes
+      from this list; a person opens a path by name. (3) `tests/unit/active-app.test.ts` sends every
+      form of the planted app through the real proxy code, with and without the yes, in the suite. The
+      image is `qaphela/egress-proxy:0.29.0`. **Still open:** a write is known by the name of what is
+      called, so a message sent by a function with a plain name is missed; where the reader stopped
+      early on a route, nothing is said of it; a command that the code runs is not counted as leaving
+      the application; nuclei and the other steps still only read when signed in; the Deep scan with
+      ZAP on containers is still proven by hand.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

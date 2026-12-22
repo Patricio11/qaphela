@@ -211,10 +211,14 @@ export class LaravelReader {
   private readonly types = new Map<PhpClass, Map<string, string[]>>();
   private readonly starts = new Map<PhpMethod, Masked>();
 
-  constructor(index: PhpIndex, views: Map<string, SourceFile>, most = MAX_PIECES) {
+  /** Level 2: read as when a form is sent. No branch is left out, and a request to another system counts whatever its method. */
+  protected readonly sent: boolean;
+
+  constructor(index: PhpIndex, views: Map<string, SourceFile>, most = MAX_PIECES, sent = false) {
     this.index = index;
     this.views = views;
     this.most = most;
+    this.sent = sent;
   }
 
   step(file: PhpFile, piece: Masked, self?: PhpClass, owner = self): Step {
@@ -320,7 +324,7 @@ export class LaravelReader {
 
   /** The code as a GET comes to it. */
   protected prepare(step: Step): Masked {
-    return onlyGet(step.piece);
+    return this.sent ? step.piece : onlyGet(step.piece);
   }
 
   /** What an expression is, where the framework knows more than the code says. */
@@ -433,6 +437,7 @@ export class LaravelReader {
         else if (lower === "view") follow([...args.text.matchAll(/^\s*['"]([\w.\-:/]+)['"]/g)].flatMap((match) => this.view(match[1] ?? "")));
         // A library writes and removes files of its own, mostly temporary ones.
         else if ((outside ? /^mail$/i : FUNCTIONS).test(name) && !/^\s*['"]php:/.test(args.text)) own.writes.push(name);
+        else if (this.sent && /^(?:curl_exec|curl_multi_exec|fsockopen|pfsockopen|stream_socket_client)$/i.test(name)) own.writes.push("a request to another system");
         else if (tells(name)) own.writes.push(name);
         continue;
       }
@@ -497,6 +502,15 @@ export class LaravelReader {
       if (http && /^(?:request|send|requestAsync)$/i.test(name)) {
         const method = /^\s*['"](PUT|PATCH|DELETE)['"]/i.exec(args.text)?.[1];
         if (method) own.writes.push(`a ${method.toUpperCase()} to another system`);
+        else if (this.sent && !/^\s*['"](?:GET|HEAD)['"]/i.test(args.text)) own.writes.push("a request to another system");
+        continue;
+      }
+      if (http && this.sent && /^(?:post|postAsync|postJson|asForm)$/i.test(name)) {
+        own.writes.push("a POST to another system");
+        continue;
+      }
+      if (this.sent && /^(?:__soapCall|__call)$/.test(name) && /soap/i.test([on, ...names].join(" "))) {
+        own.writes.push("a request to another system");
         continue;
       }
       if (/^(?:Storage|File)$/.test(root) || parts.some((one) => one === "disk()") || DISK.test(last)) {

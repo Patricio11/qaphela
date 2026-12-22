@@ -643,6 +643,20 @@ export interface Allowance {
 export const isAllowed = ({ place, writes }: Pick<Place, "place" | "writes">, allowances: Allowance[]): boolean =>
   writes.length > 0 && writes.every(mayAllow) && allowances.some((one) => one.place === place && writes.every((write) => one.writes.includes(write)));
 
+/**
+ * Level 2: does a write reach outside the application? A message to somebody, or a request to another system,
+ * such as a payment provider. Null: it stays inside, as a row that is saved does. By the name of what is called,
+ * so it is a reason to keep a route shut and no proof that another one is harmless.
+ */
+export function leavesBy(write: string): "message" | "system" | null {
+  // A write is told with the file that it stands in.
+  const what = write.replace(/ in \S+$/, "");
+  if (/to another system$/.test(what) || what.startsWith("payment: ")) return "system";
+  const verb = (what.split(/::|->/).at(-1) ?? "").replace(/\(.*$/, "");
+  if (/^(?:mail|send|sendMultiple)$/i.test(verb) || /^send(?:Mail|Email|Sms|Message|Notification|Invite|Invitation|Reminder)(?=[A-Z]|$)/.test(verb)) return "message";
+  return null;
+}
+
 export const sayWrites = (writes: string[]): string => (writes.length > 3 ? `${writes.slice(0, 3).join(", ")} and ${writes.length - 3} more` : writes.join(", "));
 
 const MOST_EXCEPT = 50;

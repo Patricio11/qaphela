@@ -6,7 +6,7 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { placeChanges } from "@/lib/engine/source-changes";
 import { egressAllowlist, type Scope } from "@/lib/scope";
-import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
+import type { ActiveRules, SourceChange } from "@/scanner-images/egress-proxy/guard";
 import type { RoleFact } from "@/scanner-images/egress-proxy/roles";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
 import type { HeldChange } from "@/scanner-images/egress-proxy/hold";
@@ -148,10 +148,14 @@ const ALIVE_MS = 5_000;
  * target's container instead, and has no way out itself. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Level 2: the identities may send what the profile sends. */ activeSignedIn?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Level 2: the identities may send what the profile sends. */ activeSignedIn?: boolean; /** Level 2: what a person added to or took from the addresses that stay shut. */ activeRules?: ActiveRules; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** Level 2: routes that the source says send something on when a form is sent. */ sourceSends?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
-  const { inSettings: sourceChanges, later } = placeChanges(options.sourceChanges ?? []);
+  const placed = placeChanges(options.sourceChanges ?? []);
+  const sends = options.activeSignedIn && options.intrusive ? (options.sourceSends ?? []) : [];
+  // With a second list both go by the command, so that the proxy never holds one without the other.
+  const sourceChanges = sends.length > 0 ? [] : placed.inSettings;
+  const later = sends.length > 0 ? (placed.later ?? placed.inSettings) : placed.later;
   const { route = null } = options;
   // The name of a container is never looked up in a hosts file.
   const own = route ? [] : await localNames(options.scope.origins.map((origin) => origin.host));
@@ -160,7 +164,7 @@ export async function startEgressProxy(
   const standIn = options.payment && route ? route.names[new URL(options.payment.provider).hostname.toLowerCase()] : undefined;
   const payment = options.payment && options.origin && standIn !== undefined && standIn !== route?.ip ? { ...options.payment, origin: options.origin, providerVia: standIn } : null;
   if (options.budget !== undefined) base.budget = options.budget;
-  if (options.activeSignedIn && options.intrusive) base.activeSignedIn = true;
+  if (options.activeSignedIn && options.intrusive) Object.assign(base, { activeSignedIn: true, ...(options.activeRules ? { activeRules: options.activeRules } : {}) });
   if (route) Object.assign(base, { hostMap: { [route.host]: route.ip }, pinned: [route.host], refuseFrom: route.subnets });
   const entries: ProxyLogEntry[] = [];
   const exchanges: RecordedExchange[] = [];
@@ -287,8 +291,8 @@ export async function startEgressProxy(
   // A list that was too long for the settings. Until the proxy has said that it holds every line of it, it opens nothing.
   if (later) {
     try {
-      const reply = await ask("source-changes:source-changes", { cmd: "source-changes", changes: later }, 60_000);
-      if (reply.event !== "source-changes" || reply.count !== later.length) throw new Error("The egress proxy did not take the routes of the source that change something, so the scan was not started.");
+      const reply = await ask("source-changes:source-changes", { cmd: "source-changes", changes: later, ...(sends.length > 0 ? { sends } : {}) }, 60_000);
+      if (reply.event !== "source-changes" || reply.count !== later.length || reply.sends !== sends.length) throw new Error("The egress proxy did not take the routes of the source that change something, so the scan was not started.");
     } catch (error) {
       clearInterval(alive);
       await service.stop();

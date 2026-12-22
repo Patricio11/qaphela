@@ -25,7 +25,7 @@ import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
-import { activeRefusal, type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
+import { activeMay, activeRefusal, type ActiveRules, sendReason, type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
@@ -53,6 +53,8 @@ export interface ApprovedTemplate {
 export interface ProxyConfig {
   /** A person allowed attack requests as the signed-in identities of this target. Without it a signed-in listener only reads. */
   activeSignedIn?: boolean;
+  /** The starts of paths that a person added to, or took from, what a signed-in attack request never goes to. */
+  activeRules?: ActiveRules;
   /** Exact host and port pairs that may be reached. Nothing else is forwarded. */
   allow: AllowedOrigin[];
   /** For plain HTTP the path is visible, so path prefixes are enforced too. Default: everything. */
@@ -100,6 +102,8 @@ export interface ProxyConfig {
   sourceChanges?: SourceChange[];
   /** The list is too long for the settings and comes by the command `source-changes`. Until it has come, nothing is opened. */
   sourceChangesLater?: boolean;
+  /** Level 2: routes whose source sends a message or asks another system when something is sent to them. Told with the same command. */
+  sourceSends?: SourceChange[];
   /**
    * Only for a target marked disposable: what the write step may do (ledger.ts). Absent: nothing here
    * ever changes a record. `origin` is the one site it writes to.
@@ -545,11 +549,14 @@ export function createEgressProxy(
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
       // Level 2: signed in, more than a read goes only where the name of the address does not say that it pays, messages or changes an account.
-      if (session && !onlyReads(method)) {
-        const never = activeRefusal(path);
-        if (never) return never;
-      }
       if (config.sourceChangesLater) return "the routes of its source that change something have not been told yet";
+      if (session && !onlyReads(method)) {
+        const never = activeRefusal(path, config.activeRules);
+        if (never) return never;
+        // What a form does when it is sent is known from the source alone, whatever its address is called.
+        const sends = activeMay(path, config.activeRules) ? null : sendReason(config.sourceSends ?? [], path);
+        if (sends) return sends;
+      }
       const source = sourceReason(config.sourceChanges ?? [], path);
       if (source) return source;
       const said = learned.get(originOf(target) + path);
@@ -1552,7 +1559,7 @@ export function createChangePort(config: ProxyConfig, log: (entry: ProxyLogEntry
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
   /** The routes of the source that change something when they are opened, where the list is too long for the settings. */
-  | { cmd: "source-changes"; changes: SourceChange[] }
+  | { cmd: "source-changes"; changes: SourceChange[]; sends?: SourceChange[] }
   | { cmd: "verify"; id: string }
   /** What the token of this identity says about its role. Nothing else of the token comes back. */
   | { cmd: "token-roles"; id: string }
@@ -1605,7 +1612,7 @@ export type ProxyReply =
   | { event: "payment-facts"; id: "payment"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
   | { event: "methods"; id: "methods" }
-  | { event: "source-changes"; id: "source-changes"; count: number }
+  | { event: "source-changes"; id: "source-changes"; count: number; sends: number }
   | { event: "change-port"; id: "change-port"; ok: true; port: number | null }
   | { event: "change-port"; id: "change-port"; ok: false; reason: string }
   /** `result` is null for an answer with nothing to tell, and false for a record that was to be taken on and is not there. */
@@ -1702,8 +1709,9 @@ if (rawConfig) {
     else if (command.cmd === "source-changes") {
       // Both: the visitor's settings are a copy, and the identities read the first.
       const changes = Array.isArray(command.changes) ? command.changes : null;
-      if (changes !== null) for (const one of [config, visitor]) Object.assign(one, { sourceChanges: changes, sourceChangesLater: false });
-      write({ event: "source-changes", id: "source-changes", count: changes?.length ?? -1 });
+      const sends = command.sends === undefined ? [] : Array.isArray(command.sends) ? command.sends : null;
+      if (changes !== null && sends !== null) for (const one of [config, visitor]) Object.assign(one, { sourceChanges: changes, sourceSends: sends, sourceChangesLater: false });
+      write({ event: "source-changes", id: "source-changes", count: changes?.length ?? -1, sends: sends?.length ?? -1 });
     } else if (command.cmd === "record") recording = command.on;
     else if (command.cmd === "relay") {
       const { on } = command;

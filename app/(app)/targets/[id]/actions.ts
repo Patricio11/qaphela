@@ -13,7 +13,7 @@ import { dockerHealth } from "@/lib/docker/client";
 import { saveIdentity } from "@/lib/identities/store";
 import { checkOwnership } from "@/lib/ownership/check";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
-import { setActiveSignedIn } from "@/lib/targets/active";
+import { saveActiveRules, setActiveSignedIn } from "@/lib/targets/active";
 import { addLabel, removeLabel } from "@/lib/targets/labels";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
 import { VaultError } from "@/lib/vault";
@@ -126,6 +126,19 @@ export async function setActiveSignedInAction(targetId: string, on: boolean): Pr
     const result = await setActiveSignedIn(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
     if (!result.ok) return result;
     revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The two lists of a target for signed-in attack requests. Audited, with what stood there before. */
+export async function saveActiveRulesAction(input: { targetId: string; never: string; may: string }): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(input?.targetId).success || typeof input.never !== "string" || typeof input.may !== "string" || input.never.length + input.may.length > 20_000) return { ok: false, error: "No such target." };
+    const result = await saveActiveRules(getDb(), systemClock, { targetId: input.targetId, never: input.never, may: input.may, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
+    revalidatePath(`/targets/${input.targetId}`);
     return { ok: true, value: undefined };
   } catch (error) {
     return failure(error);

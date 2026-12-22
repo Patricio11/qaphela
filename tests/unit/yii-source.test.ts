@@ -11,7 +11,7 @@ import { withoutPosts } from "@/lib/engine/yii-changes";
 import { summariseSource } from "@/lib/scan/run-scan";
 import { readSource } from "@/lib/scan/source-routes";
 import { sourceSentences } from "@/lib/scan/source-sentences";
-import { type SourceChange, sourceReason } from "@/scanner-images/egress-proxy/guard";
+import { sendReason, type SourceChange, sourceReason } from "@/scanner-images/egress-proxy/guard";
 
 /** The pages of a Yii 2 app and what they change on a GET. Every case is a small repository on disk. */
 
@@ -41,6 +41,38 @@ const HERE = " in controllers/OrderController.php";
 const POST = "Yii::$app->request->post()";
 const list = (reading: Awaited<ReturnType<typeof readSource>>) => reading.routes.map((one) => `${one.methods.join("|")} ${one.template}`);
 const SAVES = "Order::deleteAll();";
+
+describe("what a form of a Yii app does when it is sent", () => {
+  const files = {
+    ...MODEL,
+    "components/Gateway.php": php("app\\components", "class Gateway {\n  public function ask($what) { $ch = curl_init('https://provider.example/' . $what); curl_setopt($ch, CURLOPT_POST, 1); return curl_exec($ch); }\n}"),
+    "controllers/OrderController.php": controller(
+      "Order",
+      [
+        "public function actionLook($id = 1) { return $this->render('look'); }",
+        `public function actionSave() { $model = new Order(); if ($model->load(${POST}) && $model->save()) { return $this->redirect(['look']); } return $this->render('look'); }`,
+        "public function actionTell() { if (Yii::$app->request->isPost) { Yii::$app->mailer->compose()->setTo('a@b.example')->send(); } return $this->render('look'); }",
+        `public function actionSettle() { $model = new Order(); if ($model->load(${POST})) { (new \\app\\components\\Gateway())->ask('settle'); } return $this->render('look'); }`,
+      ].join("\n"),
+    ),
+    "views/order/look.php": "<p>look</p>",
+  };
+
+  it("is read only where it is asked for, and keeps the routes that send a message or ask another system", async () => {
+    const plain = await read(files);
+    expect(plain.sends).toBeUndefined();
+    // Opened, none of them changes anything: all of it stands behind a form.
+    expect(plain.changes).toEqual([]);
+
+    const { sends = [], changes } = await readSource(repo(files), [], "/", { sends: true });
+    expect(changes).toEqual([]);
+    expect(sendReason(sends, "/index.php?r=order/tell")).toContain("mail->send");
+    expect(sendReason(sends, "/index.php?r=order/settle")).toContain("a request to another system");
+    expect(sendReason(sends, "/order/settle")).not.toBeNull();
+    // A row that is saved stays inside, and a page that only shows something sends nothing.
+    for (const path of ["/index.php?r=order/save", "/index.php?r=order/look", "/order/look", "/"]) expect(sendReason(sends, path), path).toBeNull();
+  });
+});
 
 describe("the pages of a Yii app", () => {
   it("are the actions of its controllers, by the names that Yii gives them", async () => {

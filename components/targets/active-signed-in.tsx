@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { setActiveSignedInAction } from "@/app/(app)/targets/[id]/actions";
+import { type FormEvent, useState, useTransition } from "react";
+import { saveActiveRulesAction, setActiveSignedInAction } from "@/app/(app)/targets/[id]/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 
 /** The yes to attack requests as the identities of a target, and taking it back. The yes is given after the whole sentence was shown. */
@@ -43,5 +44,33 @@ export function ActiveSignedInSwitch({ targetId, on, told }: { targetId: string;
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The two lists of one target: where no attack request goes, and what may be sent to although its name is on the list of names. */
+export function ActiveRulesForm({ targetId, never, may }: { targetId: string; never: string[]; may: string[] }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, startTransition] = useTransition();
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    startTransition(async () => {
+      const result = await saveActiveRulesAction({ targetId, never: String(form.get("never") ?? ""), may: String(form.get("may") ?? "") });
+      if (result.ok) toast({ title: "The lists are saved.", detail: "The next scan goes by them." });
+      else toast({ title: "Nothing was changed.", detail: result.error, tone: "error" });
+      router.refresh();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="grid grid-cols-2 items-start gap-3 max-lg:grid-cols-1" noValidate>
+      <Textarea label="Never send to" name="never" mono rows={4} defaultValue={never.join("\n")} placeholder="/reports/export" hint="The start of a path, one on a line. Nothing but a read goes there or under it, whatever it is called." />
+      <Textarea label="May send to, despite the name" name="may" mono rows={4} defaultValue={may.join("\n")} placeholder="/payment/search" hint="One on a line. Opens a path that is held back for its name, such as a search with the word payment, or because its source sends a message or asks another system. What signs out or deletes stays shut." />
+      <div>
+        <Button type="submit" variant="secondary" disabled={pending}>
+          Save the lists
+        </Button>
+      </div>
+    </form>
   );
 }

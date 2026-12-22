@@ -16,6 +16,7 @@ import {
 import type { ChangeApproval } from "@/lib/containment/approval";
 import type { Containment } from "@/lib/containment/rules";
 import type { Ownership } from "@/lib/ownership/proof";
+import type { ActiveRules } from "@/scanner-images/egress-proxy/guard";
 import type { ChangeClass } from "@/lib/runners/nuclei-policy";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
@@ -100,6 +101,8 @@ export const targets = pgTable(
     /** When a person said yes to attack requests as the signed-in identities of this target (level 2). Null: signed in, a scan only reads. */
     activeSignedInAt: at("active_signed_in_at"),
     activeSignedInBy: uuid("active_signed_in_by").references(() => users.id),
+    /** The starts of paths that a person added to, or took from, what a signed-in attack request never goes to. Null: the names alone decide. */
+    activeRules: jsonb("active_rules").$type<ActiveRules>(),
     /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
     ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
     /** What the last look for that proof found. Null: never looked. */

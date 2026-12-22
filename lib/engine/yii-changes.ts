@@ -2,7 +2,7 @@ import path from "node:path";
 import { type Called, LaravelReader, meet, phpPackageOf, shareCommon, startOf, type Step } from "./laravel-changes";
 import { argsOf, fullName, literal, type PhpClass, PhpIndex, readPhp } from "./php-source";
 import type { SourceFile, SourceRoute } from "./routes";
-import { MAX_PIECES, type Place, type Visit } from "./source-changes";
+import { leavesBy, MAX_PIECES, type Place, type Visit } from "./source-changes";
 import { EVERYWHERE } from "./source-paths";
 import { closing, cut, type Masked } from "./source-text";
 import { type YiiGuarded, yiiGuarded } from "./yii-gap";
@@ -214,8 +214,8 @@ class YiiReader extends LaravelReader {
   private readonly ownLoad: string[];
   private readonly pages = new Map<string, Step>();
 
-  constructor(index: PhpIndex, views: Map<string, SourceFile>, about: { components: Map<string, string[]>; identities: string[]; apps: string[] }, most = MAX_PIECES) {
-    super(index, views, most);
+  constructor(index: PhpIndex, views: Map<string, SourceFile>, about: { components: Map<string, string[]>; identities: string[]; apps: string[] }, most = MAX_PIECES, sent = false) {
+    super(index, views, most, sent);
     this.components = about.components;
     this.identities = about.identities;
     this.apps = about.apps;
@@ -224,6 +224,8 @@ class YiiReader extends LaravelReader {
 
   protected override prepare(step: Step): Masked {
     const plain = both(both(super.prepare(step), /\\?\bYii\s*::\s*\$app\b/g, padded(APP)), /\\?\bYii\s*::\s*(?:createObject|\$container\s*->\s*get)(?=\s*\(\s*[\w\\]+\s*::\s*class)/g, padded("resolve"));
+    // When a form is sent, what stands behind `load()` and `isPost` runs.
+    if (this.sent) return plain;
     // Such a class counts where it is named: in this file, or in what its class comes from.
     const piece = this.untilRefused(plain, step.self);
     const files = new Set([step.file, ...[...this.index.family(step.self)].map((one) => one.file)]);
@@ -386,6 +388,10 @@ class YiiReader extends LaravelReader {
       own.writes.push("mail->send");
       return true;
     }
+    if (this.sent && name === "send" && chain.some((one) => /^(?:createRequest|post|put|patch|setUrl)$/.test(one) || /http|client|curl|api$/i.test(one))) {
+      own.writes.push("a request to another system");
+      return true;
+    }
     if (/cache$/i.test(last) && /^(?:delete|flush|set|add|multiSet|deleteValue)$/.test(name)) return true;
     if (name === "setMethod") {
       const method = /^\s*['"](PUT|PATCH|DELETE)['"]/i.exec(args.text)?.[1];
@@ -431,6 +437,8 @@ export interface YiiSource {
   /** How a person writes the address, with what it needs: `/index.php?r=order/view&id={id}`. `folder`: where the app lives. */
   shown: (route: SourceRoute, folder: string) => string;
   places: Place[];
+  /** Level 2, only where it was asked for: the pages that send a message or ask another system when something is sent to them. `writes`: only those. */
+  sent: Place[];
   wins: (a: SourceRoute, b: SourceRoute) => boolean;
   missed: string[];
   /** Pages that a class answers which is not in the repository. */
@@ -444,12 +452,14 @@ export interface YiiSource {
 }
 
 /** `php`: the files of the app, without its views, which are in `views`. `installed`: the classes of its packages, by name in lower case. */
-export function readYii(php: SourceFile[], views: Map<string, SourceFile>, installed?: Map<string, SourceFile>, most?: number): YiiSource {
+export function readYii(php: SourceFile[], views: Map<string, SourceFile>, installed?: Map<string, SourceFile>, most?: number, also: { sends?: boolean } = {}): YiiSource {
   const index = new PhpIndex(php, installed);
   const app = yiiApp(index);
-  const reader = new YiiReader(index, views, app, most);
   const join = (...visits: Visit[]): Visit => ({ writes: [...new Set(visits.flatMap((one) => one.writes.map(said)))], passed: [...new Set(visits.flatMap((one) => one.passed.map(said)))], cut: visits.some((one) => one.cut) });
 
+  let elsewhere = 0;
+  /** Everything below is asked twice where level 2 wants it: once as a page is opened, once as a form is sent. */
+  const readBy = (reader: YiiReader, counts: boolean) => {
   const gates = new Map<string, Visit>();
   /** A filter or a module, before the page itself. */
   const before = (one: PhpClass, names = ["__construct", "init", "bootstrap", "beforeAction", "afterAction", "isActive", "authenticate"]): Visit => {
@@ -467,7 +477,6 @@ export function readYii(php: SourceFile[], views: Map<string, SourceFile>, insta
       return names.flatMap((name) => index.find(name) ?? []).filter((found) => index.method(found, "beforeAction") !== null || index.method(found, "events") !== null || index.method(found, "authenticate") !== null);
     });
 
-  let elsewhere = 0;
   const visits = new Map<YiiAction, Visit>();
   const visitOf = (action: YiiAction): Visit => {
     const known = visits.get(action);
@@ -479,13 +488,17 @@ export function readYii(php: SourceFile[], views: Map<string, SourceFile>, insta
     else if (handler.kind === "class") {
       const one = index.find(handler.cls);
       if (one) visit = reader.visit(["__construct", "init", "beforeRun", "run", "afterRun"].flatMap((name) => reader.methods(one, name)));
-      else if (!/^yii\\(?:web|captcha)\\/i.test(handler.cls)) elsewhere++;
+      else if (counts && !/^yii\\(?:web|captcha)\\/i.test(handler.cls)) elsewhere++;
     } else if (/^(?:create|update|delete)$/.test(handler.name)) visit = { writes: [`ActiveController->${handler.name} in ${controller.file.path}`], passed: [], cut: false };
     else visit = reader.visit(["prepareDataProvider", "checkAccess"].flatMap((name) => reader.methods(controller, name)));
     const whole = join(around, visit);
     visits.set(action, whole);
     return whole;
   };
+  return { before, visitOf, filters };
+  };
+  const reader = new YiiReader(index, views, app, most);
+  const { before, visitOf, filters } = readBy(reader, true);
 
   const merged = new Map<string, { route: SourceRoute; at: YiiAddress[] }>();
   for (const one of app.addresses) {
@@ -534,6 +547,24 @@ export function readYii(php: SourceFile[], views: Map<string, SourceFile>, insta
   }
   shareCommon(places, add);
 
+  const sent = new Map<string, Place>();
+  if (also.sends) {
+    const posted = readBy(new YiiReader(index, views, app, most, true), false);
+    const around = ["__construct", "init", "beforeAction", "afterAction", "behaviors"];
+    for (const { route, at } of merged.values()) {
+      for (const { action } of at) {
+        const visit = join(posted.visitOf(action), ...action.modules.map((one) => posted.before(one, around)), ...[...new Set([action.controller, ...action.modules].flatMap(filters))].map((one) => posted.before(one)));
+        const writes = visit.writes.filter((write) => leavesBy(write) !== null);
+        if (writes.length === 0) continue;
+        const plain = `/${action.route}`;
+        const one = sent.get(plain) ?? { place: plain, file: action.controller.file.path, routes: [], writes: [], passed: [], cut: false };
+        sent.set(plain, one);
+        if (!one.routes.includes(route)) one.routes.push(route);
+        one.writes = [...new Set([...one.writes, ...writes])];
+      }
+    }
+  }
+
   const ways = new Map([...merged.values()].map(({ route, at }) => [route, at.filter((one) => one.action.methods.includes("GET"))]));
   const ruled = new Set(app.addresses.flatMap((one) => (one.plain ? [] : [one.action])));
   const hasName = new Set(app.actions.map((one) => `/${one.route}`));
@@ -565,6 +596,7 @@ export function readYii(php: SourceFile[], views: Map<string, SourceFile>, insta
     shown,
     guarded: (folder) => yiiGuarded(index, app, texts, (action) => addressOf(action, folder)),
     places: [...places.values()],
+    sent: [...sent.values()],
     wins: (a, b) => {
       const [first = [], second = []] = [ways.get(a), ways.get(b)];
       const [one] = first;

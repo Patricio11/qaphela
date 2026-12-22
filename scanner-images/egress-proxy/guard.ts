@@ -130,9 +130,28 @@ const NEVER_ACTIVE = new Set(
 );
 export const ACTIVE_REASON = "its address says that it pays, sends a message or changes what an account may do";
 
+export const ACTIVE_NEVER_REASON = "it is on the list of this target of addresses that no attack request goes to";
+
+/** What a person decided for one target, as the starts of paths. `never` adds to the list of names. `may` takes from it and from what the source says is sent on (`sendReason`), and from nothing else. */
+export interface ActiveRules {
+  never?: string[];
+  may?: string[];
+}
+
+const under = (pathname: string, prefixes: string[] = []) =>
+  prefixes.some((prefix) => {
+    const p = prefix.replace(/\/$/, "");
+    return p !== "" && (pathname === p || pathname.startsWith(`${p}/`));
+  });
+
+/** Did a person open this path for signed-in attack requests? Then neither its name nor what its source sends keeps it shut. */
+export const activeMay = (path: string, rules: ActiveRules = {}): boolean => under(decodedPath(path).split("?")[0] ?? "", rules.may);
+
 /** Null: a signed-in attack request may go there. Only the path is read: what a parameter is called is what is tested. */
-export function activeRefusal(path: string): string | null {
+export function activeRefusal(path: string, rules: ActiveRules = {}): string | null {
   const [pathname = ""] = decodedPath(path).split("?");
+  if (under(pathname, rules.never)) return ACTIVE_NEVER_REASON;
+  if (under(pathname, rules.may)) return null;
   // `topUp` and `api-key` are one word written as two.
   const says = (words: string[]) => words.some((word, i) => NEVER_ACTIVE.has(word) || NEVER_ACTIVE.has(word + (words[i + 1] ?? "")));
   const named = pathname.split("/").some((part) => readings(part).some(says) || /(?:^|[^a-z0-9])2fa(?:$|[^a-z0-9])|two[-_]?factor/i.test(part));
@@ -189,6 +208,17 @@ function valuesOf(path: string, name: string): string[][] {
 
 /** Why the source says that opening this address changes something, or null. */
 export function sourceReason(changes: SourceChange[], path: string): string | null {
+  const found = sourceFound(changes, path);
+  return found ? `its source changes something (${found.why})` : null;
+}
+
+/** Level 2: why the source says that what is sent to this address reaches outside the application, as a message or a request to another system. */
+export function sendReason(sends: SourceChange[], path: string): string | null {
+  const found = sourceFound(sends, path);
+  return found ? `its source says that what is sent there leaves the application (${found.why})` : null;
+}
+
+function sourceFound(changes: SourceChange[], path: string): SourceChange | null {
   if (changes.length === 0) return null;
   const have = segmentsOf(path);
   // In any case for a refusal, and exactly for an exception: when in doubt, it is not opened.
@@ -201,5 +231,5 @@ export function sourceReason(changes: SourceChange[], path: string): string | nu
   const found = changes.find(
     (one) => named(one).some((value) => value.length > 0 && matches(one, value, anyCase)) || (matches(one, have, anyCase) && !elsewhere(one) && !one.except?.some((other) => matches(other, have, (a, b) => a === b))),
   );
-  return found ? `its source changes something (${found.why})` : null;
+  return found ?? null;
 }

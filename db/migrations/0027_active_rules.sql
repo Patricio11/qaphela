@@ -1,0 +1,1 @@
+ALTER TABLE "targets" ADD COLUMN "active_rules" jsonb;

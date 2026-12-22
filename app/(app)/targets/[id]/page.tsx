@@ -5,7 +5,7 @@ import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
-import { ActiveSignedInSwitch } from "@/components/targets/active-signed-in";
+import { ActiveRulesForm, ActiveSignedInSwitch } from "@/components/targets/active-signed-in";
 import { CheckOwnershipButton } from "@/components/targets/ownership";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveRouteLabelButton, RouteLabelForm } from "@/components/targets/route-labels";
@@ -223,6 +223,9 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
               )}
             </p>
             <p className="text-ink-2">{ACTIVE_CONSENT}</p>
+            <div className="pt-3">
+              <ActiveRulesForm targetId={target.id} never={target.activeRules?.never ?? []} may={target.activeRules?.may ?? []} />
+            </div>
           </div>
         </Panel>
 
