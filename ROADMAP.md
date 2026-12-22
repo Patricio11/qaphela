@@ -1257,6 +1257,24 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       `routes:debug-output-open`. Read from the source of a local payment system and written without a name of
       it. The same reading repaired a fourth mistake of the Yii rule and made one finding of a method that many
       controllers inherit. Unit tests only so far.)*
+- [x] **A scan with a large source runs:** the list of the routes that change something reaches the proxy
+      by a command where it is too long for its settings, the first probe says when the proxy and not the
+      target kept it back, and the Yii reader no longer counts a form as saved on a GET because another
+      class with its own `load()` is named in the same file, nor a change of the caller's own session.
+      *(Built 2026-12-22, not yet approved. `placeChanges` in `lib/engine/source-changes.ts`, the command
+      `source-changes` of the proxy, `refusedSentence` in `lib/scan/tools/httpx.ts`, `prepare` and `special`
+      in `lib/engine/yii-changes.ts`. On a real local source: 1,975 of 2,155 routes were refused and the
+      scan stopped at its first probe; with one allowance by a person 1,008 are refused and the sign-in
+      page opens.)*
+- [ ] **The same for every framework:** what was repaired for Yii is checked and built for Laravel and
+      Next.js too, each with tests on a planted app. (1) A form that one handler shows and saves: the save
+      is not counted on a GET, by the method that the code asks for and by the object that the form is made
+      of. Laravel has `isMethod`; a controller method behind `Route::match` or `Route::any`, and a Next.js
+      server action or a `pages/api` handler that asks `req.method`, are to be measured on a real source.
+      (2) The caller's own session: `session()->put`, `flush`, `regenerate` in Laravel, and the cookie or
+      session of Auth.js and iron-session in Next.js, change nothing for anybody else. (3) A write that most
+      routes share, as the renewal of a token: shown once with the number of routes, and allowed once.
+      (4) Why a route is refused: the path from the route to the write, so that a person can judge it.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

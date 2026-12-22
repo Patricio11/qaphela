@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { maskBlade, maskPhp, readPhp } from "@/lib/engine/php-source";
-import { mayAllow } from "@/lib/engine/source-changes";
+import { mayAllow, placeChanges } from "@/lib/engine/source-changes";
 import { summariseSource } from "@/lib/scan/run-scan";
 import { readSource } from "@/lib/scan/source-routes";
 import { sourceSentences } from "@/lib/scan/source-sentences";
@@ -359,12 +359,21 @@ describe("what the proxy is told", () => {
     // Here the path is a part of the app.
     expect(sourceReason((await read(files, [], "/shop")).changes, "/y")).not.toBeNull();
   });
-  it("refuses everything, and says so, when there is too much to tell", async () => {
+  it("tells the proxy every route by a command when there are more than its settings hold, and refuses everything only beyond that", async () => {
     const many = Array.from({ length: 1500 }, (_, i) => `Route::get('/a-rather-long-address/number-${i}', fn () => Order::where(${i})->update([${i}]));`).join("\n");
     const reading = await web(many);
-    expect(reading.laravel?.crowded).toBe(true);
-    expect(sourceReason(reading.changes, "/anything")).not.toBeNull();
-    expect(sourceSentences(summariseSource(reading)).join(" ")).toContain("so it refused every address");
+    expect(reading.laravel?.crowded).toBe(false);
+    expect(sourceReason(reading.changes, "/anything")).toBeNull();
+    expect(sourceReason(reading.changes, "/a-rather-long-address/number-1499")).not.toBeNull();
+    const placed = placeChanges(reading.changes);
+    expect(placed.inSettings).toEqual([]);
+    expect(placed.later).toEqual(reading.changes);
+    // A short list goes in the settings, as before.
+    expect(placeChanges(reading.changes.slice(0, 3))).toEqual({ inSettings: reading.changes.slice(0, 3), later: null });
+    // Beyond what a command carries, the scan is not started.
+    const huge = Array.from({ length: 60_000 }, (_, i) => ({ route: `/a-rather-long-address-of-an-application/number-${i}`, why: "Order::update in app/Http/Controllers/OrderController.php" }));
+    expect(() => placeChanges(huge)).toThrow(/the scan was not started/);
+    expect(sourceSentences(summariseSource({ ...reading, laravel: { ...(reading.laravel as NonNullable<typeof reading.laravel>), crowded: true } })).join(" ")).toContain("so it refused every address");
   });
   it("lists a function that many routes come to once, and a person can allow it there", async () => {
     const files = { "routes/web.php": `<?php\n${USES}${Array.from({ length: 12 }, (_, i) => `Route::get('/r${i}', fn () => bump());`).join("\n")}\nRoute::get('/r0/gone', fn () => [bump(), Order::where(1)->delete()]);`, "app/helpers.php": "<?php\nfunction bump() { \\App\\Models\\Order::increment('n'); }" };

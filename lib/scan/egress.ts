@@ -4,7 +4,7 @@ import type { Route } from "@/lib/containment/verify";
 import { getDocker } from "@/lib/docker/client";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
-import { fitChanges } from "@/lib/engine/source-changes";
+import { placeChanges } from "@/lib/engine/source-changes";
 import { egressAllowlist, type Scope } from "@/lib/scope";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 import type { RoleFact } from "@/scanner-images/egress-proxy/roles";
@@ -149,7 +149,7 @@ export async function startEgressProxy(
   options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
-  const sourceChanges = fitChanges(options.sourceChanges ?? []);
+  const { inSettings: sourceChanges, later } = placeChanges(options.sourceChanges ?? []);
   const { route = null } = options;
   // The name of a container is never looked up in a hosts file.
   const own = route ? [] : await localNames(options.scope.origins.map((origin) => origin.host));
@@ -182,7 +182,7 @@ export async function startEgressProxy(
       egressNetworks: route ? route.networks : ["bridge"],
       extraHosts: route ? undefined : [`${DOCKER_HOST}:host-gateway`],
       env: {
-        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...base, ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(options.templates?.length ? { templates: options.templates.map(({ id, sha256, posts }) => ({ id, sha256, posts })) } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin, route) } : {}), ...(payment ? { payment } : {}) } satisfies ProxyConfig),
+        QAPHELA_PROXY_CONFIG: JSON.stringify({ ...base, ...(sourceChanges.length > 0 ? { sourceChanges } : {}), ...(later ? { sourceChangesLater: true } : {}), ...(options.templates?.length ? { templates: options.templates.map(({ id, sha256, posts }) => ({ id, sha256, posts })) } : {}), ...(options.writes ? { writes: options.writes } : {}), ...(options.recovery && options.origin ? { recovery: recoveryFor(options.recovery, options.origin, route) } : {}), ...(payment ? { payment } : {}) } satisfies ProxyConfig),
         QAPHELA_PROXY_PORT: String(EGRESS_PORT),
       },
       memoryMb: 256,
@@ -217,6 +217,7 @@ export async function startEgressProxy(
           case "second-step":
           case "relay":
           case "methods":
+          case "source-changes":
           case "identity":
           case "verified":
           case "token-roles":
@@ -279,6 +280,18 @@ export async function startEgressProxy(
         reject(error as Error);
       }
     });
+
+  // A list that was too long for the settings. Until the proxy has said that it holds every line of it, it opens nothing.
+  if (later) {
+    try {
+      const reply = await ask("source-changes:source-changes", { cmd: "source-changes", changes: later }, 60_000);
+      if (reply.event !== "source-changes" || reply.count !== later.length) throw new Error("The egress proxy did not take the routes of the source that change something, so the scan was not started.");
+    } catch (error) {
+      clearInterval(alive);
+      await service.stop();
+      throw error;
+    }
+  }
 
   const written = async (id: string, value: ProxyCommand) => {
     const reply = await ask(`written:${id}`, value);

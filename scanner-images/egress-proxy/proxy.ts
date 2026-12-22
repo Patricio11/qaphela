@@ -96,6 +96,8 @@ export interface ProxyConfig {
   overrideNames?: string[];
   /** Routes that the application's own source says change something when they are only opened. Opened by nobody, signed in or not. */
   sourceChanges?: SourceChange[];
+  /** The list is too long for the settings and comes by the command `source-changes`. Until it has come, nothing is opened. */
+  sourceChangesLater?: boolean;
   /**
    * Only for a target marked disposable: what the write step may do (ledger.ts). Absent: nothing here
    * ever changes a record. `origin` is the one site it writes to.
@@ -540,6 +542,7 @@ export function createEgressProxy(
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
+      if (config.sourceChangesLater) return "the routes of its source that change something have not been told yet";
       const source = sourceReason(config.sourceChanges ?? [], path);
       if (source) return source;
       const said = learned.get(originOf(target) + path);
@@ -1541,6 +1544,8 @@ export function createChangePort(config: ProxyConfig, log: (entry: ProxyLogEntry
 /** What the worker can ask of a running proxy, one JSON line each on stdin. Credentials arrive this way and no other: not in the environment, not on a command line. */
 export type ProxyCommand =
   | { cmd: "identity"; config: IdentityConfig }
+  /** The routes of the source that change something when they are opened, where the list is too long for the settings. */
+  | { cmd: "source-changes"; changes: SourceChange[] }
   | { cmd: "verify"; id: string }
   /** What the token of this identity says about its role. Nothing else of the token comes back. */
   | { cmd: "token-roles"; id: string }
@@ -1593,6 +1598,7 @@ export type ProxyReply =
   | { event: "payment-facts"; id: "payment"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
   | { event: "methods"; id: "methods" }
+  | { event: "source-changes"; id: "source-changes"; count: number }
   | { event: "change-port"; id: "change-port"; ok: true; port: number | null }
   | { event: "change-port"; id: "change-port"; ok: false; reason: string }
   /** `result` is null for an answer with nothing to tell, and false for a record that was to be taken on and is not there. */
@@ -1685,7 +1691,12 @@ if (rawConfig) {
     }
     if (command.cmd === "change") gate.answer(command.id, command.ok === true, command.reason);
     else if (command.cmd === "identity") void addIdentity(command.config);
-    else if (command.cmd === "record") recording = command.on;
+    else if (command.cmd === "source-changes") {
+      // Both: the visitor's settings are a copy, and the identities read the first.
+      const changes = Array.isArray(command.changes) ? command.changes : null;
+      if (changes !== null) for (const one of [config, visitor]) Object.assign(one, { sourceChanges: changes, sourceChangesLater: false });
+      write({ event: "source-changes", id: "source-changes", count: changes?.length ?? -1 });
+    } else if (command.cmd === "record") recording = command.on;
     else if (command.cmd === "relay") {
       const { on } = command;
       relaying = relaying.then(() => setRelays(on));

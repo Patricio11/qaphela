@@ -156,7 +156,8 @@ function entriesOf(about: Record<string, unknown>, rest: string): string[] {
 const LARAVEL_FOLDERS = ["app", "bootstrap", "config", "routes", "src", "Modules", "modules", "packages", "domain"];
 const LARAVEL_SKIPPED = new Set(["node_modules", "vendor", "storage", "tests", "Tests", "cache", "public", "lang", "stubs"]);
 const ADDS_ROUTES = new Set("laravel/fortify laravel/jetstream laravel/ui laravel/horizon laravel/telescope laravel/nova laravel/pulse laravel/passport laravel/cashier laravel/folio laravel/mcp filament/filament livewire/livewire backpack/crud opcodesio/log-viewer rap2hpoutre/laravel-log-viewer barryvdh/laravel-debugbar knuckleswtf/scribe darkaonline/l5-swagger unisharp/laravel-filemanager tightenco/ziggy".split(" "));
-const MOST_TOLD = 80_000;
+/** More than this, and every address is refused. A list that is too long for the settings of the proxy goes to it by a command (`placeChanges`). */
+const MOST_TOLD = 3_000_000;
 
 /** A Yii app stands in any folder, and its views among them. Here is what holds no page of it. */
 const YII_SKIPPED = new Set(["node_modules", "vendor", "runtime", "tests", "test", "migrations", "messages", "environments", "web", "public"]);

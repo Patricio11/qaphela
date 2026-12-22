@@ -571,4 +571,41 @@ describe("fewer methods for one step", () => {
       await close(upstream);
     }
   }, 20_000);
+
+  it("opens nothing while the routes of the source that change something are still to come, and guards by them once they have", async () => {
+    const reached: string[] = [];
+    const upstream = http.createServer((req, res) => {
+      reached.push(req.url ?? "");
+      res.end("ok");
+    });
+    const port = await listen(upstream);
+    const spare = net.createServer();
+    const own = await listen(spare);
+    await close(spare);
+    // A list that is too long for one environment variable: every line of it must still count.
+    const changes = Array.from({ length: 4000 }, (_unused, i) => ({ route: `/a-rather-long-address-of-the-application/number-${i}`, why: "$model->save in controllers/SomeController.php" }));
+    expect(JSON.stringify(changes).length).toBeGreaterThan(131_072);
+    const config = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET"], sourceChangesLater: true };
+    const child = spawn(process.execPath, ["scanner-images/egress-proxy/proxy.ts"], { env: { ...process.env, QAPHELA_PROXY_CONFIG: JSON.stringify(config), QAPHELA_PROXY_PORT: String(own) } });
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    const says = (event: string, times: number) => vi.waitFor(() => expect(out.split(`"event":"${event}"`).length - 1).toBe(times), { timeout: 10_000 });
+    const get = async (path: string) => (await viaProxy(own, `http://localhost:${port}${path}`)).status;
+    try {
+      await says("listening", 1);
+      expect(await get("/harmless")).toBe(403);
+      expect(reached).toEqual([]);
+      child.stdin.write(`${JSON.stringify({ cmd: "source-changes", changes })}\n`);
+      await vi.waitFor(() => expect(out).toContain('"event":"source-changes","id":"source-changes","count":4000'), { timeout: 10_000 });
+      expect(await get("/harmless")).toBe(200);
+      expect(await get("/a-rather-long-address-of-the-application/number-3999")).toBe(403);
+      expect(await get("/a-rather-long-address-of-the-application/number-0")).toBe(403);
+      expect(reached).toEqual(["/harmless"]);
+      // The first refusal gave its reason in the log: the list had not come yet.
+      expect(out).toContain("have not been told yet");
+    } finally {
+      child.kill();
+      await close(upstream);
+    }
+  }, 30_000);
 });

@@ -255,7 +255,11 @@ login screen until Phase 11.
   message, the amount, the return page, twice at once and whose order it is (findings in
   `lib/engine/payment-callbacks.ts`, `payment-amount.ts`, `payment-return.ts`, `payment-race.ts`,
   `payment-whose.ts`). One scan finds all eleven planted cases of `tests/fixtures/pay-app.mjs` and none on its
-  fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.26.0`.
+  fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.27.0`.
+  Built 2026-12-22, not yet approved: a long list of the routes of the source that change something reaches the
+  proxy by a command after it listens, not in its settings, which hold only about 80 KB (`placeChanges` in
+  `lib/engine/source-changes.ts`, the command `source-changes` in `scanner-images/egress-proxy/proxy.ts`). Until
+  the list has come the proxy opens no address, and the scan stops if the proxy counts fewer routes than were sent.
   Built 2026-12-21, not yet approved, after a penetration test report of a payment system was read (the report
   is confidential, is ignored by git, and nothing of it may be copied into code, fixtures or documents): the
   step `routes` also compares the actions of a Yii 2 application with the filters before each

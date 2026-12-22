@@ -676,6 +676,24 @@ export function guardFor(refused: Place[], routes: SourceRoute[], rewrites: Rewr
   return { changes: [...own, ...led, ...everywhere], why };
 }
 
+/** The longest list that is sent to the proxy at all, by a command (`placeChanges`). */
+export const MOST_BY_COMMAND = 4_000_000;
+
+/**
+ * How the list reaches the proxy. One that fits goes in its settings, as it always did. A longer one, as of an
+ * application whose base controller writes on most pages, goes whole by a command once the proxy listens, and the
+ * settings then say that a list is still to come: until it has, the proxy opens nothing. So a scan of such an
+ * application runs on the routes that only read, and is never half guarded.
+ */
+export function placeChanges(changes: SourceChange[]): { inSettings: SourceChange[]; later: SourceChange[] | null } {
+  try {
+    return { inSettings: fitChanges(changes), later: null };
+  } catch (error) {
+    if (Buffer.byteLength(JSON.stringify(changes)) > MOST_BY_COMMAND) throw error;
+    return { inSettings: [], later: changes };
+  }
+}
+
 /**
  * The proxy gets its settings in one environment variable, which Linux limits to 128 KB. What is left out
  * first only makes the guard stricter. A list that still does not fit stops the scan: never run it half guarded.

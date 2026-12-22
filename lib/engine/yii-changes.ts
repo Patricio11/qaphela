@@ -62,7 +62,10 @@ function isPostData(piece: Masked, posted: Set<string>): boolean {
 }
 
 /** Is this false on a GET, whatever else is true? */
-function isPosted(piece: Masked, posted: Set<string>, loads: boolean): boolean {
+/** Is `load()` Yii's own? For all of the code, or asked of what it is called on. */
+export type Loads = boolean | ((on: string) => boolean);
+
+function isPosted(piece: Masked, posted: Set<string>, loads: Loads): boolean {
   const given = /^\$\w+\s*=(?!=)/.exec(trimmed(piece).code);
   const one = given ? trimmed(cut(trimmed(piece), given[0].length, trimmed(piece).code.length)) : trimmed(piece);
   if (isPostData(one, posted)) return true;
@@ -78,6 +81,7 @@ function isPosted(piece: Masked, posted: Set<string>, loads: boolean): boolean {
   // `load()` takes nothing from an empty form and says so.
   const load = loads ? /(?:->|::)\s*(load|loadMultiple)\s*\(/.exec(one.code) : null;
   if (!load || !isChain(one.code.slice(0, load.index))) return false;
+  if (typeof loads === "function" && !loads(one.code.slice(0, load.index).trim())) return false;
   const open = load.index + load[0].length - 1;
   const args = argsOf(cut(one, open + 1, closing(one.code, open) - 1));
   const data = args[load[1] === "load" ? 0 : 1];
@@ -97,8 +101,8 @@ function leaves(code: string, by = /^(?:return|throw|exit|die)\b/): boolean {
   return false;
 }
 
-/** The code without what only a sent form comes to: most pages with a form show and save it in one action. `loads`: `load()` is Yii's own. `stops`: told when a GET always ends here with an error. */
-export function withoutPosts(piece: Masked, loads = true, stops?: () => void): Masked {
+/** The code without what only a sent form comes to: most pages with a form show and save it in one action. `loads`: `load()` is Yii's own, for all of it or by what it is called on. `stops`: told when a GET always ends here with an error. */
+export function withoutPosts(piece: Masked, loads: Loads = true, stops?: () => void): Masked {
   let { code, text } = piece;
   const drop = (from: number, to: number) => {
     if (to <= from) return;
@@ -223,7 +227,22 @@ class YiiReader extends LaravelReader {
     // Such a class counts where it is named: in this file, or in what its class comes from.
     const piece = this.untilRefused(plain, step.self);
     const files = new Set([step.file, ...[...this.index.family(step.self)].map((one) => one.file)]);
-    return withoutPosts(piece, !this.ownLoad.some((name) => [...files].some((file) => new RegExp(`\\b${name}\\b`).test(file.masked.code))));
+    const anywhere = !this.ownLoad.some((name) => [...files].some((file) => new RegExp(`\\b${name}\\b`).test(file.masked.code)));
+    if (anywhere) return withoutPosts(piece, true);
+    // One such class in a file says nothing of a form that is made here from another class: `$model = new LoginForm()`.
+    const own = new Set(this.ownLoad);
+    return withoutPosts(piece, (on) => {
+      const name = /^\$(\w+)$/.exec(on)?.[1];
+      const given = name ? [...piece.code.matchAll(new RegExp(String.raw`\$${name}\s*=(?![=>])\s*([^;]*);`, "g"))] : [];
+      return (
+        given.length > 0 &&
+        given.every((one) => {
+          const made = /^(?:\(\s*)?new\s+([\w\\]+)/.exec((one[1] ?? "").trim())?.[1];
+          const found = made ? this.index.find(fullName(step.file, made)) : undefined;
+          return found !== undefined && phpPackageOf(found.file.path) === null && ![...this.index.family(found)].some((each) => own.has(each.name.split("\\").at(-1) ?? ""));
+        })
+      );
+    });
   }
 
   /** `$this->forcePostRequest();`, a method of the app's own that ends a GET with an error. What comes after it in the block is left out. */
@@ -353,6 +372,8 @@ class YiiReader extends LaravelReader {
         return true;
       }
     }
+    // The session is the caller's own: what is set in it or cleared from it changes nothing for anybody else.
+    if (isApp && chain[1] === "session" && chain.length === 2) return true;
     if (/^authManager$|^auth$/.test(last) && RIGHTS.test(name)) {
       own.writes.push(`authManager->${name}`);
       return true;

@@ -297,6 +297,25 @@ describe("a form that one action shows and saves", () => {
     expect(await look(form.replace("NAME", "Odd"), odd)).toBe(`Order::deleteAll${HERE}`);
     expect(await look(form.replace("NAME", "Order"), odd)).toBeNull();
   });
+  it("and in a file that names such a class, by the class that the form is made of", async () => {
+    const odd = { "models/Odd.php": php("app\\models", "class Odd extends \\yii\\base\\Model { public function load($d, $f = null) { return true; } }"), "models/Child.php": php("app\\models", "class Child extends Odd {}") };
+    // Another action of the same controller uses the class with its own load().
+    const around = "public function actionOther() { $o = new \\app\\models\\Odd(); return $o->load([]); }";
+    const form = (made: string) => `${made} if ($m->load(${POST})) { Order::deleteAll(); }`;
+    expect(await look(form("$m = new Order();"), odd, around)).toBeNull();
+    expect(await look(form("$m = new \\app\\models\\Odd();"), odd, around)).toBe(`Order::deleteAll${HERE}`);
+    // What comes from such a class has its load().
+    expect(await look(form("$m = new \\app\\models\\Child();"), odd, around)).toBe(`Order::deleteAll${HERE}`);
+    // Made in two ways, or in a way that does not say its class: not known, and so it counts.
+    expect(await look(form("$m = new Order(); $m = new \\app\\models\\Odd();"), odd, around)).toBe(`Order::deleteAll${HERE}`);
+    expect(await look(form("$m = $this->find();"), odd, around)).toBe(`Order::deleteAll${HERE}`);
+    expect(await look(`if ($this->m->load(${POST})) { Order::deleteAll(); }`, odd, around)).toBe(`Order::deleteAll${HERE}`);
+  });
+  it("lets the caller's own session be set and cleared, and nothing else by that name", async () => {
+    expect(await look("Yii::$app->session->purge(); Yii::$app->session->set('a', 1); Yii::$app->session->destroy();")).toBeNull();
+    expect(await look("Yii::$app->session->purge(); Order::deleteAll();")).toBe(`Order::deleteAll${HERE}`);
+    expect(await look("$this->store->purge();")).not.toBeNull();
+  });
   it("knows a method of the app's own that refuses a GET", async () => {
     const must = (body: string) => `private function must() { ${body} }`;
     const throws = "if (!Yii::$app->request->isPost) { throw new X(); }";
