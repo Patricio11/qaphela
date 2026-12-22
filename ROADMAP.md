@@ -1283,6 +1283,21 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       answer 404 and do no harm, but they are noise in the crawl: keep the reason in the log and out of the
       answer. (3) A scan reads a large source again every time, four minutes over a network path: keep the
       reading while no file of the folder has changed.
+- [ ] **Attack requests as a signed-in user, on any target that is proven to be the person's own**
+      (decided with the owner on 2026-12-22, and it changes Rule 7: until now a signed-in scan only
+      read, everywhere, and changes ran only on a contained Docker copy). Three levels for each target,
+      each a switch of its own with an audit row, and the same proof of ownership for all three:
+      (1) **Read:** what Standard does today. (2) **Active, signed in:** the active rules of ZAP and
+      the injection tests as each identity, POST too, on any address, after a named yes on the target
+      and with a test account. (3) **Changes:** the write tests on records that the scan makes, and
+      the payment checks against a sandbox provider, on a system of which the person says that it holds
+      only test data and can be reset, without Docker. There the platform can no longer check that
+      nothing leaves the system, and the page says so. **Refused at every level, by the proxy:** a
+      route that signs out, deletes, pays, refunds or sends a message, by its name and by what the
+      source says, with a list that the person can add to; a change of a password, a role or a
+      permission of an existing account; load tests and password guessing; everything outside the scope.
+      **Order:** the proof of ownership (done, see Phase 11), then level 2 proven on a planted app, then
+      level 3, then Rule 7 and the documents rewritten.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 
@@ -1424,11 +1439,17 @@ report, in either theme, on a laptop and a phone, with no dead end. **Part A gat
 - [ ] Row-Level Security on every project-scoped table, forced, with the request path running as a
       role that cannot bypass it. A test proves no context means no rows and project A cannot read
       project B.
-- [ ] **Platform settings, for the platform admin only.** The first one is **"Require ownership
-      proof for targets"**, off by default. When it is on, a target that is not on a local or
-      private address must prove ownership (a DNS TXT record or a token file under
-      `/.well-known/`) before it can be scanned. When it is off, registering the target is the
-      authorisation, as in Part A. Changing the switch is audited.
+- [x] **Platform settings, for the platform admin only.** The first one is **"Require ownership
+      proof for targets"**, off by default. When it is on, a target must prove ownership (a DNS TXT
+      record or a token file under `/.well-known/`) before it can be scanned. When it is off,
+      registering the target is the authorisation, as in Part A. Changing the switch is audited.
+      *(Built 2026-12-22, before the rest of this phase, not yet approved. `lib/ownership/proof.ts` and
+      `check.ts`, the panel "Ownership" on the page of a target, the switch on Settings, the table
+      `platform_settings`. Decided with the owner on 2026-12-22: the proof is asked of a private
+      address too, and only this computer itself and a named container are left out; it is asked for
+      again before every scan and retest; one proof serves every level of testing. Until accounts
+      exist, the one local user is the platform admin. Unit tests, and the refusal and the pass were
+      run against the database in a transaction that was rolled back. No proof in a browser yet.)*
 - [ ] **Company single sign-on** for Qaphela's own users: OpenID Connect and SAML, per organisation,
       with a setting that turns passwords off. **SCIM** adds people and removes them: someone removed
       in the company's directory loses their sessions and API tokens at once, not at the next sign-in.

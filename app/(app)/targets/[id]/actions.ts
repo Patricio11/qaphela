@@ -11,6 +11,7 @@ import { logAction } from "@/lib/audit";
 import { systemClock } from "@/lib/clock";
 import { dockerHealth } from "@/lib/docker/client";
 import { saveIdentity } from "@/lib/identities/store";
+import { checkOwnership } from "@/lib/ownership/check";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
 import { addLabel, removeLabel } from "@/lib/targets/labels";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
@@ -112,6 +113,21 @@ export async function checkContainmentAction(targetId: string): Promise<ActionRe
     await (await getSendQueue()).send(QUEUES.containmentCheck, { targetId } satisfies ContainmentCheckJob);
     revalidatePath(`/targets/${targetId}`);
     return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Ask now whether the proof of ownership is where it has to be. Two reads at most, and what was found is kept. */
+export async function checkOwnershipAction(targetId: string): Promise<ActionResult<{ ok: boolean; note: string }>> {
+  try {
+    if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    const db = getDb();
+    const [target] = await db.select().from(targets).where(eq(targets.id, targetId)).limit(1);
+    if (!target) return { ok: false, error: "No such target." };
+    const found = await checkOwnership(db, systemClock, target, { userId: LOCAL_USER_ID });
+    revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: { ok: found.ok, note: found.note } };
   } catch (error) {
     return failure(error);
   }

@@ -559,10 +559,13 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    to the registered host and paths. It is enforced at the network: scanner containers sit on an
    internal network whose only exit is the egress proxy, and the proxy allows only the registered
    hosts and ports. One function (`lib/scope/`) decides the allowlist, and a test tries to make a
-   scan reach off-scope and asserts from the proxy log that it could not. **Ownership proof is
-   not required for now**: registering a target is the authorisation. In Part B the platform
-   admin gets a switch, off by default, that requires a DNS TXT record or a `/.well-known/` token
-   before a public target can be scanned (roadmap Phase 11).
+   scan reach off-scope and asserts from the proxy log that it could not. **Ownership proof is a switch of
+   the platform admin, off by default** (built 2026-12-22, Settings). While it is off, registering a
+   target is the authorisation, as while the platform is built and tested. When it is on, a target is
+   scanned only after it is proven to be the person's own, by a text file under `/.well-known/` or a
+   TXT record of its name, and the proof is asked for again before every scan and retest
+   (`lib/ownership/`). One proof serves every level of testing. It is never asked of this computer
+   itself (localhost, or a name that its hosts file gives it) nor of a named Docker container.
 
 2. **Safe by default.** Every target has a scan profile. The default profile is non-destructive:
    it reads, probes and fingerprints, but runs no check that could change or delete data, and no

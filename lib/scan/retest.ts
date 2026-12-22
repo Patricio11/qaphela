@@ -21,6 +21,8 @@ import { guardReason } from "@/scanner-images/egress-proxy/identity";
 import { seenBy } from "./diff";
 import { budgetFor } from "./budget";
 import { stepsFor } from "./plan";
+import { ownershipProblem } from "@/lib/ownership/check";
+import { NOT_PROVEN } from "@/lib/ownership/proof";
 import { ScanRequestError } from "./run-scan";
 import { planSteps } from "./steps";
 
@@ -93,6 +95,8 @@ export async function createRetest(db: Db, clock: Clock, input: { findingId: str
   if (!decision.allowed) throw new ScanRequestError(`Blocked: the base URL is out of scope (${decision.reason}). Edit the target.`);
   const [active] = await db.select({ id: scans.id }).from(scans).where(and(eq(scans.targetId, target.id), inArray(scans.status, ["queued", "running"]))).limit(1);
   if (active) throw new ScanRequestError("A scan or a retest of this target is already queued or running.");
+  const unproven = await ownershipProblem(db, clock, target);
+  if (unproven) throw new ScanRequestError(NOT_PROVEN(new URL(target.baseUrl).host, unproven));
 
   const { plan, identities, changes } = await planOf(db, finding.id, target);
   if (!plan.ok) throw new ScanRequestError(plan.why);

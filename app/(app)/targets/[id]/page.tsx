@@ -5,12 +5,15 @@ import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
+import { CheckOwnershipButton } from "@/components/targets/ownership";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveRouteLabelButton, RouteLabelForm } from "@/components/targets/route-labels";
 import { RemoveImportButton, TrafficImportForm } from "@/components/targets/traffic-import";
 import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
+import { ownershipRequired, proofAsked } from "@/lib/ownership/check";
+import { proofLine, proofNames, proofUrl } from "@/lib/ownership/proof";
 import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
 import { targetDetail } from "@/db/queries";
@@ -64,6 +67,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   const [labels, reached] = await Promise.all([labelsOf(getDb(), id), labelCounts(getDb(), id)]);
   const waiting = await countForPerson(getDb(), { targetId: id, baseUrl: target.baseUrl });
   const { containment } = target;
+  const [proofRequired, proofWanted] = await Promise.all([ownershipRequired(getDb()), proofAsked(getDb(), target)]);
   const changes = await changeOffer(getDb(), target, systemClock.now());
   const ready = vaultReady();
   // To a container it goes over a network inside Docker, and no other.
@@ -134,6 +138,49 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
               </>
             ) : null}
           </dl>
+        </Panel>
+
+        <Panel aria-label="Ownership">
+          <PanelHeader
+            title="Ownership"
+            note="The proof that this target is yours. One of the two ways is enough. It is asked for again before every scan, so leave it in place."
+            action={<CheckOwnershipButton targetId={target.id} />}
+          />
+          <div className="space-y-3 px-5 py-4">
+            <p>
+              {target.ownership ? (
+                <>
+                  <span className={target.ownership.ok ? "font-medium text-ink" : "font-medium text-sev-high"}>{target.ownership.ok ? "Proven" : "Not proven"}</span> <LocalTime iso={target.ownership.checkedAt} />.{" "}
+                  <span className="text-ink-2">{target.ownership.note}</span>
+                </>
+              ) : (
+                <span className="text-ink-2">Not checked yet.</span>
+              )}{" "}
+              <span className="text-ink-2">{proofWanted ? "This platform refuses a scan without it." : proofRequired ? "It is not asked of this target: it is this computer itself, or a container on it." : "This platform does not ask for it now, so a scan starts without it."}</span>
+            </p>
+            <div>
+              <p className="text-ink-3">The line of this target</p>
+              <p className="font-mono text-[13px] break-all">{proofLine(target.ownershipToken)}</p>
+            </div>
+            <div>
+              <p className="text-ink-3">As a file</p>
+              <p className="text-ink-2">
+                A text file with that line, alone on a line, that answers at <span className="font-mono text-[13px] break-all">{proofUrl(target.baseUrl)}</span>
+              </p>
+            </div>
+            <div>
+              <p className="text-ink-3">Or in DNS</p>
+              <p className="text-ink-2">
+                {proofNames(target.baseUrl) ? (
+                  <>
+                    A TXT record with that line as its value, on <span className="font-mono text-[13px] break-all">{proofNames(target.baseUrl)?.join(" or ")}</span>
+                  </>
+                ) : (
+                  "Not for this target: it is an address without a name."
+                )}
+              </p>
+            </div>
+          </div>
         </Panel>
 
         {target.containerName || target.disposableConfirmedAt ? (

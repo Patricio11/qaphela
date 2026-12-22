@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { ChangeApproval } from "@/lib/containment/approval";
 import type { Containment } from "@/lib/containment/rules";
+import type { Ownership } from "@/lib/ownership/proof";
 import type { ChangeClass } from "@/lib/runners/nuclei-policy";
 import type { ChangeTemplate } from "@/lib/runners/nuclei-reviewed";
 import type { AccessCell, AccessRow, Expectation } from "@/lib/engine/access";
@@ -96,6 +97,10 @@ export const targets = pgTable(
     containmentRequestedAt: at("containment_requested_at"),
     /** How many requests one scan may send to this target. Null: the limit of the profile (lib/scan/budget.ts). */
     requestBudget: integer("request_budget"),
+    /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
+    ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
+    /** What the last look for that proof found. Null: never looked. */
+    ownership: jsonb("ownership").$type<Ownership>(),
     notes: text("notes"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: at("created_at").notNull(),
@@ -103,6 +108,14 @@ export const targets = pgTable(
   },
   (t) => [index("targets_project_idx").on(t.projectId)],
 );
+
+/** What the platform admin decides for everybody, one row for each switch. */
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: at("updated_at").notNull(),
+});
 
 /** Everything about a scan identity that is not secret. The credential itself is only in `secret`. */
 export type IdentitySettings = {

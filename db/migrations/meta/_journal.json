@@ -176,6 +176,13 @@
       "when": 1797832304579,
       "tag": "0024_payment_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797925638900,
+      "tag": "0025_ownership",
+      "breakpoints": true
     }
   ]
 }

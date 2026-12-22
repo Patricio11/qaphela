@@ -21,6 +21,8 @@ import { confirmedPayment, identitiesOf } from "@/lib/writes/payment";
 import { paymentProblemOn, paymentRefusal } from "@/lib/writes/payment-permission";
 import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
+import { ownershipProblem, type ProofDeps } from "@/lib/ownership/check";
+import { NOT_PROVEN } from "@/lib/ownership/proof";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import { placesAsked } from "@/lib/engine/diff";
 import { buildSiteMap } from "@/lib/engine/sitemap";
@@ -65,7 +67,7 @@ export class ScanRequestError extends Error {}
  * Called by the dashboard. Snapshots the target as it is now, plans the steps, and audits who asked.
  * `approval`: the person's yes to the changes of this scan. Without one it only reads.
  */
-export async function createScan(db: Db, clock: Clock, input: { targetId: string; userId: string; approval?: ApprovalInput }): Promise<string> {
+export async function createScan(db: Db, clock: Clock, input: { targetId: string; userId: string; approval?: ApprovalInput; /** For tests: how the proof of ownership is asked for. */ proof?: ProofDeps }): Promise<string> {
   const [target] = await db.select().from(targets).where(eq(targets.id, input.targetId)).limit(1);
   if (!target) throw new ScanRequestError("No such target.");
   // Rule 1, checked again at the moment of scanning: the base URL must sit inside the target's own scope.
@@ -78,6 +80,10 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     .where(and(eq(scans.targetId, target.id), inArray(scans.status, ["queued", "running"])))
     .limit(1);
   if (active) throw new ScanRequestError("A scan of this target is already queued or running.");
+
+  // Rule 1, where the platform asks for it: the target is proven to be the person's own, each time.
+  const unproven = await ownershipProblem(db, clock, target, input.proof);
+  if (unproven) throw new ScanRequestError(NOT_PROVEN(new URL(target.baseUrl).host, unproven));
 
   // Only what names them. The credentials stay in the vault until the worker signs in.
   const identities: IdentityRef[] = await db
