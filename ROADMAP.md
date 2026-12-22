@@ -1275,6 +1275,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       session of Auth.js and iron-session in Next.js, change nothing for anybody else. (3) A write that most
       routes share, as the renewal of a token: shown once with the number of routes, and allowed once.
       (4) Why a route is refused: the path from the route to the write, so that a person can judge it.
+- [ ] **Seen on 2026-12-22 and not yet repaired,** so that they are not forgotten:
+      (1) `tests/unit/sign-in.test.ts`, "keeps what the target is sent after single sign-on", failed once in
+      three runs of the whole suite and passes alone: a real browser under load. Find why before it hides a
+      real failure. (2) Where the proxy refuses a page because of its source, the text of its answer names
+      files of the source, and the crawler reads those names as links and asks the target for them. They
+      answer 404 and do no harm, but they are noise in the crawl: keep the reason in the log and out of the
+      answer. (3) A scan reads a large source again every time, four minutes over a network path: keep the
+      reading while no file of the folder has changed.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 
