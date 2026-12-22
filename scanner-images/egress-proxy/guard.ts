@@ -155,8 +155,12 @@ export function activeRefusal(path: string, rules: ActiveRules = {}): string | n
   // `topUp` and `api-key` are one word written as two.
   const says = (words: string[]) => words.some((word, i) => NEVER_ACTIVE.has(word) || NEVER_ACTIVE.has(word + (words[i + 1] ?? "")));
   const named = pathname.split("/").some((part) => readings(part).some(says) || /(?:^|[^a-z0-9])2fa(?:$|[^a-z0-9])|two[-_]?factor/i.test(part));
-  return named ? ACTIVE_REASON : null;
+  if (named) return ACTIVE_REASON;
+  // What an attack request leaves in the session as a language or a preference can make every later page of that session fail.
+  return setsPreference(path) ? ACTIVE_PREFERENCE_REASON : null;
 }
+
+export const ACTIVE_PREFERENCE_REASON = "by its name it sets a language or a preference of the session, and what an attack request leaves there can break every later page";
 
 /** The text file that comes with a WordPress plugin, such as `disable-comments`. It tells the version. */
 const PLUGIN_README = /^\/wp-content\/plugins\/[a-z0-9-]+\/readme\.txt$/;

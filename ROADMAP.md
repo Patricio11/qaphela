@@ -1368,6 +1368,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       check reports
       one such address; a session that Qaphela cannot make again is not tested.
       `docs/completed/PHASE_6_PROGRESS.md` has the bounds.
+      **Added after it, 2026-12-22, not yet approved:** the same name keeps a signed-in attack request
+      away too (`activeRefusal`, reason `ACTIVE_PREFERENCE_REASON`, image `0.33.0`), unless a person
+      opens the path by name. The check above only held reads, so on a target whose language is set
+      by a POST the attack strings of ZAP still reached it. **Still not done:** what was seen on the
+      local copy of the payment portal is not a finding yet. There a POST left a value in the session
+      that made every later page answer 500; the session did not end, and an error of the server is
+      taken as "says nothing". To report it, the last requests before a session starts to answer 500
+      have to be sent again one by one, with a session that can be made again.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

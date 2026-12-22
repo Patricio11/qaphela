@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
 import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { ACTIVE_NEVER_REASON, ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
+import { ACTIVE_NEVER_REASON, ACTIVE_PREFERENCE_REASON, ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
 import { readActiveRules } from "@/lib/targets/active-rules";
 import { createEgressProxy, createSender, signInWay, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import { testLedger } from "./write-setup";
@@ -380,6 +380,12 @@ describe("an attack request as a signed-in identity (level 2)", () => {
       expect(activeRefusal(path), path).toBe(ACTIVE_REASON);
     // Only the path is read: what a parameter is called is what is tested.
     for (const path of ["/", "/search", "/profile/update", "/orders/5/notes", "/reports/list?email=a%40b.test&password=x", "/products?sort=pay", "/pages/repayable", "/company/address"]) expect(activeRefusal(path), path).toBeNull();
+  });
+
+  it("keeps an attack request from an address that sets a language or a preference, until a person opens it by name", () => {
+    for (const path of ["/site/setlanguage", "/index.php?r=site/setlanguage", "/language/switch", "/user/change-locale", "/setTheme.php"]) expect(activeRefusal(path), path).toBe(ACTIVE_PREFERENCE_REASON);
+    for (const path of ["/languages", "/products?lang=en", "/settings/profile", "/reports/set"]) expect(activeRefusal(path), path).toBeNull();
+    expect(activeRefusal("/site/setlanguage", { may: ["/site/setlanguage"] })).toBeNull();
   });
 
   it("goes by the two lists of a target, and a path is opened only as far as it is written", () => {
