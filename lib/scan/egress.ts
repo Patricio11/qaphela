@@ -71,6 +71,8 @@ export interface EgressProxy {
   exchanges: RecordedExchange[];
   /** Names of the scope that mean this computer, beside localhost. */
   localNames: string[];
+  /** Level 2: the listeners of the identities send what the profile sends, and not only reads. */
+  activeSignedIn: boolean;
   /** Hosts that are reached without a real network in between: those names, and a container. Plain HTTP to them is no finding. */
   nearby: string[];
   /** Set when the target is a container that the proxy reaches on its own network. */
@@ -146,7 +148,7 @@ const ALIVE_MS = 5_000;
  * target's container instead, and has no way out itself. Resolves once the proxy is listening.
  */
 export async function startEgressProxy(
-  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
+  options: { scanId: string; network: string; scope: Scope; intrusive?: boolean; /** Level 2: the identities may send what the profile sends. */ activeSignedIn?: boolean; /** Only for a target marked disposable (lib/targets/disposable.ts). */ writes?: WriteConfig & { origin: string }; /** The same. `earlier`: the token that the last scan left for this one. */ recovery?: RecoveryConfig & { earlier?: LeftToken }; /** The target's origin, for `recovery` and `payment`. */ origin?: string; /** The settings of the payment checks. Only on a target that is a container, with the stand-in on its network. Never a secret. */ payment?: PaymentFlowConfig; /** Routes that the source says change something on a GET. */ sourceChanges?: SourceChange[]; /** The nuclei templates that a person approved for this scan. Only on a contained target. */ templates?: ApprovedTemplate[]; /** Where every change is saved before it is sent. Without one the proxy sends none. */ changes?: ChangeLedger; /** The way to a target that is a container (lib/containment/verify.ts). */ route?: Route | null; /** The most requests the scan may send to its target (budget.ts). Absent: no limit, as for a run that only tidies up. */ budget?: number; onLog?: LogSink },
   docker?: Docker,
 ): Promise<EgressProxy> {
   const { inSettings: sourceChanges, later } = placeChanges(options.sourceChanges ?? []);
@@ -158,6 +160,7 @@ export async function startEgressProxy(
   const standIn = options.payment && route ? route.names[new URL(options.payment.provider).hostname.toLowerCase()] : undefined;
   const payment = options.payment && options.origin && standIn !== undefined && standIn !== route?.ip ? { ...options.payment, origin: options.origin, providerVia: standIn } : null;
   if (options.budget !== undefined) base.budget = options.budget;
+  if (options.activeSignedIn && options.intrusive) base.activeSignedIn = true;
   if (route) Object.assign(base, { hostMap: { [route.host]: route.ip }, pinned: [route.host], refuseFrom: route.subnets });
   const entries: ProxyLogEntry[] = [];
   const exchanges: RecordedExchange[] = [];
@@ -312,6 +315,7 @@ export async function startEgressProxy(
     entries,
     exchanges,
     localNames: own,
+    activeSignedIn: base.activeSignedIn === true,
     nearby: route ? [route.host] : own,
     route,
     ca,

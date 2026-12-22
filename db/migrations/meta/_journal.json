@@ -183,6 +183,13 @@
       "when": 1797925638900,
       "tag": "0025_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797928368497,
+      "tag": "0026_active_signed_in",
+      "breakpoints": true
     }
   ]
 }

@@ -12,7 +12,7 @@ export const signInStep: ToolStep = async (env) => {
     env.state.sessions.set(identity.id, proxyUrl);
     // It answers only a signed-in user, so it is where the signed-in part of the site starts. The front page need not link to it.
     env.state.siteMap = buildSiteMap(env.scope, [{ method: "GET", url: checkUrl, source: "sign-in", statusCode: 200 }], env.state.siteMap, identity.label).entries;
-    return { summary: `${note}${identity.role === "" ? "" : ` Role: ${identity.role}.`} Signed in, the scan only reads.`, value: undefined };
+    return { summary: `${note}${identity.role === "" ? "" : ` Role: ${identity.role}.`} ${env.proxy.activeSignedIn ? "Signed in, attack requests are sent as this identity too: a person allowed it for this target." : "Signed in, the scan only reads."}`, value: undefined };
   } catch (error) {
     if (error instanceof SignInError) throw new StepError(error.message);
     throw error;

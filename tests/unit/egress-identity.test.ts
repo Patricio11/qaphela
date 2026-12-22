@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
 import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
 import { createEgressProxy, createSender, signInWay, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import { testLedger } from "./write-setup";
 
@@ -235,6 +236,42 @@ describe("a signed-in identity", () => {
     proxy.close();
   });
 
+  it("sends a POST as the identity only where a person allowed it, writes it down first, and still refuses what signs out, deletes, pays or messages", async () => {
+    const session = open();
+    await session.start();
+    const ledger = testLedger();
+    const url = (path: string) => `http://localhost:${port}${path}`;
+    const active: ProxyConfig = { ...config, activeSignedIn: true, methods: ["GET", "HEAD", "OPTIONS", "POST"] };
+    const proxy = createEgressProxy(active, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
+    const proxyPort = await listen(proxy);
+
+    const posted = await ask(proxyPort, url("/me"), { method: "POST" });
+    expect(posted.status).toBe(200);
+    expect(got.at(-1)).toMatchObject({ method: "POST", url: "/me", cookie: `sid=${sessionValue}` });
+    expect([...ledger.saved.values()]).toMatchObject([{ kind: "scan", op: "probe", method: "POST", url: url("/me"), identity: "user A" }]);
+    expect(JSON.stringify([...ledger.saved.values()])).not.toContain(sessionValue);
+
+    const before = got.length;
+    for (const path of ["/logout", "/items/5/delete", "/orders/9/refund", "/payments/new", "/account/password", "/users/3/role", "/messages", "/settings/2fa"]) {
+      expect((await ask(proxyPort, url(path), { method: "POST" })).status, path).toBe(403);
+      expect(log.at(-1), path).toMatchObject({ decision: "deny", identity: "user A" });
+    }
+    // Other methods stay shut on every profile, and nothing of all this reached the target or the ledger.
+    for (const method of ["PUT", "DELETE", "PATCH"]) expect((await ask(proxyPort, url("/me"), { method })).status, method).toBe(403);
+    expect(got.length).toBe(before);
+    expect(ledger.saved.size).toBe(1);
+    // To read such a page is still a read.
+    expect((await ask(proxyPort, url("/account/password"))).status).not.toBe(403);
+    proxy.close();
+
+    // Without a ledger nothing but a read leaves, whatever was allowed.
+    const bare = createEgressProxy(active, (entry) => log.push(entry), undefined, { session });
+    const barePort = await listen(bare);
+    expect((await ask(barePort, url("/me"), { method: "POST" })).status).toBe(403);
+    expect(log.at(-1)?.reason).toContain("there is no ledger");
+    bare.close();
+  });
+
   it("opens no address that looks like it changes something for a visitor either", async () => {
     const proxy = createEgressProxy(config, (entry) => log.push(entry));
     const proxyPort = await listen(proxy);
@@ -288,6 +325,15 @@ describe("a signed-in identity", () => {
     await expect(session.start()).rejects.toThrow("The target's certificate is not trusted, so no credential was sent to it.");
     expect(reached).toBe(0);
     secure.close();
+  });
+});
+
+describe("an attack request as a signed-in identity (level 2)", () => {
+  it("never goes where the address says that it pays, sends a message or changes what an account may do", () => {
+    for (const path of ["/payments/new", "/pay", "/checkout/confirm", "/api/v1/payouts", "/wallet/transfer", "/billing/topUp", "/account/password", "/users/3/role", "/admin/permissions/7", "/team/invite", "/messages", "/invoice/7/send-email", "/notify/all", "/settings/2fa", "/settings/two-factor", "/api/webhooks", "/profile/change%2Dpassword", "/Sms/Send", "/user/impersonate/4"])
+      expect(activeRefusal(path), path).toBe(ACTIVE_REASON);
+    // Only the path is read: what a parameter is called is what is tested.
+    for (const path of ["/", "/search", "/profile/update", "/orders/5/notes", "/reports/list?email=a%40b.test&password=x", "/products?sort=pay", "/pages/repayable", "/company/address"]) expect(activeRefusal(path), path).toBeNull();
   });
 });
 

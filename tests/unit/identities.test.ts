@@ -131,6 +131,11 @@ describe("the plan with identities", () => {
   it("only crawls and reads while signed in, on Deep too", () => {
     expect(planFor("deep", { identities: [a] }).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana", "zap", "session"]);
     expect(planFor("recon", { identities: [a] }).some((step) => step.tool === "access")).toBe(false);
+    // Level 2: the title of the signed-in ZAP step says what it will do, on Deep only and only with the yes.
+    const zapTitle = (profile: "standard" | "deep", activeSignedIn?: true) => planFor(profile, { identities: [a], ...(activeSignedIn ? { activeSignedIn } : {}) }).find((step) => step.tool === "zap" && step.identity)?.title;
+    expect(zapTitle("deep")).toContain("passive only");
+    expect(zapTitle("deep", true)).toContain("passive, then active as this identity");
+    expect(zapTitle("standard", true)).toContain("passive only");
     expect(planFor("standard").some((step) => step.tool === "access")).toBe(false);
     expect(planFor("recon", { identities: [a] }).filter((step) => step.identity).map((step) => step.tool)).toEqual(["sign-in", "katana"]);
   });

@@ -5,6 +5,7 @@ import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
+import { ActiveSignedInSwitch } from "@/components/targets/active-signed-in";
 import { CheckOwnershipButton } from "@/components/targets/ownership";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveRouteLabelButton, RouteLabelForm } from "@/components/targets/route-labels";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { ownershipRequired, proofAsked } from "@/lib/ownership/check";
+import { ACTIVE_CONSENT } from "@/lib/targets/active";
 import { proofLine, proofNames, proofUrl } from "@/lib/ownership/proof";
 import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
@@ -200,6 +202,29 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             <ContainmentHelp />
           </Panel>
         ) : null}
+
+        <Panel aria-label="Signed-in attack requests">
+          <PanelHeader
+            title="Signed-in attack requests"
+            note="Whether a Deep scan may send its forms and attack requests as the identities of this target. Off by default: signed in, a scan only reads."
+            action={<ActiveSignedInSwitch targetId={target.id} on={target.activeSignedInAt !== null} told={ACTIVE_CONSENT} />}
+          />
+          <div className="space-y-2 px-5 py-4">
+            <p>
+              {target.activeSignedInAt ? (
+                <>
+                  <span className="font-medium text-sev-high">Allowed</span> since <LocalTime iso={target.activeSignedInAt.toISOString()} />.{" "}
+                  <span className="text-ink-2">
+                    {!PROFILE_INFO[target.profile].intrusive ? "The profile of this target is not Deep, so nothing is sent yet." : identities.filter((one) => one.enabled).length === 0 ? "No identity is switched on for this target, so nothing is sent yet." : "The next Deep scan sends them."}
+                  </span>
+                </>
+              ) : (
+                <span className="text-ink-2">Off. Signed in, every scan of this target only reads.</span>
+              )}
+            </p>
+            <p className="text-ink-2">{ACTIVE_CONSENT}</p>
+          </div>
+        </Panel>
 
         <Panel aria-label="Identities">
           <PanelHeader

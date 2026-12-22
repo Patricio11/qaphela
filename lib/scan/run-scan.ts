@@ -105,7 +105,9 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   if (paymentProblem) throw new ScanRequestError(`Blocked: ${paymentProblem} Edit or remove the payment checks of the target.`);
   const approved = input.approval ? approve(input.approval, { at: clock.now(), by: input.userId, plan: await changePlanOf(db, target), containment: target.containment }) : null;
   if (approved && !approved.ok) throw new ScanRequestError(approved.error);
-  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
+  // Level 2: only on Deep, only with the yes of a person on this target, and only where somebody signs in.
+  const activeSignedIn = PROFILE_INFO[target.profile].intrusive && target.activeSignedInAt !== null && identities.length > 0;
+  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(activeSignedIn ? { activeSignedIn: true as const } : {}), ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
   if (target.profile !== "recon") {
     const { templates, digest } = selectTemplates(target.profile, target.scope);
     config.probes = { templates: templates.length, digest };
@@ -135,7 +137,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
     subjectId: scan.id,
     userId: input.userId,
     projectId: target.projectId,
-    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null, paymentChecks: payment !== null } : {}) },
+    detail: { targetId: target.id, baseUrl: target.baseUrl, profile: target.profile, ...(identities.length > 0 ? { identities: identities.map((i) => i.label) } : {}), ...(activeSignedIn ? { activeSignedIn: true } : {}), ...(target.disposableConfirmedAt ? { disposable: true, writeRecipes: recipes.length, recoveryCheck: recovery !== null, paymentChecks: payment !== null } : {}) },
   });
   if (approved)
     await logAction(db, clock, {
@@ -419,6 +421,10 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const intrusive = PROFILE_INFO[profile].intrusive;
       // Asked again now: the target may have been changed while the scan waited.
       const [now] = scan.targetSnapshot?.disposable ? await db.select().from(targets).where(eq(targets.id, targetId)).limit(1) : [];
+      // Level 2 is asked again too: the yes may have been taken back while the scan waited.
+      const [active] = scan.config.activeSignedIn ? await db.select({ at: targets.activeSignedInAt }).from(targets).where(eq(targets.id, targetId)).limit(1) : [];
+      const activeSignedIn = intrusive && active?.at != null;
+      if (scan.config.activeSignedIn && !activeSignedIn) proxyStep.logger.system("Attack requests as the signed-in identities were allowed when the scan was queued, and are not any more. Signed in, this scan only reads.");
       const { approval } = scan.config;
       const look = (own: string[]) => (deps.verify ?? verifyContainment)(docker, { container: approval?.container ?? "", baseUrl, runId: scanId, own, now: clock.now() });
       // First what costs nothing, then the check itself. A reason here closes the write tests, the recovery check and the templates alike.
@@ -481,7 +487,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl, templates: state.changeTemplates.templates });
       const earlier = state.recoveryCheck.recovery ? await leftToken(db, targetId) : null;
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), ...(state.paymentFlow.config ? { payment: state.paymentFlow.config, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, activeSignedIn, ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), ...(state.paymentFlow.config ? { payment: state.paymentFlow.config, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
       if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);

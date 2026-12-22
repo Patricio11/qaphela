@@ -25,7 +25,7 @@ import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
-import { type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
+import { activeRefusal, type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
@@ -51,6 +51,8 @@ export interface ApprovedTemplate {
 }
 
 export interface ProxyConfig {
+  /** A person allowed attack requests as the signed-in identities of this target. Without it a signed-in listener only reads. */
+  activeSignedIn?: boolean;
   /** Exact host and port pairs that may be reached. Nothing else is forwarded. */
   allow: AllowedOrigin[];
   /** For plain HTTP the path is visible, so path prefixes are enforced too. Default: everything. */
@@ -542,6 +544,11 @@ export function createEgressProxy(
     };
     const guard = (path: string): string | null => {
       if (target.write) return session?.guardWrite(path) ?? null;
+      // Level 2: signed in, more than a read goes only where the name of the address does not say that it pays, messages or changes an account.
+      if (session && !onlyReads(method)) {
+        const never = activeRefusal(path);
+        if (never) return never;
+      }
       if (config.sourceChangesLater) return "the routes of its source that change something have not been told yet";
       const source = sourceReason(config.sourceChanges ?? [], path);
       if (source) return source;
@@ -1660,8 +1667,9 @@ if (rawConfig) {
     try {
       const session = new IdentitySession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now(), (state, detail) => write({ event: "session", id: identity.id, state, detail }));
       await session.start();
-      // Signed in, a scan only reads, on every profile. Changing things as a user waits for a target marked disposable (Phase 3D).
-      const listener = createEgressProxy({ ...config, methods: [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, budget, learned, gate });
+      // Signed in, a scan only reads, unless a person said yes to attack requests as the identities of this target (level 2).
+      // Then it may send what the profile sends, a POST too, and every such request is written down before it leaves.
+      const listener = createEgressProxy({ ...config, methods: config.activeSignedIn ? config.methods : [...READ_ONLY] }, write, undefined, { authority, recorder, session, pace, budget, learned, gate });
       keepOut(listener, config.refuseFrom);
       sessions.set(identity.id, session);
       listeners.set(identity.id, listener);

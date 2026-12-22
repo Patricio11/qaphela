@@ -97,6 +97,9 @@ export const targets = pgTable(
     containmentRequestedAt: at("containment_requested_at"),
     /** How many requests one scan may send to this target. Null: the limit of the profile (lib/scan/budget.ts). */
     requestBudget: integer("request_budget"),
+    /** When a person said yes to attack requests as the signed-in identities of this target (level 2). Null: signed in, a scan only reads. */
+    activeSignedInAt: at("active_signed_in_at"),
+    activeSignedInBy: uuid("active_signed_in_by").references(() => users.id),
     /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
     ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
     /** What the last look for that proof found. Null: never looked. */
@@ -249,7 +252,7 @@ export type IdentityRef = { id: string; label: string; role: string };
 /** `writeRecipes` and `recovery`: what a person had confirmed. Only on a scan of a disposable target. */
 /** `approval`: a person's yes to the changes of this one scan. Without it the scan only reads, whatever else is there. */
 /** `probes`: the nuclei templates that were allowed when the scan was queued. The worker decides again, and says when that differs. */
-export type ScanConfig = { identities?: IdentityRef[]; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; /** The settings of the payment checks, as a person confirmed them. Never a secret of the stand-in. */ paymentFlow?: PaymentFlowConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, the steps that are run too because those work from them, the labels of the identities it signs in as, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; also?: string[]; signIn?: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
+export type ScanConfig = { identities?: IdentityRef[]; /** Level 2: the scan was queued with the person's yes to attack requests as its identities. */ activeSignedIn?: true; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; /** The settings of the payment checks, as a person confirmed them. Never a secret of the stand-in. */ paymentFlow?: PaymentFlowConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, the steps that are run too because those work from them, the labels of the identities it signs in as, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; also?: string[]; signIn?: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 /** `requestBudget`: the limit the scan was queued with. Absent on scans from before there was one. */
 export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string; requestBudget?: number };

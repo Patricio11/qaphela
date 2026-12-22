@@ -228,6 +228,10 @@ describe("ZAP runner", () => {
     expect(types(active)).toContain("activeScan");
     const spider = (passive.jobs as { type: string; parameters: Record<string, unknown> }[]).find((job) => job.type === "spider");
     expect(spider?.parameters.postForm).toBe(false);
+    // Only level 2 sends the POST forms that the spider finds, and an active plan alone does not.
+    const forms = (plan: Record<string, unknown>) => (plan.jobs as { type: string; parameters: Record<string, unknown> }[]).find((job) => job.type === "spider")?.parameters.postForm;
+    expect(forms(active)).toBe(false);
+    expect(forms(zapPlan({ baseUrl: "http://localhost:4393/", scope, active: true, postForms: true }))).toBe(true);
     const scan = (active.jobs as { type: string; policyDefinition?: { rules: { id: number; threshold: string }[] } }[]).find((job) => job.type === "activeScan");
     expect(scan?.policyDefinition?.rules).toEqual(ZAP_DISABLED_ACTIVE_RULES.map((rule) => ({ id: rule.id, threshold: "off" })));
     expect(ZAP_DISABLED_ACTIVE_RULES.map((rule) => rule.id)).toEqual(expect.arrayContaining([30001, 30002, 40044]));

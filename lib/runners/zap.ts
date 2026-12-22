@@ -38,6 +38,8 @@ export interface ZapPlanOptions {
   active: boolean;
   /** Default true. Off: only the imported URLs are requested. */
   spider?: boolean;
+  /** Level 2 only: the spider sends the POST forms it finds, as an identity. */
+  postForms?: boolean;
   spiderMinutes?: number;
   activeMinutes?: number;
 }
@@ -63,8 +65,8 @@ export function zapPlan(options: ZapPlanOptions): Record<string, unknown> {
       maxDuration: options.spiderMinutes ?? 2,
       maxDepth: 5,
       maxChildren: 50,
-      // Never submit a POST form: that can create data on the target.
-      postForm: false,
+      // A POST form is never sent, because that can create data on the target. Only level 2 sends them, as an identity, after the yes of a person.
+      postForm: options.postForms === true,
       processForm: true,
       parseRobotsTxt: true,
       parseSitemapXml: true,

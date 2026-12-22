@@ -1298,6 +1298,23 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       permission of an existing account; load tests and password guessing; everything outside the scope.
       **Order:** the proof of ownership (done, see Phase 11), then level 2 proven on a planted app, then
       level 3, then Rule 7 and the documents rewritten.
+      *(Level 2 built 2026-12-22, not yet approved. The yes: `lib/targets/active.ts` and the panel
+      "Signed-in attack requests" on the page of a target. The proxy: `activeSignedIn` in its settings
+      opens the listeners of the identities for what the profile sends, and `activeRefusal` in
+      `scanner-images/egress-proxy/guard.ts` holds the addresses that stay shut. ZAP sends the forms and
+      runs its active rules as each identity (`lib/scan/tools/zap.ts`). The image is
+      `qaphela/egress-proxy:0.28.0`. Rule 7 has its third exception. Proven by two Deep scans of
+      `tests/fixtures/active-app.mjs` on this computer: see below. **Known limits:** the list goes by the
+      name of an address, so on a payment system, where many addresses say "payment", it leaves many
+      forms alone, and a form that sends a message under a name that does not say so is sent; a person
+      cannot yet add to the list or take from it for one target, beyond the avoid list of an identity;
+      what the source says a route does on a POST is not read yet; no test on containers in the suite
+      yet, the proof was run by hand; nuclei and the other steps still only read when signed in.)*
+      **The proof, 2026-12-22.** With the yes: ZAP as the identity found the planted script in a form
+      field that only a signed-in POST reaches (Cross Site Scripting, reflected, High). The app counted
+      204 signed-in POSTs to `/notes/find` and 210 to `/profile/update`, and none to `/account/delete`,
+      `/payments/new`, `/messages/send`, `/account/password` or `/logout`; the session lasted the whole
+      scan. Without the yes, the same scan: no signed-in POST at all, and no High finding.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

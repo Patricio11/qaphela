@@ -43,7 +43,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       const rescoped = another || before.baseUrl !== value.baseUrl || JSON.stringify(before.scope.pathPrefixes) !== JSON.stringify(value.scope.pathPrefixes);
       let allowancesRemoved = 0;
       const unconfirmed = await db.transaction(async (tx) => {
-        await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now, ...(another || before.baseUrl !== value.baseUrl ? { containment: null, containmentRequestedAt: null } : {}), ...(moved ? { ownership: null } : {}) }).where(eq(targets.id, before.id));
+        await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now, ...(another || before.baseUrl !== value.baseUrl ? { containment: null, containmentRequestedAt: null } : {}), ...(moved ? { ownership: null, activeSignedInAt: null, activeSignedInBy: null } : {}) }).where(eq(targets.id, before.id));
         // What is harmless on one server may not be on another.
         if (moved) allowancesRemoved = (await tx.delete(guardAllowances).where(eq(guardAllowances.targetId, before.id)).returning({ id: guardAllowances.id })).length;
         // A recipe was confirmed for one address, on a target that was disposable then.

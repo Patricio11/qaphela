@@ -219,7 +219,7 @@ copy of `tests/fixtures/header-app.mjs` gets the server's name, the token and th
 gets none of them, and the careless copy of `tests/fixtures/config-app.mjs` gets the log. A dump of the
 database after the scans holds no password, no Basic header and no line of the log, and nothing that the new
 checks wrote holds the token. The proxy's
-image is `qaphela/egress-proxy:0.27.0`.
+image is `qaphela/egress-proxy:0.28.0`.
 
 **A long list of routes (2026-12-22).** A real source had 1,975 routes that change something on a GET, more
 than the settings of the proxy hold, so the proxy refused every address and the scan found nothing. The list

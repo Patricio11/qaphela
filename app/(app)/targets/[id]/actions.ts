@@ -13,6 +13,7 @@ import { dockerHealth } from "@/lib/docker/client";
 import { saveIdentity } from "@/lib/identities/store";
 import { checkOwnership } from "@/lib/ownership/check";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
+import { setActiveSignedIn } from "@/lib/targets/active";
 import { addLabel, removeLabel } from "@/lib/targets/labels";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
 import { VaultError } from "@/lib/vault";
@@ -111,6 +112,19 @@ export async function checkContainmentAction(targetId: string): Promise<ActionRe
       .returning({ id: targets.id });
     if (!target) return { ok: false, error: "Name the container of this target first." };
     await (await getSendQueue()).send(QUEUES.containmentCheck, { targetId } satisfies ContainmentCheckJob);
+    revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The yes of a person to attack requests as the signed-in identities of this target, or taking it back. Audited. */
+export async function setActiveSignedInAction(targetId: string, on: boolean): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success || typeof on !== "boolean") return { ok: false, error: "No such target." };
+    const result = await setActiveSignedIn(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
     revalidatePath(`/targets/${targetId}`);
     return { ok: true, value: undefined };
   } catch (error) {

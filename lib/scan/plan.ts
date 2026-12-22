@@ -110,7 +110,7 @@ export interface PlannedStep extends StepPlan {
  * confirmed something for them on a disposable target, and only then. So are the templates that make something
  * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
-export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "activeSignedIn" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
   // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
   // It signs in only as the people it names. A recipe, the recovery check, the payment settings or a template is passed on only for a step
   // that the retest names: a retest of a step that reads changes nothing, whatever else its configuration holds.
@@ -125,7 +125,7 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const signedIn = identities.flatMap((identity): PlannedStep[] => [
     { tool: "sign-in", title: `Sign in as ${identity.label}`, imageRef: IMAGES.egressProxy.ref, critical: false, identity, run: signInStep },
     { tool: "katana", title: `Crawl the target as ${identity.label}`, imageRef: IMAGES.katana.ref, critical: false, identity, run: katanaStep },
-    ...(SCANNING.includes(profile) ? [{ tool: "zap", title: `Scan what only ${identity.label} reached with OWASP ZAP: passive only`, imageRef: IMAGES.zap.ref, critical: false, identity, run: zapStep }] : []),
+    ...(SCANNING.includes(profile) ? [{ tool: "zap", title: `Scan what only ${identity.label} reached with OWASP ZAP: ${profile === "deep" && config.activeSignedIn ? "passive, then active as this identity" : "passive only"}`, imageRef: IMAGES.zap.ref, critical: false, identity, run: zapStep }] : []),
   ]);
   // After the last identity: it compares what everybody reached.
   const access: PlannedStep[] =

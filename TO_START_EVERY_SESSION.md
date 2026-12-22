@@ -255,7 +255,7 @@ login screen until Phase 11.
   message, the amount, the return page, twice at once and whose order it is (findings in
   `lib/engine/payment-callbacks.ts`, `payment-amount.ts`, `payment-return.ts`, `payment-race.ts`,
   `payment-whose.ts`). One scan finds all eleven planted cases of `tests/fixtures/pay-app.mjs` and none on its
-  fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.27.0`.
+  fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.28.0`.
   Built 2026-12-22, not yet approved: a long list of the routes of the source that change something reaches the
   proxy by a command after it listens, not in its settings, which hold only about 80 KB (`placeChanges` in
   `lib/engine/source-changes.ts`, the command `source-changes` in `scanner-images/egress-proxy/proxy.ts`). Until
@@ -613,6 +613,16 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    may add, change or delete something, after a yes for that one scan. Qaphela does not undo it.
    Nowhere else: not on a public or private address, not on this computer without verified containment,
    and not on a system that somebody calls staging or UAT.
+
+   **Third exception, agreed 2026-12-22: attack requests as a signed-in identity** (roadmap 6C,
+   level 2). Signed in, a scan only reads. On the Deep profile, where a person said yes for that one
+   target in a separate, audited confirmation, off by default, the scan also sends the forms it finds
+   and the attack requests of ZAP as its identities, a POST too, on any target and not only on a
+   container. Records are made and changed by that, and Qaphela does not undo it: the confirmation says
+   so. The proxy enforces what stays shut: an address that by its name signs out, deletes, cancels,
+   refunds, pays, moves money, sends a message, or changes a password, a role, a permission or a second
+   step; PUT, DELETE and PATCH; everything outside the scope. Every such request is written down before
+   it is sent. Whether the target is the person's own is asked where the platform asks it (Rule 1).
 
 8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
    target, the start and end time, and the config. Re-running records a new scan and diffs it

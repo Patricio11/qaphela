@@ -115,6 +115,30 @@ const HARMLESS_PROBES = new Set([
   // The statistics of a job that is called PurgeJob.
   "/metrics/ActiveStorage::PurgeJob?period=%22%3E%3Cimg/src/onerror=alert(document.domain)%3E",
 ]);
+/**
+ * Where a signed-in request that is more than a read never goes (ROADMAP 6C, level 2): an address that
+ * by its name pays, moves money, sends a message to a person, or changes what an account is and may do.
+ * Wider than it has to be, on purpose: here one request too few costs a test, one too many costs money
+ * or reaches a person. What deletes, cancels, refunds or signs out is refused before this, for every request.
+ */
+const NEVER_ACTIVE = new Set(
+  list(`pay pays payment payments payout payouts payer checkout purchase buy transfer transfers charge charges topup deposit deposits donate donation subscribe subscription settle settlement disburse disbursement invoice
+    password passwd passwort kennwort wachtwoord contrasena senha motdepasse pin
+    role roles permission permissions privilege privileges grant impersonate
+    invite invitation invitations email emails mail mailer sms whatsapp notify notification notifications message messages broadcast
+    otp mfa twofa totp apikey apikeys webhook webhooks`),
+);
+export const ACTIVE_REASON = "its address says that it pays, sends a message or changes what an account may do";
+
+/** Null: a signed-in attack request may go there. Only the path is read: what a parameter is called is what is tested. */
+export function activeRefusal(path: string): string | null {
+  const [pathname = ""] = decodedPath(path).split("?");
+  // `topUp` and `api-key` are one word written as two.
+  const says = (words: string[]) => words.some((word, i) => NEVER_ACTIVE.has(word) || NEVER_ACTIVE.has(word + (words[i + 1] ?? "")));
+  const named = pathname.split("/").some((part) => readings(part).some(says) || /(?:^|[^a-z0-9])2fa(?:$|[^a-z0-9])|two[-_]?factor/i.test(part));
+  return named ? ACTIVE_REASON : null;
+}
+
 /** The text file that comes with a WordPress plugin, such as `disable-comments`. It tells the version. */
 const PLUGIN_README = /^\/wp-content\/plugins\/[a-z0-9-]+\/readme\.txt$/;
 export const harmlessProbe = (path: string): boolean => HARMLESS_PROBES.has(path) || PLUGIN_README.test(path);

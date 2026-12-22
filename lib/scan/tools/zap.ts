@@ -9,19 +9,22 @@ const MAX_SEEDS = 300;
 
 /**
  * Signed in, ZAP is given only the pages that identity reached and nobody before it did, and it only
- * reads them: no spider, and no active scan on any profile.
+ * reads them: no spider, and no active scan. The one exception is level 2 (ROADMAP 6C): on Deep, where a
+ * person said yes for this target, it also sends its forms and runs its active rules as that identity.
+ * The proxy still refuses what signs out, deletes, pays or sends a message, and writes down every POST.
  */
 export const zapStep: ToolStep = async (given) => {
   const env = await signedIn(given);
   const { identity } = env;
-  const active = env.profile === "deep" && !identity;
+  const asIdentity = identity !== undefined && env.profile === "deep" && env.proxy.activeSignedIn;
+  const active = env.profile === "deep" && (!identity || asIdentity);
   const seeds = scanSeeds(identity ? env.state.siteMap.filter((entry) => entry.identity === identity.label) : reachedByAnyone(env.state.siteMap), MAX_SEEDS).map((entry) => entry.url);
   if (identity && seeds.length === 0) throw new StepSkip(`Not run: ${identity.label} reached no page that was not already scanned.`);
   if (!identity && !seeds.includes(env.baseUrl)) seeds.unshift(env.baseUrl);
-  env.log.system(`${plural(seeds.length, "URL")} from the site map handed to ZAP. Active scan: ${active ? "on (Deep profile)" : identity ? "off (signed in, the scan only reads)" : "off"}.`);
+  env.log.system(`${plural(seeds.length, "URL")} from the site map handed to ZAP. Active scan: ${asIdentity ? `on, as ${identity?.label} (a person allowed it for this target)` : active ? "on (Deep profile)" : identity ? "off (signed in, the scan only reads)" : "off"}.`);
 
   const mark = egressMark(env);
-  const plan = zapPlan({ baseUrl: env.baseUrl, scope: env.scope, active, spider: !identity });
+  const plan = zapPlan({ baseUrl: env.baseUrl, scope: env.scope, active, spider: !identity || asIdentity, postForms: asIdentity });
   const result = await runTool(env, {
     image: IMAGES.zap.ref,
     ...zapCommand(env.proxy.proxyUrl),
