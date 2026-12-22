@@ -1338,6 +1338,15 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       minutes later the same session answered as before. Now an error of the server on that page is
       asked again after 2, 5, 15 and 30 seconds before anything is given up (`ERROR_PAUSES_MS` in
       `scanner-images/egress-proxy/identity.ts`, image `0.30.0`).
+      **The cause, read in the log of the target on 2026-12-22, and the second repair, not yet
+      approved:** the target ties a session to the User-Agent and ends it when that changes. The check
+      of the proxy called itself `Qaphela`, ZAP called itself a browser, and the window of the sign-in
+      by hand was a third name, so the session was ended and made again many times in one scan, until
+      it was not. Now everything that is sent as one identity carries one User-Agent, whatever the tool
+      sends: the one of the browser that signed in by hand, kept with the session (`userAgent` of
+      `BrowserSession`), and else `Qaphela` (image `0.31.0`). An identity that was signed in by hand
+      before this has to be signed in once more, so that the name is kept. **Not done:** the User-Agent
+      rules of ZAP now test nothing when signed in.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

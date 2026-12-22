@@ -52,7 +52,12 @@ export interface IdentityConfig {
 export interface BrowserSession {
   cookies: string;
   headers: Record<string, string>;
+  /** What the browser that signed in called itself. A target can tie a session to it. */
+  userAgent?: string;
 }
+
+/** What an identity calls itself where no browser signed in for it. */
+export const IDENTITY_AGENT = "Qaphela";
 
 export interface SentRequest {
   method: "GET" | "POST";
@@ -289,6 +294,11 @@ export class IdentitySession {
   private readonly jar = new CookieJar();
   /** Headers of a session that was signed in to by hand. */
   private browserHeaders: Record<string, string> = {};
+  /**
+   * One User-Agent for everything that is sent as this identity: the sign-in, the check and every tool. A target
+   * can tie a session to it and end the session when it changes, and each tool has a name of its own.
+   */
+  private userAgent = IDENTITY_AGENT;
   private readonly otp: OtpSettings | null;
   /** The last time step a code was used for. A server takes each code once. */
   private otpUsed = -1;
@@ -313,6 +323,15 @@ export class IdentitySession {
     this.onState = onState;
     this.wait = wait;
     this.otp = config.otpSecret ? readOtpKey(config.otpSecret) : null;
+    // From the first request on, the one before the sign-in included.
+    if (config.kind === "browser") {
+      try {
+        const { userAgent } = JSON.parse(config.secret) as Partial<BrowserSession>;
+        if (typeof userAgent === "string" && /^[\x20-\x7e]{1,400}$/.test(userAgent)) this.userAgent = userAgent;
+      } catch {
+        // Said where the session is loaded.
+      }
+    }
   }
 
   /** Put the session on a request, replacing whatever the tool sent under the same names. */
@@ -320,6 +339,7 @@ export class IdentitySession {
     if (this.config.kind === "header") headers[(this.config.headerName ?? "authorization").toLowerCase()] = this.config.secret;
     else if (this.bearer) headers.authorization = `Bearer ${this.bearer}`;
     Object.assign(headers, this.browserHeaders);
+    headers["user-agent"] = this.userAgent;
     const cookie = this.jar.header(typeof headers.cookie === "string" ? headers.cookie : undefined);
     if (cookie) headers.cookie = cookie;
   }
@@ -356,7 +376,7 @@ export class IdentitySession {
   }
 
   private async request(request: SentRequest, signedIn: boolean): Promise<ReceivedResponse> {
-    const headers: http.OutgoingHttpHeaders = { ...request.headers };
+    const headers: http.OutgoingHttpHeaders = { ...request.headers, "user-agent": this.userAgent };
     if (signedIn) this.apply(headers);
     const response = await this.send({ ...request, headers: headers as Record<string, string> });
     this.lastStatus = response.status;

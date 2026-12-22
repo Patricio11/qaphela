@@ -417,8 +417,8 @@ describe("the signed-in guard", () => {
 describe("sign-in parts", () => {
   it("signs in with a fixed header or a copied cookie, over what the tool sent, and never retries either", async () => {
     const cases = [
-      { kind: "header" as const, headerName: "X-Api-Key", secret: "key-123456", sent: { "x-api-key": "key-123456" } },
-      { kind: "cookie" as const, secret: "sid=abc123456; theme=dark", sent: { cookie: "lang=en; sid=abc123456; theme=dark" } },
+      { kind: "header" as const, headerName: "X-Api-Key", secret: "key-123456", sent: { "x-api-key": "key-123456", "user-agent": "Qaphela" } },
+      { kind: "cookie" as const, secret: "sid=abc123456; theme=dark", sent: { cookie: "lang=en; sid=abc123456; theme=dark", "user-agent": "Qaphela" } },
     ];
     for (const { sent, ...config } of cases) {
       let valid = true;

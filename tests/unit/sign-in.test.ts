@@ -195,6 +195,18 @@ describe("a sign-in by hand", () => {
     const session = new IdentitySession(config, send, () => 0);
     await session.start();
     expect(session.secrets()).toEqual(expect.arrayContaining(["abcdef1", "zyxwvu"]));
+    // One name for everything that is sent as the identity, whatever a tool calls itself: the browser's where one signed in.
+    const named = async (saved: object) => {
+      const agents: (string | undefined)[] = [];
+      const one = new IdentitySession({ ...config, secret: JSON.stringify({ cookies: "sid=abcdef1", ...saved }) }, async ({ headers }: SentRequest) => (agents.push(headers["user-agent"]), { status: headers.cookie ? 200 : 401, headers: {}, body: "" }), () => 0);
+      await one.start();
+      const sent: Record<string, string> = { "user-agent": "SomeTool/1.0" };
+      one.apply(sent);
+      return [...new Set([...agents, sent["user-agent"]])];
+    };
+    expect(await named({ userAgent: "Mozilla/5.0 (X11) Chrome/141" })).toEqual(["Mozilla/5.0 (X11) Chrome/141"]);
+    expect(await named({})).toEqual(["Qaphela"]);
+    expect(await named({ userAgent: "bad\nline" })).toEqual(["Qaphela"]);
     await expect(new IdentitySession({ ...config, secret: "{}" }, send, () => 0).start()).rejects.toThrow(/Nobody has signed in by hand yet/);
   });
 
@@ -232,7 +244,7 @@ describe("a sign-in by hand", () => {
     it("keeps what the target is sent after single sign-on, HttpOnly cookies included, and nothing of the provider's", async () => {
       const signedIn = new Promise<void>((resolve) => (arrived = resolve));
       const session = await signInByHand({ browser: browser ?? "", origin: app, startUrl: `${app}/login`, checkUrl: `${app}/me`, done: () => signedIn, headless: true });
-      expect(session).toEqual({ cookies: "sid=from-sso", headers: { authorization: "Bearer page-token" } });
+      expect(session).toEqual({ cookies: "sid=from-sso", headers: { authorization: "Bearer page-token" }, userAgent: expect.stringMatching(/^Mozilla\/5\.0 /) });
     }, 60_000);
     it("keeps nothing when the person cancels", async () => {
       await expect(signInByHand({ browser: browser ?? "", origin: app, startUrl: `${app}/login`, checkUrl: `${app}/me`, done: () => Promise.reject(new Error("cancelled")), headless: true })).rejects.toThrow("cancelled");

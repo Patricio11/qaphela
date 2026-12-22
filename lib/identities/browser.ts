@@ -127,6 +127,7 @@ export async function signInByHand(options: HandSignInOptions): Promise<BrowserS
   gone.catch(() => {});
 
   const headers: Record<string, string> = {};
+  let userAgent = "";
   const pages = new Set<string>();
   let pipe: Pipe | null = null;
   try {
@@ -151,6 +152,9 @@ export async function signInByHand(options: HandSignInOptions): Promise<BrowserS
       } else if (method === "Network.requestWillBeSent" && sessionId) {
         const { url, headers: sent } = params.request as { url: string; headers: Record<string, string> };
         Object.assign(headers, signInHeaders(url, sent, options.origin));
+        // What the browser calls itself to the target: a target can tie the session to it.
+        const agent = Object.entries(sent).find(([name]) => name.toLowerCase() === "user-agent")?.[1];
+        if (agent && url.startsWith(`${options.origin}/`) && /^[\x20-\x7e]{1,400}$/.test(agent)) userAgent = agent;
       }
     });
     const channel = pipe;
@@ -162,7 +166,7 @@ export async function signInByHand(options: HandSignInOptions): Promise<BrowserS
     const [open] = pages;
     if (!open) throw new HandSignInError(CLOSED);
     const { cookies } = (await Promise.race([channel.send("Network.getCookies", { urls: [options.checkUrl] }, open), gone])) as { cookies: { name: string; value: string }[] };
-    const session: BrowserSession = { cookies: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "), headers };
+    const session: BrowserSession = { cookies: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "), headers, ...(userAgent ? { userAgent } : {}) };
     if (!session.cookies && Object.keys(headers).length === 0) throw new HandSignInError("The browser holds no cookie and no token for this target, so there was nothing to keep. Finish signing in first.");
     return session;
   } finally {
