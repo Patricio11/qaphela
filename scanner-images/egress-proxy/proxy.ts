@@ -25,7 +25,7 @@ import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
-import { activeMay, activeRefusal, type ActiveRules, sendReason, type SourceChange, sourceReason, visitorLabel } from "./guard.ts";
+import { activeMay, activeRefusal, type ActiveRules, PREFERENCE_REASON, sendReason, setsPreference, type SourceChange, sourceReason, SUSPECT_REASON, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
@@ -561,7 +561,10 @@ export function createEgressProxy(
       if (source) return source;
       const said = learned.get(originOf(target) + path);
       // An address that forgot to ask who is calling works for a visitor too, so what its link says counts for both.
-      return (session ? session.guard(path) : visitorGuardReason(path)) ?? (said !== undefined && (session || visitorLabel(said)) ? `its link says "${said}"` : null);
+      const usual = (session ? session.guard(path) : visitorGuardReason(path)) ?? (said !== undefined && (session || visitorLabel(said)) ? `its link says "${said}"` : null);
+      // Signed in, an address that sets a language or a preference is left for the session check: some applications end the session on it, in the middle of a scan.
+      if (usual || !session || target.write || !onlyReads(method)) return usual;
+      return setsPreference(path) ? PREFERENCE_REASON : session.suspected(path) ? SUSPECT_REASON : null;
     };
     const guarded = guard(target.path);
     const address = decide(config, target.host, target.port, target.path.split("?")[0]);
@@ -584,6 +587,8 @@ export function createEgressProxy(
     };
     // The tool is told what was refused and not what it had asked for: a check that looks for its own text in the answer would find it.
     const refuseRoute = (refusal: RouteRefusal) => refuse(routeReason(refusal), `${ROUTE_REFUSED} ${refusal.reason}`);
+    // Held for nothing but its name, so the session check may open it: everything else that keeps an address shut was asked first.
+    if (!decision.allow && guarded === PREFERENCE_REASON && decision.reason === `${GUARD_REFUSED} ${guarded}` && method === "GET") session?.noteGet(target.path, "held");
     if (!decision.allow) return refuse(decision.reason);
 
     const upstreamHost = decision.upstreamHost;
@@ -641,6 +646,7 @@ export function createEgressProxy(
         log({ ...base, decision: "allow", status, ...(certError ? { certError } : {}) });
         const answer = forwardHeaders(upstreamRes.headers);
         if (session) {
+          if (method === "GET" && !target.write) session.sawGet(target.path, upstreamRes.headers["set-cookie"]);
           const masked = session.absorb(upstreamRes.headers["set-cookie"]);
           if (masked) answer["set-cookie"] = masked;
           session.noteStatus(status);
@@ -1746,8 +1752,9 @@ if (rawConfig) {
       );
     } else if (command.cmd === "session-check") {
       const { id } = command;
-      const identity = sessions.get(id)?.config;
-      const facts = identity ? checkSession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now()) : Promise.reject(new Error("that identity is not signed in"));
+      const scanned = sessions.get(id);
+      const identity = scanned?.config;
+      const facts = identity ? checkSession(identity, createSender(config, identity, write, undefined, way(identity)), () => Date.now(), undefined, scanned.getsToTest()) : Promise.reject(new Error("that identity is not signed in"));
       facts.then(
         (got) => write({ event: "session-facts", id, ok: true, facts: got }),
         (error: unknown) => write({ event: "session-facts", id, ok: false, reason: error instanceof Error ? error.message : "no answer" }),

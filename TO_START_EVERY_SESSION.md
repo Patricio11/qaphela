@@ -282,6 +282,13 @@ login screen until Phase 11.
   findings of the three new rules, for a person to judge), and
   the project "Callpay (local)" was scanned by its address, signed out. It has no identity and no source folder
   yet, so nothing that needs a sign-in has run there. `docs/completed/PHASE_6_COMPLETE.md` has the bounds of each.
+  Built 2026-12-22 on the branch `pentest-limits`, not yet approved: a GET that is no sign-out and ends
+  the session is a finding of the session step (`session:get-terminates-session`,
+  `getsThatEnd` in `scanner-images/egress-proxy/session-check.ts`). Signed in, a scan does not open an address
+  that by its name sets a language or a preference (`setsPreference` in `guard.ts`), nor one after which
+  the session was found ended: the session check opens each once, with a sign-in of its own. The proxy's
+  image is `qaphela/egress-proxy:0.32.0`. "6C, a GET that ends the session" in
+  `docs/completed/PHASE_6_PROGRESS.md` has the rules and the bounds.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

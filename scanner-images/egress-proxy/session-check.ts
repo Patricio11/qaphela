@@ -9,7 +9,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import { createHmac, randomBytes } from "node:crypto";
-import { type IdentityConfig, IdentitySession, type Send } from "./identity.ts";
+import { ERROR_PAUSES_MS, type GetCandidate, GETS_TESTED, type GetWhy, type IdentityConfig, IdentitySession, type Send } from "./identity.ts";
 
 /** What a request carries to be signed in. Lives in memory only. */
 export interface Credentials {
@@ -39,8 +39,23 @@ export interface SessionFacts {
   basic: boolean | null;
   /** `ended`: the session from before the sign-out no longer works. Null: not tested. */
   logout: { path: string; method: "GET" | "POST"; status: number; ended: boolean } | null;
+  /**
+   * GET addresses that are no sign-out, opened with a session made for this. `tested`: how many. `ended`: those after
+   * which the signed-in check no longer opened, seen twice, with the status of the address and of the check before and
+   * after. Null: there was none to test, or it could not be tested.
+   */
+  gets: { tested: number; ended: GetEnded[] } | null;
   /** Plain sentences on what was not tested, and why. */
   notes: string[];
+}
+
+export interface GetEnded {
+  /** The exact address, with its query. */
+  path: string;
+  why: GetWhy;
+  status: number;
+  before: number;
+  after: number;
 }
 
 const MAX_COOKIES = 8;
@@ -94,13 +109,89 @@ function forgeries(token: string, nowMs: number): [Alteration, string][] {
 
 const without = (from: Record<string, string>, name: string) => Object.fromEntries(Object.entries(from).filter(([key]) => key !== name));
 
-export async function checkSession(config: IdentityConfig, send: Send, now: () => number, wait?: (ms: number) => Promise<void>): Promise<SessionFacts> {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Does opening a GET address end the session? Asked as a browser would: the cookies go along and what an answer
+ * sets is kept, so a session that is only given a new identifier still holds. The control stands on both sides.
+ * Before, the signed-in check has to open. After, it has to stay shut when asked twice, and an error of the server
+ * says nothing and is asked again. Then the account signs in once more and the whole is seen a second time, so one
+ * fault of the target is never reported. The first that is seen twice ends the test: it took every sign-in that a
+ * check may make. `alive`: the session can be used for what follows.
+ */
+async function getsThatEnd(session: IdentitySession, candidates: GetCandidate[], notes: string[], wait: (ms: number) => Promise<void>): Promise<{ gets: NonNullable<SessionFacts["gets"]>; alive: boolean }> {
+  const unclear = (status: number) => status >= 500 || status === 429;
+  const look = async () => {
+    let got = await session.look();
+    for (const pause of ERROR_PAUSES_MS.slice(0, 3)) {
+      if (!unclear(got.status)) break;
+      await wait(pause);
+      got = await session.look();
+    }
+    return got;
+  };
+  const once = async (path: string): Promise<{ status: number; before: number; after: number } | "kept" | "unclear" | "not sent" | "not signed in"> => {
+    const before = await look();
+    if (!before.opened) return "not signed in";
+    let status: number;
+    try {
+      status = await session.visit(path);
+    } catch {
+      return "not sent";
+    }
+    const after = await look();
+    if (unclear(after.status)) return "unclear";
+    if (after.opened) return "kept";
+    const again = await look();
+    if (unclear(again.status) || again.opened) return "unclear";
+    return { status, before: before.status, after: again.status };
+  };
+
+  const gets = { tested: 0, ended: [] as GetEnded[] };
+  const tried = candidates.slice(0, GETS_TESTED);
+  if (candidates.length > tried.length) notes.push(`Only the first ${GETS_TESTED} of ${candidates.length} GET addresses that could end the session were tested.`);
+  for (const [i, { path, why }] of tried.entries()) {
+    const shown = path.split("?")[0] ?? path;
+    const first = await once(path);
+    if (first === "not signed in") {
+      notes.push("The session of the check did not hold, so no more GET addresses were tested for ending it.");
+      return { gets, alive: false };
+    }
+    if (first === "not sent") {
+      notes.push(`GET ${shown} was not tested for ending the session: the request was not sent.`);
+      continue;
+    }
+    gets.tested++;
+    if (first === "kept") continue;
+    if (first === "unclear") {
+      notes.push(`Whether GET ${shown} ends the session could not be told: the signed-in check did not answer the same way twice after it.`);
+      continue;
+    }
+    if (!(await session.signInAgain())) {
+      notes.push(`After GET ${shown} the signed-in check no longer opened, once. It is not reported: the account could not be signed in again to see it a second time.`);
+      return { gets, alive: false };
+    }
+    const second = await once(path);
+    if (typeof second === "string") {
+      notes.push(`After GET ${shown} the signed-in check no longer opened, once, and not a second time. It is not reported.`);
+      if (second === "not signed in") return { gets, alive: false };
+      continue;
+    }
+    gets.ended.push({ path, why, ...second });
+    const left = tried.length - i - 1;
+    if (left > 0) notes.push(`${plural(left, "more GET address was", "more GET addresses were")} not tested for ending the session: one was found, and seeing it twice took the sign-ins that a check may make.`);
+    return { gets, alive: await session.signInAgain() };
+  }
+  return { gets, alive: true };
+}
+
+export async function checkSession(config: IdentityConfig, send: Send, now: () => number, wait?: (ms: number) => Promise<void>, getCandidates: GetCandidate[] = []): Promise<SessionFacts> {
   const session = new IdentitySession(config, send, now, () => {}, wait);
   await session.start();
-  const real = session.credentials();
+  let real = session.credentials();
   const notes: string[] = [];
   const twice = async (credentials: Credentials) => (await session.opensWith(credentials)) && (await session.opensWith(credentials));
-  const facts: SessionFacts = { cookies: [], credentials: [], fixation: null, basic: null, logout: null, notes };
+  const facts: SessionFacts = { cookies: [], credentials: [], fixation: null, basic: null, logout: null, gets: null, notes };
   if (!(await twice(real))) {
     notes.push("The session changes with every request, so nothing about it could be tested with a control.");
     return facts;
@@ -151,8 +242,22 @@ export async function checkSession(config: IdentityConfig, send: Send, now: () =
     else facts.basic = await twice({ cookies: {}, headers: { authorization: `Basic ${Buffer.from(`${config.username}:${config.secret}`).toString("base64")}` } });
   }
 
+  // A GET that is no sign-out and ends the session all the same. Here, after everything that needs the session as it
+  // was and before the sign-out: each of them can end the session, and nothing of the scan runs after this check.
+  const remade = config.kind === "form" || config.kind === "json";
+  let alive = true;
+  if (getCandidates.length > 0 && !remade) notes.push(`${plural(getCandidates.length, "GET address that could end the session was", "GET addresses that could end the session were")} not tested: Qaphela cannot make this kind of session again.`);
+  else if (getCandidates.length > 0) {
+    const tested = await getsThatEnd(session, getCandidates, notes, wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))));
+    facts.gets = tested.gets;
+    alive = tested.alive;
+    // The session may be another one now.
+    real = session.credentials();
+  }
+
   const { logoutPath, logoutMethod = "GET" } = config;
-  if (config.kind !== "form" && config.kind !== "json") notes.push("Signing out was not tested: Qaphela cannot make this kind of session again.");
+  if (!remade) notes.push("Signing out was not tested: Qaphela cannot make this kind of session again.");
+  else if (!alive) notes.push("Signing out was not tested: the session of the check did not hold after the GET addresses were tested.");
   else if (!logoutPath) notes.push("Signing out was not tested: no sign-out address is set on this identity.");
   else {
     const status = await session.signOut(logoutPath, logoutMethod);

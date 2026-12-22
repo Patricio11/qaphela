@@ -836,3 +836,92 @@ the worker and the proxy's image, found what that showed, and changed it.
   Windows line ends, which awk in the image does not read. Repaired after the close, on 2026-12-21, by
   `.gitattributes`, and every image builds again.
 
+
+## 6C, a GET that ends the session (built 2026-12-22, not yet approved, branch `pentest-limits`)
+
+### What was seen, and what was decided
+
+- **Seen on a signed-in scan:** an address that only sets the language (`/site/setlanguage`) ended the session
+  of the identity when a crawler opened it. Qaphela wrote in the log that the session was lost. That is a
+  weakness of the target and it was not a finding.
+- **It is a finding of the session step, `session:get-terminates-session`** (category auth, CWE-352, low,
+  verified). CWE-613 was weighed and is not named: it is about a session that lives too long, and this one
+  ends too soon. Low, because a person is signed out and nothing is read or changed. Both are for the owner
+  to judge.
+- **The test runs where signing out is tested, and for the same reason:** in the session step, after every
+  other signed-in step, with a sign-in made for it, after the HTTP Basic test and before the sign-out. No
+  step of the scan runs after it as that identity.
+- **Which addresses are tested is decided by what the scan saw, never by a guess.** Four reasons, the
+  strongest first (`GET_WHYS` in `identity.ts`): `held`, by its name the address sets a language or a
+  preference (`setsPreference` in `guard.ts`) and the scan did not open it; `cookie`, an answer to a GET
+  took a cookie of the session away; `drop`, one of the last four GETs before the session was found ended,
+  and with them every address of the kind `name` that the scan had opened; `name`, the wider names
+  (`/lang/en`, `/locale/pt-BR`) that the scan opened. At most six are opened, one for one route.
+- **Only an address that the guard lets through is ever a candidate.** The check's own requests do not pass
+  the guard, so the proxy notes an address only where a tool was let through to it, or where nothing but
+  the new hold kept it shut. An address of the identity itself (check, sign-in, sign-out, code) is left
+  out, and so is one that holds a secret of the session.
+- **Every yes has a control on both sides.** Before the GET the signed-in check has to open. The GET is sent
+  as a browser sends it: the cookies go along and what an answer sets is kept, so a session that is only
+  given a new identifier still holds and is not reported. After it the check has to stay shut, asked twice.
+  An answer of 500 or more, or 429, says nothing: it is asked again after 2, 5 and 15 seconds, and if it
+  stays, a note says that it could not be told. Then the account signs in again and the whole is seen a
+  second time. What happened once is a note and never a finding.
+- **Never more than three sign-ins in a check** (`MAX_LOGINS`, as before). Seeing one address twice takes
+  all three, so the first that is confirmed ends the test, and a note counts what was left.
+- **In the middle of a scan such an address stays shut for a signed-in tool** (GET, HEAD, OPTIONS): by its
+  name from the start (`PREFERENCE_REASON`), and from the moment the session was found ended after it
+  (`SUSPECT_REASON`, `suspected()`), so one link cannot use up every sign-in of an account. A visitor is
+  not held to this. Each refusal is in the proxy's log as every refusal is.
+
+### What was built
+
+- `scanner-images/egress-proxy/guard.ts`: `setsPreference`, `namesPreference` and the two reasons.
+- `scanner-images/egress-proxy/identity.ts`: `noteGet`, `sawGet`, `suspected`, `getsToTest` on the session
+  of a scan; `visit`, `look` and `signInAgain` for the check; `verify` names its suspects when a session
+  ended.
+- `scanner-images/egress-proxy/proxy.ts`: the hold in the guard of a signed-in listener, the two notes, and
+  the candidates handed to `checkSession`.
+- `scanner-images/egress-proxy/session-check.ts`: `getsThatEnd`, and `gets` in `SessionFacts`.
+- `lib/engine/session-findings.ts`: the finding, one for one route, with the exact request and the status
+  of the signed-in check before and after as evidence. `lib/scan/tools/session.ts` counts what was tested.
+- `tests/fixtures/header-app.mjs`, option `language`: `/site/setlanguage` and `/lang/<code>`. The weak copy
+  makes the session new and forgets who was signed in. The fixed copy makes it new and carries the user over.
+- The image is `qaphela/egress-proxy:0.32.0`: run `npm run images:build` and start the worker again.
+
+### How it was proven
+
+- `tests/unit/session-get-ends.test.ts`, 12 tests, through the real proxy code against both copies: the weak
+  copy gives one finding with its evidence, after two visits, three sign-ins and no other write; the fixed
+  copy gives none with both addresses tested; an error of the server in between is not reported; a fault
+  that happens once is not reported; a session that cannot be made again is not used.
+- `tests/e2e/pentest-get-ends-session.spec.ts`, with the worker and real containers, 4 passed (2026-12-22,
+  two Standard scans of about three minutes each).
+  - The weak copy: one finding, low and verified, at `/site/setlanguage?lang=fr`, with the request and the
+    check before (200) and after (302) as evidence. No tool was let through to that address as carol: the
+    proxy refused it by its name, and the session check opened it twice. `/lang/pt` was opened by the
+    crawl, the session ended, the proxy signed in again, and from then on refused it three times. The
+    session of the scan was never given up. Five sign-ins in all, two of the scan and three of the check,
+    and nothing else was written. The step said that four more addresses were not tested: `/lang/pt` and
+    three that were only among the last GETs before the session ended.
+  - The fixed copy: both addresses tested, no finding, two sign-ins, signing out proven to work.
+  - No session and no password in the database.
+- `npm run check`: typecheck, lint, 92 files with 1,812 unit tests, and the build. The first run failed one
+  test: the list of nuclei templates that are left out is tied to `guard.ts`, which changed.
+  `npm run nuclei:left-out` wrote it again with the same 68 templates.
+
+### What it still cannot do
+
+- **Which GET ended a session in the middle of a scan is a guess until the check tries it.** Tools ask side
+  by side, so the last four GETs are suspected, and up to three of them are held for the rest of the scan
+  though they did nothing. An address without a telling name that ended the session long before it was
+  noticed is not among them, and is not found.
+- **One finding for one check.** A second address that ends the session is counted in a note and found by
+  the next scan only when the first is repaired.
+- **An identity whose session Qaphela cannot make again** (a header, a cookie, a sign-in by hand) is not
+  tested. Its addresses are still held during the scan, and a note says how many.
+- **A redirect is not followed.** An application that ends the session on the GET and gives it back on the
+  page it sends the browser to would be reported. None is known.
+- **A scan whose session was lost for good skips the session step,** as before, so nothing is tested there.
+- **Not opened by its name, a page that only shows a form to choose a language is not scanned signed in.**
+  The session check opens it once.

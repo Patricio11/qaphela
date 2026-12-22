@@ -25,6 +25,11 @@ import http from "node:http";
  * and links from the account page to /docs with a token in the address that opens it for anybody. The fixed
  * copy sends no such header, takes no Basic, and asks for the session before /docs.
  *
+ * `language`: the account page links to two addresses that set the language, /site/setlanguage?lang= and
+ * /lang/<code>. In the vulnerable copy either makes the session new and forgets who was signed in, so a plain
+ * GET signs the account out. The fixed copy makes the session new too, and carries the signed-in user over.
+ * `planted.languages` counts how often either was opened.
+ *
  * `cacheIgnoresQuery`: the cache looks at the path alone. Then a test page could reach a visitor, and
  * the checks must notice and hold back.
  *
@@ -34,11 +39,11 @@ import http from "node:http";
 
 export const HEADER_USERS = { carol: "carol-Pw-5512-k", dave: "dave-Pw-9034-z" };
 
-/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean, search?: boolean, pentest?: boolean }} [options] */
-export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false, search = false, pentest = false } = {}) {
+/** @param {number} port @param {{ fixed?: boolean, cacheIgnoresQuery?: boolean, search?: boolean, pentest?: boolean, language?: boolean }} [options] */
+export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false, search = false, pentest = false, language = false } = {}) {
   const key = randomBytes(32);
   const docsToken = `d0c${randomBytes(16).toString("hex")}`;
-  const planted = { logins: 0, logouts: 0, poisoned: 0, writes: /** @type {string[]} */ ([]), secrets: /** @type {string[]} */ ([]), docsToken };
+  const planted = { logins: 0, logouts: 0, poisoned: 0, languages: 0, writes: /** @type {string[]} */ ([]), secrets: /** @type {string[]} */ ([]), docsToken };
   const weak = pentest && !fixed;
   /** Planted: the name and the password in every request. @param {http.IncomingMessage} req */
   const basicUser = (req) => (weak && req.headers.authorization === `Basic ${Buffer.from(`carol:${HEADER_USERS.carol}`).toString("base64")}` ? "carol" : null);
@@ -119,6 +124,14 @@ export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false
     const rewritten = fixed ? undefined : req.headers["x-original-url"];
     const path = typeof rewritten === "string" ? (rewritten.split("?")[0] ?? "/") : asked.pathname;
 
+    if (language && (path === "/site/setlanguage" || /^\/lang\/[a-z]{2}$/.test(path))) {
+      planted.languages++;
+      // Both copies make the session new. Planted: the vulnerable one forgets who was signed in.
+      sessions.delete(sid);
+      const id = newSession(fixed ? (session?.user ?? null) : null);
+      return send(302, "text/plain", "", { location: "/account", "set-cookie": cookieFor(id) });
+    }
+
     switch (path) {
       case "/": {
         const forwarded = req.headers["x-forwarded-host"];
@@ -161,7 +174,7 @@ export function createHeaderApp(port, { fixed = false, cacheIgnoresQuery = false
       }
       case "/account":
         if (!user) return send(302, "text/plain", "", { location: "/login" });
-        return html(`<h1>Signed in as ${user}</h1><a href="/vault">Vault</a> <a href="/staff">Staff</a> <a href="/api/me">Data</a>${pentest ? ` <a href="/docs${fixed ? "" : `?version=2&amp;viewtoken=${docsToken}`}">API documentation</a>` : ""}<form method="post" action="/leave"><input type="hidden" name="csrf" value="${session?.csrf ?? ""}"><button>Sign out</button></form>`);
+        return html(`<h1>Signed in as ${user}</h1><a href="/vault">Vault</a> <a href="/staff">Staff</a> <a href="/api/me">Data</a>${language ? ' <a href="/site/setlanguage?lang=fr">Fran&ccedil;ais</a> <a href="/lang/pt">Portugu&ecirc;s</a>' : ""}${pentest ? ` <a href="/docs${fixed ? "" : `?version=2&amp;viewtoken=${docsToken}`}">API documentation</a>` : ""}<form method="post" action="/leave"><input type="hidden" name="csrf" value="${session?.csrf ?? ""}"><button>Sign out</button></form>`);
       case "/docs": {
         if (!pentest) return html("<h1>Not found</h1>", 404);
         // Planted: the token in the address is all that is asked for.

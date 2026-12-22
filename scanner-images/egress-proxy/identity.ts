@@ -11,7 +11,7 @@
  * Same rules as proxy.ts: no dependencies, no syntax that needs compiling.
  */
 import type http from "node:http";
-import { actionLabel, decodedPath, harmlessProbe, readings, saysChange, saysEnd, withoutPasswordReset } from "./guard.ts";
+import { actionLabel, decodedPath, harmlessProbe, namesPreference, readings, saysChange, saysEnd, withoutPasswordReset } from "./guard.ts";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "./otp.ts";
 import { decidesRoute } from "./routing-names.ts";
 
@@ -268,6 +268,30 @@ export const ERROR_PAUSES_MS = [2_000, 5_000, 15_000, 30_000];
 /** Sign-ins per identity per scan. After that the identity is given up, so an account is never locked out by retries. */
 const MAX_LOGINS = 3;
 const RECHECK_GAP_MS = 15_000;
+/**
+ * Why a GET address is opened once more by the session check, to see whether it ends the session. The strongest first.
+ * `held`: by its name it sets a language or a preference, and the scan did not open it. `cookie`: its answer took a
+ * cookie of the session away. `drop`: one of the last addresses opened before the session was found ended.
+ * `name`: by its name it sets a language, and the scan opened it.
+ */
+export const GET_WHYS = ["held", "cookie", "drop", "name"] as const;
+export type GetWhy = (typeof GET_WHYS)[number];
+export interface GetCandidate {
+  path: string;
+  why: GetWhy;
+}
+/** How many are remembered in a scan, how many the check opens, and how many of the last GETs are suspected when the session is found ended. */
+const GETS_KEPT = 60;
+export const GETS_TESTED = 6;
+const RECENT_KEPT = 8;
+const RECENT_SUSPECTED = 4;
+
+/** One route: the path and the names of its parameters. Two languages of one switch are one address to test. */
+const routeOf = (path: string) => {
+  const [pathname = "", search = ""] = path.split("?");
+  return `${pathname}?${[...new Set(new URLSearchParams(search).keys())].sort().join("&")}`;
+};
+
 /** Fields of the first answer that the second request has to bring back, such as `tmpToken` or `mfa_token`. */
 const CARRIED = /(token|ticket|challenge|state|session|mfa|otp|transaction)/i;
 
@@ -315,6 +339,10 @@ export class IdentitySession {
   private logins = 0;
   private lastCheck = 0;
   private checking: Promise<boolean> | null = null;
+  /** GET addresses that may end the session, by route. Tested by the session check, after every other step. */
+  private readonly gets = new Map<string, GetCandidate>();
+  /** The last GETs that were let through since the session was last seen to hold. */
+  private recent: string[] = [];
 
   constructor(config: IdentityConfig, send: Send, now: () => number, onState: (state: SessionState, detail: string) => void = () => {}, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) {
     this.config = config;
@@ -362,6 +390,51 @@ export class IdentitySession {
   guardWrite(path: string): string | null {
     const why = guardReason(path, this.config.avoidPaths);
     return why === CHANGES_REASON ? null : why;
+  }
+
+  /** Remember a GET address for the session check. A stronger reason takes the place of a weaker one. */
+  noteGet(path: string, why: GetWhy): void {
+    const key = routeOf(path);
+    const known = this.gets.get(key);
+    if (known ? GET_WHYS.indexOf(why) < GET_WHYS.indexOf(known.why) : this.gets.size < GETS_KEPT) this.gets.set(key, { path, why });
+  }
+
+  /**
+   * A GET of a tool was answered. Called before the cookies of the answer are kept: an answer that takes a
+   * cookie of the session away is the plainest sign that the address ends it.
+   */
+  sawGet(path: string, setCookie: string[] | undefined): void {
+    const held = this.jar.all();
+    const before = new CookieJar();
+    before.load(Object.entries(held).map(([name, value]) => `${name}=${value}`).join("; "));
+    before.absorb(setCookie, this.now());
+    const after = before.all();
+    if (Object.keys(held).some((name) => after[name] === undefined || after[name] === "" || after[name] === "deleted")) this.noteGet(path, "cookie");
+    else if (namesPreference(path)) this.noteGet(path, "name");
+    this.recent.push(path);
+    if (this.recent.length > RECENT_KEPT) this.recent.shift();
+  }
+
+  /**
+   * Is this an address after which the session ended, as far as the scan can tell? Then the scan does not open it
+   * again: an account is signed in only a few times in a scan, and without this one link could use them all up.
+   */
+  suspected(path: string): boolean {
+    const why = this.gets.get(routeOf(path))?.why;
+    return why === "cookie" || why === "drop";
+  }
+
+  /**
+   * The GET addresses for the session check, the strongest reason first. Never the addresses of the identity
+   * itself, and never one that holds a secret of the session: it would be written into a finding.
+   */
+  getsToTest(): GetCandidate[] {
+    const { checkPath, loginPath, logoutPath, otpPath } = this.config;
+    const own = new Set([checkPath, loginPath, logoutPath, otpPath].flatMap((path) => (path ? [path.split("?")[0]] : [])));
+    const secrets = this.secrets();
+    return [...this.gets.values()]
+      .filter(({ path }) => path.length <= 2000 && !own.has(path.split("?")[0]) && !secrets.some((secret) => path.includes(secret) || decodedPath(path).includes(secret)))
+      .sort((a, b) => GET_WHYS.indexOf(a.why) - GET_WHYS.indexOf(b.why));
   }
 
   /** Every secret this session holds now, so the proxy can strike them out of anything it records. */
@@ -460,6 +533,28 @@ export class IdentitySession {
     const page = await this.check(true);
     const body = new URLSearchParams(hiddenFieldsFor(page.body, path, origin + checkPath)).toString();
     return (await this.request({ method, path, headers: { "content-type": "application/x-www-form-urlencoded", accept: "*/*", origin, referer: origin + checkPath }, body }, true)).status;
+  }
+
+  /** Open one address as a browser with this session does: its cookies are sent, and what the answer sets is kept. A redirect is not followed. */
+  async visit(path: string): Promise<number> {
+    return (await this.request({ method: "GET", path, headers: { accept: "text/html,*/*" } }, true)).status;
+  }
+
+  /** The signed-in check, as a browser with this session asks it: what the answer sets is kept. */
+  async look(): Promise<{ status: number; opened: boolean }> {
+    const answer = await this.check(true);
+    return { status: answer.status, opened: this.looksSignedIn(answer) };
+  }
+
+  /** Sign in once more, for a check that ended its own session on purpose. False: it cannot, or it may not, so that no account is locked by retries. */
+  async signInAgain(): Promise<boolean> {
+    if ((this.config.kind !== "form" && this.config.kind !== "json") || this.logins >= MAX_LOGINS) return false;
+    try {
+      await this.signIn();
+      return this.looksSignedIn(await this.check(true));
+    } catch {
+      return false;
+    }
   }
 
   private check(signedIn: boolean): Promise<ReceivedResponse> {
@@ -619,7 +714,16 @@ export class IdentitySession {
           await this.wait(pause);
           answer = await this.check(true);
         }
-        if (this.looksSignedIn(answer)) return true;
+        if (this.looksSignedIn(answer)) {
+          this.recent = [];
+          return true;
+        }
+        // It ended, and a GET may have ended it. Which one is not known here: tools ask side by side. The session check tries each.
+        // An address that sets a language by its name and was opened since is suspected as well, however long ago.
+        if (answer.status < 500) {
+          const named = [...this.gets.values()].filter((one) => one.why === "name").map((one) => one.path);
+          for (const path of [...named, ...this.recent.splice(0).slice(-RECENT_SUSPECTED)]) this.noteGet(path, "drop");
+        }
         const canRetry = (this.config.kind === "json" || this.config.kind === "form") && this.logins < MAX_LOGINS;
         if (canRetry) {
           await this.signIn();

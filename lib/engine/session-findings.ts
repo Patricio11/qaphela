@@ -16,6 +16,8 @@ export interface CheckedSession {
   /** Absent: facts from before this was tested. */
   basic?: boolean | null;
   logout: { path: string; method: "GET" | "POST"; status: number; ended: boolean } | null;
+  /** GET addresses that are no sign-out and were opened with a session made for it. Absent: facts from before this was tested. */
+  gets?: { tested: number; ended: { path: string; why: "held" | "cookie" | "drop" | "name"; status: number; before: number; after: number }[] } | null;
 }
 
 /** Longer than a working day: a stolen token outlives the session it was stolen from. */
@@ -137,6 +139,42 @@ export function sessionDrafts(facts: CheckedSession, who: { label: string; check
       reference: `${SHEET}/Session_Management_Cheat_Sheet.html`,
       request: asked(`the session of ${who.label} from before signing out`),
       response: "The signed-in page. (Not stored.)",
+    });
+  }
+  // One finding for one address, whatever the language or the value in its query was.
+  const seen = new Set<string>();
+  for (const { path, why, status, before, after } of facts.gets?.ended ?? []) {
+    const url = new URL(path, who.checkUrl);
+    const route = `${url.pathname}?${[...new Set(url.searchParams.keys())].sort().join("&")}`;
+    if (seen.has(route)) continue;
+    seen.add(route);
+    const how = {
+      held: " The scan itself did not open this address: by its name it sets a language or a preference, so it was left for this check.",
+      cookie: " During the scan, an answer of this address took a cookie of the session away.",
+      drop: " During the scan, the session was found ended shortly after this address was opened.",
+      name: "",
+    };
+    const checked = `GET ${check.pathname}${check.search}`;
+    add({
+      rule: "session:get-terminates-session",
+      family: "session-get-ends",
+      title: "A GET request ends the session",
+      cwe: "CWE-352",
+      severity: "low",
+      reasons: [
+        "Any page on any site can make the browser of a signed-in person open this address, with a picture or a link, and that person is signed out. A GET carries no token of a form, so the application cannot tell.",
+        "It costs the person their work in progress and nothing else: nothing is read and nothing is changed by it.",
+        "The address does not say that it signs out, so a link checker, a browser that loads pages ahead or a scan ends the session the same way.",
+      ],
+      param: "",
+      url: url.toString(),
+      route: url.toString(),
+      method: "GET",
+      description: `${who.label} was signed in: ${checked} answered ${before} with the signed-in page. Then GET ${url.pathname}${url.search} was opened with that session and answered ${status}. After it, ${checked} answered ${after} and was no longer the signed-in page, asked twice. What the answers set was kept, as a browser keeps it, so a session that was only given a new identifier would have held. Seen twice, each time after a new sign-in.${how[why]}`,
+      remediation: "Do not end the session, and do not lose who is signed in, in a request that only sets a language or a preference: where the session is given a new identifier there, carry the signed-in user over. Let only a POST with the token of its form end a session, and let no GET change what the server keeps.",
+      reference: `${SHEET}/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html`,
+      request: `GET ${url.pathname}${url.search} HTTP/1.1\nhost: ${url.host}\n(the session of ${who.label})`,
+      response: `HTTP ${status}\n\nBefore: ${checked} answered ${before}, the signed-in page.\nAfter: ${checked} answered ${after}, not the signed-in page. Asked twice.\nSeen twice, each time after a new sign-in. (No page is stored.)`,
     });
   }
   // For attack paths: a session that does not end at sign-out is worth more to whoever holds its cookie.

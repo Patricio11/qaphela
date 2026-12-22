@@ -1347,6 +1347,27 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       `BrowserSession`), and else `Qaphela` (image `0.31.0`). An identity that was signed in by hand
       before this has to be signed in once more, so that the name is kept. **Not done:** the User-Agent
       rules of ZAP now test nothing when signed in.
+      **A GET that ends the session is a finding, built 2026-12-22, not yet approved.** On the same
+      target an address that only sets the language (`/site/setlanguage`) ended the session when a
+      crawler opened it, and all that Qaphela said was a line in the log. Now the session step tests
+      it (`getsThatEnd` in `scanner-images/egress-proxy/session-check.ts`): with a sign-in made for
+      it, after every other signed-in step, the signed-in check is asked, the GET is sent as a browser
+      sends it, and the check is asked again, twice. An error of the server says nothing and is asked
+      again, and the whole has to be seen a second time after a new sign-in. The finding is
+      `session:get-terminates-session` (auth, CWE-352, low, verified), with the exact GET and the
+      status of the check before and after as evidence. Which addresses are tested comes from the
+      scan: an address that by its name sets a language or a preference, one whose answer took a
+      cookie of the session away, and the last addresses opened before a session was found ended. The
+      first kind stays shut for a signed-in tool during the scan, and so does a suspected one from
+      the moment the session ended, so that one link cannot use up the sign-ins of an account
+      (`setsPreference` in `guard.ts`, `suspected` in `identity.ts`, image `0.32.0`). Proven in the
+      suite against two copies of `tests/fixtures/header-app.mjs` (option `language`,
+      `tests/unit/session-get-ends.test.ts`), and by a scan of each copy with the worker and real
+      containers (`tests/e2e/pentest-get-ends-session.spec.ts`, 4 passed): one finding on the weak
+      copy with the session of the scan never given up, none on the fixed copy. **Not done:** one
+      check reports
+      one such address; a session that Qaphela cannot make again is not tested.
+      `docs/completed/PHASE_6_PROGRESS.md` has the bounds.
 - [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 

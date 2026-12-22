@@ -40,6 +40,7 @@ export const sessionStep: ToolStep = async (env) => {
     facts.credentials.length > 0 ? "made-up credentials" : null,
     facts.fixation === null ? null : "its identifier at sign-in",
     facts.basic === null || facts.basic === undefined ? null : "its password as HTTP Basic",
+    facts.gets ? `${facts.gets.tested} GET ${facts.gets.tested === 1 ? "address" : "addresses"} that could end the session` : null,
     facts.logout ? "signing out" : null,
     second?.skipped ? "whether the second step can be skipped" : null,
     second && second.reused !== null ? "whether a code works twice" : null,

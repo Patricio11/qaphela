@@ -233,3 +233,41 @@ function sourceFound(changes: SourceChange[], path: string): SourceChange | null
   );
   return found ?? null;
 }
+
+const SETS = "set|switch|change|select|choose|toggle|update";
+const PREFERENCE = "lang|language|locale|culture|currency|theme|timezone|preferences?|prefs";
+/** `setlanguage`, `switch-locale`, `changeUserLanguage`, and the other way round: `language/switch`, `theme-toggle`. */
+const SETS_PREFERENCE = new RegExp(`^(?:${SETS})(?:user|my|site|ui|app|default|current)?(?:${PREFERENCE})$|^(?:${PREFERENCE})(?:${SETS}|switcher|changer|selector|chooser)$`);
+const PREFERENCE_ALONE = new RegExp(`^(?:${PREFERENCE})$`);
+/** `en`, `pt-BR`, `fr_FR`. */
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:[-_][a-z]{2,4})?$/i;
+
+export const PREFERENCE_REASON = "by its name it sets a language or a preference of the session, so only the session check opens it, once";
+
+export const SUSPECT_REASON = "the session ended after it was opened, so only the session check opens it again, once";
+
+/** The words of each segment written as one, without what follows a dot: `setLanguage.php` is `setlanguage`. */
+function segmentWords(path: string): string[] {
+  const routes = [segmentsOf(path), ...valuesOf(path, "r")];
+  return routes.flatMap((segments) => {
+    const words = segments.map((segment) => (readings(segment.replace(/\.[a-z0-9]{1,5}$/i, ""))[0] ?? []).join(""));
+    // Two segments can say it together: `/language/switch`.
+    return [...words, ...words.slice(1).map((word, i) => (words[i] ?? "") + word)];
+  });
+}
+
+/**
+ * Does the address say that opening it sets a language, a theme or another preference? Such an address
+ * changes the session when it is only opened, and some applications make the session new on it and lose
+ * who was signed in. Read from the path, and from the route in `r` as Yii has it. Never from another
+ * parameter: `?lang=en` on a page is a page.
+ */
+export const setsPreference = (path: string): boolean => segmentWords(path).some((word) => SETS_PREFERENCE.test(word));
+
+/** Wider, and for the session check alone: also `/lang/en` and `/locale/pt-BR`, where the last part is a code of a language. */
+export function namesPreference(path: string): boolean {
+  if (setsPreference(path)) return true;
+  const segments = segmentsOf(path);
+  const before = segments.at(-2) ?? "";
+  return PREFERENCE_ALONE.test((readings(before)[0] ?? []).join("")) && LANGUAGE_CODE.test(segments.at(-1) ?? "");
+}
