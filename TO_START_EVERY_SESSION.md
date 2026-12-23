@@ -309,6 +309,23 @@ login screen until Phase 11.
   adjacent cross-account read is a low amplifier (`access:sequential-id`, CWE-639), not a standalone high
   issue. Proof: `tests/unit/access-records.test.ts`, `tests/fixtures/record-app.mjs`,
   `tests/e2e/phase3b-records.spec.ts`. No proxy image change: the new work is in the engine, not the proxy.
+  Built 2026-12-23 on the branch `pentest-limits`, not yet approved, unit tests only
+  (`tests/unit/access-sensitive.test.ts`): two more checks, both without a proxy image change. (1) What the
+  real-world floor holds back is a finding. After every step the scan reads the proxy's log
+  (`heldByFloor` in `lib/scan/held.ts`, called in `run-scan.ts`) and stores `access:sensitive-route-held`,
+  for information, for each method and route that was refused with `REAL_WORLD_REASON`: without the query
+  and the body, which hold a scanner's payload. The access comparison reports `access:sensitive-route`
+  (high, medium confidence) where a route named by `REACHES_WORLD` gives a visitor, or an ordinary account
+  where only higher accounts are led there, the page of a reader who is led there (`exposes` in
+  `lib/engine/access.ts`), and one `access:sensitive-route-gated` for information that lists the routes
+  that turned a visitor away. Texts: `lib/engine/access-sensitive.ts`. A held finding is never more than
+  information: nothing was sent, so nothing is known. (2) Lists filtered by a tenant parameter
+  (`tenantLists`, `tenantParam`, `access:tenant-list`): a value belongs to the one account whose crawl
+  alone named it, the others ask for the same address, and a reader counts by identifiers of the owner's
+  list that are in neither its own list nor the control, or by wording where there are none. Only values
+  that a crawl named are asked for. No identifier and no value of a list is stored. A new rule of the
+  tool `access` whose way of finding is not the comparison needs its own sentence in `HOW`
+  (`lib/engine/impact.ts`).
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

@@ -65,6 +65,10 @@ async function setup(options: { fixed?: boolean } = {}) {
 const cell = (result: AccessResult, route: string, subject: string | null) => result.rows.find((row) => row.route === route)?.cells.find((c) => c.subject === subject);
 const found = (result: AccessResult) => [...new Set(result.findings.map(({ draft }) => `${draft.ruleId} ${new URL(draft.location.value).pathname.replace(/\d{2,}|[0-9a-f-]{36}|alice|bob|carol/g, "{id}")}`))].sort();
 
+/** Without the one finding for information that lists the routes for money and messages that turn a visitor away: it says that nothing is wrong there. */
+const GATED = "access:sensitive-route-gated";
+const weaknesses = (result: AccessResult) => result.findings.filter(({ draft }) => draft.ruleId !== GATED);
+
 describe("the access engine on the vulnerable copy", () => {
   it("proves every planted read, and touches nothing it must not", async () => {
     const { app, compare, log } = await setup();
@@ -77,8 +81,11 @@ describe("the access engine on the vulnerable copy", () => {
       "access:object /api/v1/invoices/{id}",
       "access:object /files",
       "access:object /orders/{id}",
+      `${GATED} /`,
     ]);
-    expect(result.findings.every(({ draft }) => draft.verification === "verified" && draft.confidence === "high")).toBe(true);
+    expect(weaknesses(result).every(({ draft }) => draft.verification === "verified" && draft.confidence === "high")).toBe(true);
+    // The road to the invoices that does check is listed for information, and is no weakness.
+    expect(result.findings.find(({ draft }) => draft.ruleId === GATED)?.draft).toMatchObject({ severity: "info" });
 
     // The road that checks is named beside the one that does not.
     const invoice = result.findings.find(({ draft }) => draft.location.value.includes("/v1/"))?.draft;
@@ -179,7 +186,8 @@ describe("the access engine on the fixed copy", () => {
   it("reports nothing", async () => {
     const { app, compare } = await setup({ fixed: true });
     const result = await compare();
-    expect(result.findings).toEqual([]);
+    expect(weaknesses(result)).toEqual([]);
+    expect(result.findings.map(({ draft }) => `${draft.ruleId} ${draft.severity}`)).toEqual([`${GATED} info`]);
     expect(result.recordsCompared).toBeGreaterThan(8);
     expect(cell(result, "/files?doc={id}", "bob")?.outcome).toBe("withheld");
     expect(cell(result, "/admin/stats", "bob")?.outcome).toBe("refused");
@@ -189,7 +197,7 @@ describe("the access engine on the fixed copy", () => {
   it("reports nothing either when a person has ruled readers out and the server refuses them", async () => {
     const { compare } = await setup({ fixed: true });
     const rules = ["/admin/users", "/admin/stats", "/orders/{id}"].flatMap((route) => [null, "alice", "bob"].map((subject): AccessRule => ({ route, subject, expected: "refuse" })));
-    expect((await compare({ rules })).findings).toEqual([]);
+    expect(weaknesses(await compare({ rules }))).toEqual([]);
   });
 });
 

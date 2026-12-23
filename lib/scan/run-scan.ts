@@ -51,6 +51,7 @@ import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSt
 import { linkedKey } from "./tools/katana";
 import { type Kind, sensitiveValues } from "@/lib/engine/sensitive";
 import { maskAnswer, maskSeen, seenPattern } from "./clean-draft";
+import { heldByFloor } from "./held";
 import { refusalKind, type RefusalKind, type ScanState, targetWentQuiet, type ToolEnv, upstreamAnswered } from "./tool-env";
 
 export { upstreamAnswered };
@@ -565,6 +566,13 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await keepExchanges();
       // Where the step asked, for the comparison with other scans. A scan does not fail for it.
       await keepPlaces(db, scanId, step.id, egress.slice(mark)).catch((e) => console.error("[scan] places", e));
+      // Rule 7, detect and report: what the proxy held back because it would move money or reach a person is a finding of the step that asked.
+      const held = heldByFloor(egress.slice(mark));
+      if (held.length > 0) {
+        const kept = await env.store(held.map((draft) => ({ ...draft, seenAs: tool.identity?.label ?? null }))).catch((e) => (console.error("[scan] held", e), null));
+        if (kept) step.logger.system(`${held.length} route(s) that move money, reach a person or change another system were asked for with more than a read and held back by the proxy. Each is a finding for information: the route is there and was not tested.`);
+        await step.logger.flush();
+      }
       if (!spent && egress.slice(mark).some((entry) => refusalKind(entry) === "budget")) {
         spent = true;
         step.logger.system(`The scan has sent the ${budget?.toLocaleString("en-US")} requests it may send to this target. The steps that would send more do not run. Signing in and removing test records still work.`);

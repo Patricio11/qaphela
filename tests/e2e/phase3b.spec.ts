@@ -68,9 +68,10 @@ async function scan(page: Page, name: Copy): Promise<string> {
   return id;
 }
 
+/** The weaknesses. The one finding for information that lists the routes for money and messages that turn a visitor away is left out: it says that nothing is wrong there. */
 const accessFindings = (scanId: string) =>
   query<{ rule: string; url: string; verification: string; severity: string; seen: string }>(
-    "select distinct o.rule_id as rule, f.location->>'value' as url, f.verification, f.severity, coalesce(o.identity, 'signed out') as seen from observations o join findings f on f.id = o.finding_id where o.scan_id = $1 and o.tool = 'access'",
+    "select distinct o.rule_id as rule, f.location->>'value' as url, f.verification, f.severity, coalesce(o.identity, 'signed out') as seen from observations o join findings f on f.id = o.finding_id where o.scan_id = $1 and o.tool = 'access' and o.rule_id <> 'access:sensitive-route-gated'",
     [scanId],
   );
 const where = (url: string) => new URL(url).pathname.replace(/\d{2,}|[0-9a-f-]{36}|(?<=\/people\/)\w+/g, "{id}");

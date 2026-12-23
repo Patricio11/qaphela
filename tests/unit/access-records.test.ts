@@ -239,7 +239,8 @@ describe("a per-account list page is not one account's record", () => {
       },
     });
     expect(result.findings.filter(({ draft }) => draft.ruleId === "access:object")).toEqual([]);
-    expect(result.findings).toEqual([]);
+    // Both pages are about money and turn a visitor away: that is listed once, for information, and is no weakness.
+    expect(result.findings.map(({ draft }) => `${draft.ruleId} ${draft.severity}`)).toEqual(["access:sensitive-route-gated info"]);
   });
 });
 

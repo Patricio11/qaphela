@@ -1,5 +1,6 @@
-import { functionDraft, identifierDraft, leakDraft, type LeakKind, type OwnershipBasis, sequentialDraft, sharedDraft, structuralDraft, type TestedRequest } from "./access-findings";
+import { functionDraft, identifierDraft, leakDraft, type LeakKind, type OwnershipBasis, sequentialDraft, sharedDraft, structuralDraft, tenantDraft, type TestedRequest } from "./access-findings";
 import { asksForPassword, collectionOf, decodeUrl, fieldSet, holdsId, ID_HEADER, type Identifier, identifiers, listedIds, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, recordsLookAlike, routeOf, similarity, variantsOf } from "./access-parts";
+import { type Exposure, gatedDraft, sensitiveDraft, sensitiveRoute } from "./access-sensitive";
 import { isAdminRoute, isElevated, type Likely, mayBeMeant, standing, whyMeant } from "./roles";
 import { looksLikeAction, matchesTemplate, type SourceRoute } from "./routes";
 import type { ObservationDraft } from "./types";
@@ -117,6 +118,8 @@ export interface AccessResult {
   structuralCompared: number;
   /** Routes found to use guessable sequential identifiers with an adjacent record reachable across accounts. */
   sequential: number;
+  /** Lists filtered by a tenant parameter that were asked for by an account of another tenant. */
+  tenantCompared: number;
   /** Private texts that reached an account without a role, so that only a person can say whether it may. */
   waiting: number;
   /** Addresses that gave an account its own private text. For the test of the second sign-in step. Held in memory only. */
@@ -183,6 +186,11 @@ const ownableRecord = (candidate: { route: string; ids: Identifier[] }): boolean
   if (LIST_SEGMENT.test(last.replace(/^\{id\}$/, "")) || LIST_SEGMENT.test(last)) return false;
   return candidate.ids.some((id) => id.where === "path" && strongId(id));
 };
+/** A query parameter that names the tenant a list is filtered by: `organisation_id`, `org_id`, `tenantId`, `Search[merchant_id]`. */
+const TENANT_PARAM = /^(organi[sz]ation|org|tenant|merchant|account|company|workspace)[_-]?(id|uuid)$/i;
+export const tenantParam = (name: string): boolean => TENANT_PARAM.test(/\[([^\]]+)\]$/.exec(name)?.[1] ?? name);
+/** How many lists filtered by a tenant are compared in one scan. */
+const TENANT_LISTS = 20;
 /** How many routes one note of a scan names. */
 const NOTED_ROUTES = 40;
 const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !route.changes && !looksLikeAction(route.template);
@@ -204,6 +212,7 @@ class Comparison {
   private recordsCompared = 0;
   private structuralCompared = 0;
   private sequential = 0;
+  private tenantCompared = 0;
   private ended = new Set<string>();
   private readonly answers = new Map<string, Promise<Answer>>();
   /** Values that name a record though they read as a word. */
@@ -247,6 +256,7 @@ class Comparison {
     await this.inferStructuralOwners();
     await this.compareStructural();
     await this.sequentialIds();
+    await this.tenantLists();
     const rows = await this.table();
     await this.handedOut();
     const { notes, ended } = this;
@@ -256,12 +266,13 @@ class Comparison {
     const shared = [...this.structuralShared].sort();
     if (shared.length > 0) notes.push(`At ${shared.length} route(s) an owner was worked out and nothing was compared, because the records of two accounts read alike there or only one account has one: ${shared.slice(0, NOTED_ROUTES).join(", ")}${shared.length > NOTED_ROUTES ? `, and ${shared.length - NOTED_ROUTES} more` : ""}.`);
     if (this.sequential > 0) notes.push(`${this.sequential} route(s) use guessable sequential identifiers where an adjacent record was reachable across accounts. The identifier of one and the next were tested, never a range.`);
+    if (this.tenantCompared > 0) notes.push(`${this.tenantCompared} list(s) filtered by a tenant parameter were asked for by an account of another tenant, with the value of the first.`);
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
     if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
     if (this.requests >= MAX_REQUESTS) notes.push(`This step stops at ${MAX_REQUESTS} requests and reached that. What was not asked is marked Not tested.`);
     if (ended.size > 0) notes.push(`${this.identities.filter((s) => ended.has(s.id)).map((s) => s.label).join(", ")} lost its session on the way. What was not asked after that is marked Not tested.`);
-    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, structuralCompared: this.structuralCompared, sequential: this.sequential, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
+    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, structuralCompared: this.structuralCompared, sequential: this.sequential, tenantCompared: this.tenantCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
   }
 
   /** Plain addresses only: one that needs a header of its own says nothing without it. */
@@ -820,6 +831,91 @@ class Comparison {
     return ok(second) && recordsLookAlike(second.body, first.body) ? first : null;
   }
 
+  // ---------------------------------------------------------------- lists filtered by a tenant
+
+  /**
+   * A list that takes its tenant from the query (`?organisation_id=7`). Where the crawl of one account
+   * alone named a value, that value is its tenant's: every other account then asks for the same address,
+   * and so does a visitor. Reads only, and only addresses that the crawl was given. A reader counts when
+   * it is handed what the owner is handed and not what it gets for its own tenant or for one that does
+   * not exist. A list that carries a private text was compared above, with better proof.
+   */
+  private async tenantLists(): Promise<void> {
+    const tenantOf = (candidate: Candidate) => candidate.ids.find((id) => id.where === "query" && tenantParam(id.at) && strongId(id));
+    const lists = [...this.candidates.values()].filter((c) => c.source === "crawl" && tenantOf(c) !== undefined);
+    /** Whose crawl was led to an address with this value. */
+    const namedBy = new Map<string, Set<string | null>>();
+    for (const list of lists) for (const who of list.by) namedBy.set(tenantOf(list)?.value ?? "", (namedBy.get(tenantOf(list)?.value ?? "") ?? new Set<string | null>()).add(who));
+    const ownerOf = (candidate: Candidate): (Subject & { id: string }) | undefined => {
+      const by = namedBy.get(tenantOf(candidate)?.value ?? "") ?? new Set<string | null>();
+      const [only, ...more] = [...by].filter((id): id is string => id !== null);
+      return by.has(null) || more.length > 0 ? undefined : this.identities.find((s) => s.id === only);
+    };
+    const nobody = this.input.subjects.find((s) => s.id === null);
+    const done = new Set<string>();
+    for (const list of lists) {
+      if (this.requests >= MAX_REQUESTS || done.size >= TENANT_LISTS) return;
+      const [id, owner] = [tenantOf(list), ownerOf(list)];
+      if (!id || !owner || list.owners.size > 0 || done.has(`${list.route} ${owner.id}`)) continue;
+      const own = await this.ask(owner, list);
+      if (!ok(own) || asksForPassword(own.body) || markersIn(own.body, this.markersOf(owner)).length > 0) continue;
+      const control = missingRequest(list, [id]);
+      const without = await this.ask(owner, control);
+      if (without.blocked) continue;
+      // The identifiers that the owner's list names and that a tenant that does not exist is not given.
+      const exclusive = listedIds(own.body).map((one) => one.value).filter((value) => value !== id.value && !holdsId(without.body, value));
+      // The parameter filters nothing: the same list comes back whatever it says.
+      if (exclusive.length === 0 && ok(without) && similarity(own.body, without.body) >= 0.9) continue;
+      // Is the owner's own answer stable? A list that comes and goes proves nothing.
+      const again = await this.askAgain(owner, list);
+      if (!ok(again) || !recordsLookAlike(again.body, own.body)) {
+        this.unstable.add(list.route);
+        continue;
+      }
+      done.add(`${list.route} ${owner.id}`);
+      this.tenantCompared++;
+      const reads = async (viewer: Subject): Promise<{ answer: Answer; proof: "identifiers" | "wording"; count: number } | null> => {
+        const first = await this.ask(viewer, list);
+        if (first.blocked || !ok(first) || asksForPassword(first.body)) return null;
+        const missing = await this.ask(viewer, control);
+        if (missing.blocked) return null;
+        // What this reader gets for its own tenant, where its crawl was led to this list too.
+        const mine = lists.find((other) => other.route === list.route && ownerOf(other)?.id === viewer.id && viewer.id !== null);
+        const theirs = mine ? await this.ask(viewer, mine) : null;
+        const others = [missing, ...(theirs ? [theirs] : [])].filter(ok);
+        if (exclusive.length > 0) {
+          const foreign = exclusive.filter((value) => holdsId(first.body, value) && !others.some((other) => holdsId(other.body, value)));
+          if (foreign.length === 0) return null;
+          // Once can be a race. It has to happen again.
+          const second = await this.askAgain(viewer, list);
+          return ok(second) && foreign.every((value) => holdsId(second.body, value)) ? { answer: first, proof: "identifiers", count: foreign.length } : null;
+        }
+        // No identifier in the list: the wording has to be the owner's, and not what this reader gets elsewhere.
+        if (viewer.id !== null && (!theirs || !ok(theirs))) return null;
+        if (similarity(first.body, own.body) < SAME || others.some((other) => similarity(other.body, first.body) >= 0.9)) return null;
+        const second = await this.askAgain(viewer, list);
+        return ok(second) && similarity(second.body, own.body) >= SAME ? { answer: first, proof: "wording", count: 0 } : null;
+      };
+      const report = (viewer: Subject, got: { answer: Answer; proof: "identifiers" | "wording"; count: number }, visitorRefused: boolean) => {
+        const request: TestedRequest = { url: list.url, headers: list.headers, route: list.route, ids: list.ids };
+        const draft = tenantDraft({ request, param: id.at, owner, viewer, ...got, visitorRefused });
+        const cell = `${list.route} ${viewer.id}`;
+        if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: got.answer.status, detail: "It was given the list of another account's tenant, by naming that tenant in the address." });
+        this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
+      };
+      const visitorReads = nobody && this.ruleFor(list.route, null) !== "allow" ? await reads(nobody) : null;
+      if (nobody && visitorReads) report(nobody, visitorReads, false);
+      for (const viewer of this.identities) {
+        if (viewer.id === owner.id || this.samePerson.has(`${owner.id} ${viewer.id}`)) continue;
+        const rule = this.ruleFor(list.route, viewer.id);
+        // A signed-in reader proves a read across tenants only where a visitor cannot read it too (else it is public).
+        if (rule === "allow" || visitorReads || (rule === null && mayBeMeant(viewer, owner))) continue;
+        const got = await reads(viewer);
+        if (got) report(viewer, got, nobody !== undefined);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- the table
 
   private async table(): Promise<AccessRow[]> {
@@ -853,7 +949,27 @@ class Comparison {
         cells: subjects.map((s) => ({ subject: s.id, label: s.label, outcome: "untested", status: null, detail, confirmed: this.ruleFor(name, s.id), proposed: null, finding: null })),
       });
     }
+    this.gated(rows);
     return rows.sort((a, b) => a.route.localeCompare(b.route));
+  }
+
+  /** The routes that move money or reach a person, where a visitor was turned away and a test account is let in: one finding for information. */
+  private gated(rows: AccessRow[]): void {
+    const routes = rows.flatMap((row) => {
+      const visitor = row.cells.find((cell) => cell.subject === null);
+      const open = row.cells.some((cell) => cell.subject !== null && cell.outcome === "allowed" && !cell.nowhere);
+      return row.example && sensitiveRoute(row.route) && visitor?.outcome === "refused" && open && row.cells.every((cell) => cell.finding === null) ? [{ route: row.route, example: row.example, status: visitor.status }] : [];
+    });
+    if (routes.length > 0) this.findings.push({ draft: gatedDraft({ baseUrl: this.input.baseUrl, routes }), as: null });
+  }
+
+  /** Is this a route that moves money or reaches a person, opened by a reader whom the interface does not lead there? */
+  private exposes(viewer: Subject, candidate: Candidate): Exposure | null {
+    if (!sensitiveRoute(candidate.route) || candidate.by.has(null) || candidate.by.has(viewer.id)) return null;
+    const led = this.identities.filter((s) => candidate.by.has(s.id));
+    if (led.length === 0) return null;
+    if (viewer.id === null) return "visitor";
+    return standing(viewer) === "ordinary" && led.every((s) => standing(s) === "elevated") ? "cross-role" : null;
   }
 
   private async cell(route: string, group: Candidate[], viewer: Subject): Promise<AccessCell> {
@@ -878,6 +994,13 @@ class Comparison {
       return { ...asked, finding: draft.fingerprint };
     }
     const { proof, ...judged } = await this.judgePage(viewer, group);
+    // Nobody decided: a route that moves money or reaches a person, open to a reader who is not led there, is reported without being asked.
+    const exposure = proof && confirmed === null && !asksForPassword(proof.answer.body) ? this.exposes(viewer, proof.request) : null;
+    if (proof && exposure) {
+      const sensitive = sensitiveDraft({ request: proof.request, viewer, reference: proof.reference, answer: proof.answer, exposure });
+      this.findings.push({ draft: sensitive, as: viewer.id === null ? null : viewer.label });
+      return { ...cell, ...judged, finding: sensitive.fingerprint };
+    }
     if (!proof || confirmed !== "refuse") return { ...cell, ...judged };
     const draft = functionDraft(proof.request, proof.answer, viewer, proof.reference);
     this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });

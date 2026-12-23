@@ -48,9 +48,9 @@ export interface TestedRequest extends ReadRequest {
   ids: Identifier[];
 }
 
-const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : subject.role === "" ? subject.label : `${subject.label} (${subject.role})`);
+export const reader = (subject: Subject) => (subject.id === null ? "a visitor who is not signed in" : subject.role === "" ? subject.label : `${subject.label} (${subject.role})`);
 
-function requestText(request: ReadRequest, viewer: Subject): string {
+export function requestText(request: ReadRequest, viewer: Subject): string {
   const url = new URL(request.url);
   return [`GET ${url.pathname}${url.search} HTTP/1.1`, `host: ${url.host}`, ...Object.entries(request.headers).map(([name, value]) => `${name}: ${value}`), viewer.id === null ? "(no session)" : `(the session of ${viewer.label})`].join("\n");
 }
@@ -296,6 +296,67 @@ export function sequentialDraft({ request, owner, reader: asked, answer, visitor
       kind: "http",
       request: requestText(request, asked),
       response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", shape.text, "", "(Only the field names and the shape are kept. No value of the record was stored.)"].join("\n"),
+    },
+  };
+}
+
+export interface TenantList {
+  request: TestedRequest;
+  /** The parameter that names the tenant. */
+  param: string;
+  owner: Subject;
+  viewer: Subject;
+  answer: Answer;
+  /** `identifiers`: records that only the owner's list named came back. `wording`: the answer reads as the owner's list and not as the reader's own. */
+  proof: "identifiers" | "wording";
+  /** How many identifiers of the owner's list came back. None is kept. */
+  count: number;
+  visitorRefused: boolean;
+}
+
+/**
+ * A list that is filtered by a parameter naming a tenant, read by an account of another tenant that put
+ * the first one's value in the parameter. Whose value it is was worked out from the crawl, so the
+ * confidence is medium and it is not called verified. Only the field names and the masked shape are kept,
+ * and no identifier of the list (Rule 9).
+ */
+export function tenantDraft({ request, param, owner, viewer, answer, proof, count, visitorRefused }: TenantList): ObservationDraft {
+  const shape = shapeOf(answer.body);
+  const byIds = proof === "identifiers";
+  return {
+    tool: TOOL,
+    ruleId: "access:tenant-list",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: "access-tenant-list", url: request.route, method: "GET", param }),
+    title: "A list filtered by a tenant parameter can be read for another tenant",
+    category: "access_control",
+    cwe: "CWE-639",
+    location: { kind: "url", value: request.url, method: "GET", param },
+    severity: byIds ? "high" : "medium",
+    severityReasons: [
+      viewer.id === null ? `The list of ${owner.label}'s tenant was returned without signing in.` : `The list of ${owner.label}'s tenant was returned to ${viewer.label}.`,
+      byIds ? "A list holds every record of the tenant that the page shows, not one record." : "The answer was told apart by its wording alone, because it names no identifiers. That is weaker proof, so the severity is medium.",
+      "Whose the value of the parameter is was worked out from the crawl, not proven by a private text. That is why the confidence is medium.",
+      "Only reading was tested.",
+    ],
+    confidence: "medium",
+    ...leakFacts(viewer.id === null ? null : signedInAt(request.url)),
+    description: [
+      `${reader(viewer)} asked for ${request.route} with the value of \`${param}\` that belongs to ${owner.label}, and was given that tenant's list. `,
+      "The server filters the list by a value that the request names and does not check that the caller belongs to that tenant. ",
+      `Only ${owner.label}'s pages linked to an address with this value. `,
+      byIds
+        ? `${count} record identifier(s) that ${owner.label}'s own list names came back, and none of them is in what this reader gets for a tenant that does not exist${viewer.id === null ? "" : " or for its own tenant"}. `
+        : `The answer reads as ${owner.label}'s own list does, and not as what this reader gets for its own tenant or for a tenant that does not exist. `,
+      visitorRefused ? "A visitor who is not signed in was refused the same list, so it is not public. " : "",
+      "It happened twice.",
+    ].join(""),
+    remediation: `On the server, take the tenant from the session of the caller and not from \`${param}\`. Where the parameter has to stay, for an account that belongs to several tenants, check that the caller is a member of the tenant it names before anything is read, and answer 403 or an empty list otherwise. Do it in one place that every list uses.`,
+    references: [KIND_TEXT.object.reference],
+    evidence: {
+      kind: "http",
+      request: requestText(request, viewer),
+      response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", shape.text, "", "(Only the field names and the shape are kept. No value and no identifier of the list was stored.)"].join("\n"),
     },
   };
 }
