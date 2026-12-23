@@ -103,6 +103,9 @@ export const targets = pgTable(
     activeSignedInBy: uuid("active_signed_in_by").references(() => users.id),
     /** The starts of paths that a person added to, or took from, what a signed-in attack request never goes to. Null: the names alone decide. */
     activeRules: jsonb("active_rules").$type<ActiveRules>(),
+    /** When a person said yes to the scan firing destructive requests at their own system (delete a record, change a role, a permission, a password) to test it. Null: those stay shut. Counts only with activeSignedInAt. */
+    activeDeepAt: at("active_deep_at"),
+    activeDeepBy: uuid("active_deep_by").references(() => users.id),
     /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
     ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
     /** What the last look for that proof found. Null: never looked. */

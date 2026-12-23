@@ -37,7 +37,7 @@ function send(proxyPort: number, url: string, method = "GET", body = ""): Promis
 const PROBE = "<script>alert(1)</script>";
 
 /** Signs in as the test account, reads the home page and sends every form that it has. */
-async function sendEveryForm(settings: { activeSignedIn?: boolean; activeRules?: ActiveRules; sourceSends?: SourceChange[] }) {
+async function sendEveryForm(settings: { activeSignedIn?: boolean; activeDeep?: boolean; activeRules?: ActiveRules; sourceSends?: SourceChange[] }) {
   const app = createActiveApp(0);
   const port = await listen(app);
   const origin = `http://localhost:${port}`;
@@ -89,10 +89,20 @@ describe("signed-in attack requests on the planted app", () => {
       sourceSends: [{ route: "/notes/find", why: "mail->send in controllers/NotesController.php" }],
     });
     // Two were opened by name. What by its name deletes, sends or signs out cannot be, whatever the list says.
-    expect(run.reached).toEqual(["/account/password", "/payments/new"]);
+    // A money or message name is the floor: the may list does not open /payments/new or /messages/send.
+    expect(run.reached).toEqual(["/account/password"]);
     expect(run.refused["/notes/find"]).toContain("leaves the application (mail->send");
     expect(run.refused["/profile/update"]).toContain("on the list of this target");
-    expect(Object.keys(run.refused).sort()).toEqual(["/account/delete", "/logout", "/messages/send", "/notes/find", "/profile/update"]);
+    expect(Object.keys(run.refused).sort()).toEqual(["/account/delete", "/logout", "/messages/send", "/notes/find", "/payments/new", "/profile/update"]);
+    expect(run.stillSignedIn).toBe(true);
+  });
+
+  it("with the deep switch on, fire the destructive routes of the owner's own system, and never money or a person", async () => {
+    const run = await sendEveryForm({ activeSignedIn: true, activeDeep: true });
+    // Delete and a password change are fired and written down; money, a message and signing out are not.
+    expect(run.reached).toEqual(["/account/delete", "/account/password", "/notes/find", "/profile/update"]);
+    expect(run.written).toContain("/account/delete");
+    expect(Object.keys(run.refused).sort()).toEqual(["/logout", "/messages/send", "/payments/new"]);
     expect(run.stillSignedIn).toBe(true);
   });
 });

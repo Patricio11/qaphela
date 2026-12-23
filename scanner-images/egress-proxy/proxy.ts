@@ -24,8 +24,8 @@ import readline from "node:readline";
 import { type Duplex, duplexPair, Transform } from "node:stream";
 import tls from "node:tls";
 import { createScanAuthority, type ScanAuthority } from "./certs.ts";
-import { actionLinks, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
-import { activeMay, activeRefusal, type ActiveRules, PREFERENCE_REASON, sendReason, setsPreference, type SourceChange, sourceReason, SUSPECT_REASON, visitorLabel } from "./guard.ts";
+import { actionLinks, CHANGES_REASON, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
+import { activeMay, activeRefusal, type ActiveRules, openableChange, PREFERENCE_REASON, sendReason, setsPreference, type SourceChange, sourceReason, SUSPECT_REASON, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
@@ -55,6 +55,12 @@ export interface ProxyConfig {
   activeSignedIn?: boolean;
   /** The starts of paths that a person added to, or took from, what a signed-in attack request never goes to. */
   activeRules?: ActiveRules;
+  /**
+   * The per-target deep switch (ROADMAP 6C): the owner accepts the scan firing destructive requests at
+   * their own system to test it (delete a record, change a role, a permission, a password). The real-world
+   * floor still holds: nothing that moves money, reaches a person or changes another system is ever sent.
+   */
+  activeDeep?: boolean;
   /** Exact host and port pairs that may be reached. Nothing else is forwarded. */
   allow: AllowedOrigin[];
   /** For plain HTTP the path is visible, so path prefixes are enforced too. Default: everything. */
@@ -551,11 +557,17 @@ export function createEgressProxy(
       // Level 2: signed in, more than a read goes only where the name of the address does not say that it pays, messages or changes an account.
       if (config.sourceChangesLater) return "the routes of its source that change something have not been told yet";
       if (session && !onlyReads(method)) {
-        const never = activeRefusal(path, config.activeRules);
+        const deep = config.activeDeep === true;
+        const never = activeRefusal(path, config.activeRules, deep);
         if (never) return never;
         // What a form does when it is sent is known from the source alone, whatever its address is called.
         const sends = activeMay(path, config.activeRules) ? null : sendReason(config.sourceSends ?? [], path);
         if (sends) return sends;
+        // Signing out ends the scan's own session, and a destructive change stays shut unless the deep
+        // switch is on and the change is one of the owner's own system (never money or a person).
+        const change = session.guard(path);
+        if (change && !(change === CHANGES_REASON && deep && openableChange(path))) return change;
+        return sourceReason(config.sourceChanges ?? [], path);
       }
       const source = sourceReason(config.sourceChanges ?? [], path);
       if (source) return source;

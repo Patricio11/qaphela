@@ -121,14 +121,41 @@ const HARMLESS_PROBES = new Set([
  * Wider than it has to be, on purpose: here one request too few costs a test, one too many costs money
  * or reaches a person. What deletes, cancels, refunds or signs out is refused before this, for every request.
  */
-const NEVER_ACTIVE = new Set(
-  list(`pay pays payment payments payout payouts payer checkout purchase buy transfer transfers charge charges topup deposit deposits donate donation subscribe subscription settle settlement disburse disbursement invoice
-    password passwd passwort kennwort wachtwoord contrasena senha motdepasse pin
-    role roles permission permissions privilege privileges grant impersonate
-    invite invitation invitations email emails mail mailer sms whatsapp notify notification notifications message messages broadcast
-    otp mfa twofa totp apikey apikeys webhook webhooks`),
+/**
+ * The hard floor for signed-in attack requests: an address whose name says it moves real money, reaches a
+ * real person, or changes another system. No consent of the owner opens these, because the owner cannot
+ * consent for the people and systems they would reach. Qaphela reports the exposure and does not send the
+ * request (Rule 7, detect and report). Wider than it has to be, on purpose.
+ */
+const REACHES_WORLD = new Set(
+  list(`pay pays payment payments payout payouts payer checkout purchase buy transfer transfers transferred charge charges topup deposit deposits withdraw withdrawal withdrawals donate donation subscribe subscription settle settlement disburse disbursement invoice invoices capture void reverse refund refunds chargeback chargebacks remittance remit
+    invite invitation invitations email emails mail mailer sms whatsapp notify notification notifications message messages messaging broadcast resend announce
+    webhook webhooks`),
 );
-export const ACTIVE_REASON = "its address says that it pays, sends a message or changes what an account may do";
+/**
+ * What only changes the owner's own account and its power: a password, a role, a permission, a key. These
+ * stay shut for an attack request unless the person turned on the per-target deep switch, which says they
+ * accept the scan changing their own accounts to test them.
+ */
+const OWN_POWER = new Set(
+  list(`password passwd passwort kennwort wachtwoord wagwoord contrasena senha motdepasse passe clave pin
+    role roles permission permissions privilege privileges grant grants impersonate
+    otp mfa twofa totp apikey apikeys apitoken apitokens`),
+);
+/**
+ * The destructive verbs a person may let the scan fire with the per-target deep switch: they change or
+ * remove the owner's own records on their own target. Named explicitly, as a list to open, so that an
+ * unknown or foreign destructive word stays shut rather than being fired by mistake. Money and messaging
+ * verbs (refund, cancel-a-payment, settle, send) are not here: those are in REACHES_WORLD and never fired.
+ */
+const OWN_DESTRUCTIVE = new Set(
+  list(`delete remove destroy purge erase wipe deactivate disable suspend unsuspend terminate revoke unlink activate reactivate reset detach archive unarchive close reopen
+    loschen loesche loeschen entfernen verwijderen verwijder supprimer supprime effacer efface eliminar elimina borrar borra suprimir quitar excluir exclui apagar apaga deletar rimuovere rimuovi skrap verwyder uitvee
+    deaktivieren deactiveren deaktiveer desactiver desactive desactivar desativar disattivare sperren opschort sospendere sospendi suspendre widerrufen intrekken revoquer revocar revogar revocare herroep zurucksetzen zuruecksetzen restablecer redefinir reinitialiser ripristinare`),
+);
+export const ACTIVE_REASON = "its address says that it changes what an account is or may do, so an attack request goes there only with the deep switch of this target";
+
+export const REAL_WORLD_REASON = "its address says that it moves money, reaches a person or changes another system, so an attack request is never sent to it and the exposure is reported instead";
 
 export const ACTIVE_NEVER_REASON = "it is on the list of this target of addresses that no attack request goes to";
 
@@ -147,15 +174,42 @@ const under = (pathname: string, prefixes: string[] = []) =>
 /** Did a person open this path for signed-in attack requests? Then neither its name nor what its source sends keeps it shut. */
 export const activeMay = (path: string, rules: ActiveRules = {}): boolean => under(decodedPath(path).split("?")[0] ?? "", rules.may);
 
-/** Null: a signed-in attack request may go there. Only the path is read: what a parameter is called is what is tested. */
-export function activeRefusal(path: string, rules: ActiveRules = {}): string | null {
+const hits = (part: string, set: Set<string>) => readings(part).some((words) => words.some((word, i) => set.has(word) || set.has(word + (words[i + 1] ?? ""))));
+
+/** Does the name say the request reaches the real world (money, a person, another system)? The hard floor. */
+export function realWorldActive(path: string): string | null {
+  const [pathname = ""] = decodedPath(path).split("?");
+  return pathname.split("/").some((part) => hits(part, REACHES_WORLD)) ? REAL_WORLD_REASON : null;
+}
+
+/**
+ * A destructive change that the deep switch may fire: an own-system verb (delete, deactivate, revoke), and
+ * not one that ends the session or reaches the real world (those are a floor, handled before this). Only
+ * the path is read.
+ */
+export function openableChange(path: string): boolean {
+  const [pathname = ""] = decodedPath(path).split("?");
+  if (realWorldActive(path)) return false;
+  const parts = pathname.split("/");
+  if (parts.some((part) => readings(part).some(saysEnd))) return false;
+  return parts.some((part) => hits(part, OWN_DESTRUCTIVE));
+}
+
+/**
+ * Null: a signed-in attack request may go there. `deep`: the person turned on the per-target deep switch, so
+ * a route that only changes what their own account is or may do is opened too. Only the path is read: what a
+ * parameter is called is what is tested.
+ */
+export function activeRefusal(path: string, rules: ActiveRules = {}, deep = false): string | null {
   const [pathname = ""] = decodedPath(path).split("?");
   if (under(pathname, rules.never)) return ACTIVE_NEVER_REASON;
+  // The real world is a floor: no list and no switch opens it.
+  const world = realWorldActive(path);
+  if (world) return world;
   if (under(pathname, rules.may)) return null;
-  // `topUp` and `api-key` are one word written as two.
-  const says = (words: string[]) => words.some((word, i) => NEVER_ACTIVE.has(word) || NEVER_ACTIVE.has(word + (words[i + 1] ?? "")));
-  const named = pathname.split("/").some((part) => readings(part).some(says) || /(?:^|[^a-z0-9])2fa(?:$|[^a-z0-9])|two[-_]?factor/i.test(part));
-  if (named) return ACTIVE_REASON;
+  // `api-key` is one word written as two.
+  const named = pathname.split("/").some((part) => hits(part, OWN_POWER) || /(?:^|[^a-z0-9])2fa(?:$|[^a-z0-9])|two[-_]?factor/i.test(part));
+  if (named) return deep ? null : ACTIVE_REASON;
   // What an attack request leaves in the session as a language or a preference can make every later page of that session fail.
   return setsPreference(path) ? ACTIVE_PREFERENCE_REASON : null;
 }

@@ -196,7 +196,7 @@ export class CookieJar {
   }
 }
 
-const CHANGES_REASON = "it looks like it changes something";
+export const CHANGES_REASON = "it looks like it changes something";
 
 /**
  * Why a scan must not open this address, or null. An app that deletes on a plain GET link is broken,

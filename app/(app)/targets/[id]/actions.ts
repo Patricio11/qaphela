@@ -13,7 +13,7 @@ import { dockerHealth } from "@/lib/docker/client";
 import { saveIdentity } from "@/lib/identities/store";
 import { checkOwnership } from "@/lib/ownership/check";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
-import { saveActiveRules, setActiveSignedIn } from "@/lib/targets/active";
+import { saveActiveRules, setActiveDeep, setActiveSignedIn } from "@/lib/targets/active";
 import { addLabel, removeLabel } from "@/lib/targets/labels";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
 import { VaultError } from "@/lib/vault";
@@ -124,6 +124,18 @@ export async function setActiveSignedInAction(targetId: string, on: boolean): Pr
   try {
     if (!Id.safeParse(targetId).success || typeof on !== "boolean") return { ok: false, error: "No such target." };
     const result = await setActiveSignedIn(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
+    revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function setActiveDeepAction(targetId: string, on: boolean): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success || typeof on !== "boolean") return { ok: false, error: "No such target." };
+    const result = await setActiveDeep(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
     if (!result.ok) return result;
     revalidatePath(`/targets/${targetId}`);
     return { ok: true, value: undefined };

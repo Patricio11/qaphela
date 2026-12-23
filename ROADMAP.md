@@ -1394,6 +1394,16 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       What a program does cannot be read from the source, so the person reads the code and gives the
       reason; it is written to the audit log like every allowance. What removes, pays, sends a message
       or changes another system still cannot be allowed.
+- [x] **A per-target switch to fire destructive requests at the owner's own system** *(built 2026-12-23;
+      widens Rule 7's third exception)*. With attack requests allowed and the switch on, a Deep scan fires
+      its requests at routes that by their name delete a record or change a role, a permission or a password
+      of the test accounts, to test them (`activeDeep`, `openableChange` in the proxy; image `0.34.0`). A
+      hard floor holds whatever the person allowed: nothing whose name says it moves real money, reaches a
+      real person, or changes another system is ever sent (`realWorldActive`, `REACHES_WORLD`); the exposure
+      is reported instead. This also closed a gap where the per-route `may` list could open a money or
+      message route. The destructive set is a named allow-list, so an unknown or foreign destructive word
+      stays shut. Owner decided the split on 2026-12-23. Limit: foreign money nouns that are not verbs are
+      not all in the floor yet.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

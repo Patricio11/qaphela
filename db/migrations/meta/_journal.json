@@ -197,6 +197,13 @@
       "when": 1797932157321,
       "tag": "0027_active_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798055953684,
+      "tag": "0028_silky_vin_gonzales",
+      "breakpoints": true
     }
   ]
 }

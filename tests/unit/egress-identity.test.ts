@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { systemClock } from "@/lib/clock";
 import { createScanAuthority } from "@/scanner-images/egress-proxy/certs";
 import { CookieJar, findLoginForm, guardReason, visitorGuardReason, type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
-import { ACTIVE_NEVER_REASON, ACTIVE_PREFERENCE_REASON, ACTIVE_REASON, activeRefusal } from "@/scanner-images/egress-proxy/guard";
+import { ACTIVE_NEVER_REASON, ACTIVE_PREFERENCE_REASON, ACTIVE_REASON, activeRefusal, openableChange, REAL_WORLD_REASON } from "@/scanner-images/egress-proxy/guard";
 import { readActiveRules } from "@/lib/targets/active-rules";
 import { createEgressProxy, createSender, signInWay, type ProxyConfig, type ProxyLogEntry, type RecordedExchange } from "@/scanner-images/egress-proxy/proxy";
 import { testLedger } from "./write-setup";
@@ -260,10 +260,11 @@ describe("a signed-in identity", () => {
       expect((await ask(proxyPort, url(path), { method: "POST" })).status, path).toBe(403);
       expect(log.at(-1), path).toMatchObject({ decision: "deny", identity: "user A" });
     }
-    // The lists of the target: one name is opened, one harmless address is shut. What signs out stays shut whatever is written.
-    const ruled = createEgressProxy({ ...active, activeRules: { never: ["/me"], may: ["/payments", "/logout"] } }, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
+    // The lists of the target: a name is opened; a money name is the floor and stays shut even on the may list; signout stays shut.
+    const ruled = createEgressProxy({ ...active, activeRules: { never: ["/me"], may: ["/account/password", "/payments", "/logout"] } }, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
     const ruledPort = await listen(ruled);
-    expect((await ask(ruledPort, url("/payments/new"), { method: "POST" })).status).toBe(200);
+    expect((await ask(ruledPort, url("/account/password"), { method: "POST" })).status).toBe(200);
+    expect((await ask(ruledPort, url("/payments/new"), { method: "POST" })).status).toBe(403);
     expect((await ask(ruledPort, url("/me"), { method: "POST" })).status).toBe(403);
     expect((await ask(ruledPort, url("/me"))).status).not.toBe(403);
     expect((await ask(ruledPort, url("/logout"), { method: "POST" })).status).toBe(403);
@@ -299,6 +300,29 @@ describe("a signed-in identity", () => {
     expect((await ask(barePort, url("/me"), { method: "POST" })).status).toBe(403);
     expect(log.at(-1)?.reason).toContain("there is no ledger");
     bare.close();
+  });
+
+  it("fires a destructive change to the owner's own system with the deep switch, and never money or a person even then", async () => {
+    const session = open();
+    await session.start();
+    const ledger = testLedger();
+    const url = (path: string) => `http://localhost:${port}${path}`;
+    const deep: ProxyConfig = { ...config, activeSignedIn: true, activeDeep: true, methods: ["GET", "HEAD", "OPTIONS", "POST"] };
+    const proxy = createEgressProxy(deep, (entry) => log.push(entry), undefined, { session, gate: ledger.gate });
+    const proxyPort = await listen(proxy);
+    const before = got.length;
+    // Own-system destructive and account-power routes are fired and written down.
+    for (const path of ["/items/5/delete", "/users/3/deactivate", "/api/tokens/9/revoke", "/users/3/role", "/account/password"]) {
+      expect((await ask(proxyPort, url(path), { method: "POST" })).status, path).toBe(200);
+      expect(log.at(-1), path).toMatchObject({ decision: "allow", identity: "user A", change: expect.any(String) });
+    }
+    // The real-world floor holds even with the switch on, and signing out still stays shut.
+    for (const path of ["/orders/9/refund", "/payments/new", "/messages", "/invoice/7/send-email", "/api/webhooks", "/logout"]) {
+      expect((await ask(proxyPort, url(path), { method: "POST" })).status, path).toBe(403);
+      expect(log.at(-1), path).toMatchObject({ decision: "deny", identity: "user A" });
+    }
+    expect(got.length).toBe(before + 5);
+    proxy.close();
   });
 
   it("opens no address that looks like it changes something for a visitor either", async () => {
@@ -375,11 +399,24 @@ describe("a signed-in identity", () => {
 });
 
 describe("an attack request as a signed-in identity (level 2)", () => {
-  it("never goes where the address says that it pays, sends a message or changes what an account may do", () => {
-    for (const path of ["/payments/new", "/pay", "/checkout/confirm", "/api/v1/payouts", "/wallet/transfer", "/billing/topUp", "/account/password", "/users/3/role", "/admin/permissions/7", "/team/invite", "/messages", "/invoice/7/send-email", "/notify/all", "/settings/2fa", "/settings/two-factor", "/api/webhooks", "/profile/change%2Dpassword", "/Sms/Send", "/user/impersonate/4"])
-      expect(activeRefusal(path), path).toBe(ACTIVE_REASON);
+  it("never sends to an address that moves money, reaches a person or changes another system, whatever the person allows", () => {
+    for (const path of ["/payments/new", "/pay", "/checkout/confirm", "/api/v1/payouts", "/wallet/transfer", "/billing/topUp", "/team/invite", "/messages", "/invoice/7/send-email", "/notify/all", "/api/webhooks", "/Sms/Send", "/orders/9/refund", "/payment/void"])
+      expect(activeRefusal(path), path).toBe(REAL_WORLD_REASON);
+    // The deep switch and the may list do not open the real world.
+    expect(activeRefusal("/pay", {}, true)).toBe(REAL_WORLD_REASON);
+    expect(activeRefusal("/api/webhooks", { may: ["/api/webhooks"] })).toBe(REAL_WORLD_REASON);
     // Only the path is read: what a parameter is called is what is tested.
     for (const path of ["/", "/search", "/profile/update", "/orders/5/notes", "/reports/list?email=a%40b.test&password=x", "/products?sort=pay", "/pages/repayable", "/company/address"]) expect(activeRefusal(path), path).toBeNull();
+  });
+
+  it("changes what an account is or may do only with the deep switch, and never the real world even then", () => {
+    for (const path of ["/account/password", "/users/3/role", "/admin/permissions/7", "/settings/2fa", "/settings/two-factor", "/profile/change%2Dpassword", "/user/impersonate/4"]) {
+      expect(activeRefusal(path), path).toBe(ACTIVE_REASON);
+      expect(activeRefusal(path, {}, true), path).toBeNull();
+    }
+    // A destructive own-system change is held without the switch and fired with it; the real world is not.
+    for (const path of ["/items/5/delete", "/users/3/deactivate", "/api/tokens/9/revoke", "/account/suspend"]) expect(openableChange(path), path).toBe(true);
+    for (const path of ["/logout", "/orders/9/refund", "/payouts/8/cancel", "/invoice/send", "/account/settle"]) expect(openableChange(path), path).toBe(false);
   });
 
   it("keeps an attack request from an address that sets a language or a preference, until a person opens it by name", () => {
@@ -389,12 +426,12 @@ describe("an attack request as a signed-in identity (level 2)", () => {
   });
 
   it("goes by the two lists of a target, and a path is opened only as far as it is written", () => {
-    const rules = { never: ["/reports/export", "/payment/search/all/"], may: ["/payment/search", "/api/messages"] };
-    for (const path of ["/reports/export", "/reports/export/csv?x=1", "/payment/search/all", "/payment/search/all/now"]) expect(activeRefusal(path, rules), path).toBe(ACTIVE_NEVER_REASON);
-    for (const path of ["/payment/search", "/payment/search/by-date?from=1", "/api/messages/find", "/reports/exports"]) expect(activeRefusal(path, rules), path).toBeNull();
-    // Beside what was opened, the names decide as before.
-    for (const path of ["/payment/searches", "/payment/new", "/api/message", "/payments"]) expect(activeRefusal(path, rules), path).toBe(ACTIVE_REASON);
-    expect(activeRefusal("/payment/search", {})).toBe(ACTIVE_REASON);
+    const rules = { never: ["/reports/export", "/orders/search/all/"], may: ["/orders/search", "/api/notes"] };
+    for (const path of ["/reports/export", "/reports/export/csv?x=1", "/orders/search/all", "/orders/search/all/now"]) expect(activeRefusal(path, rules), path).toBe(ACTIVE_NEVER_REASON);
+    for (const path of ["/orders/search", "/orders/search/by-date?from=1", "/api/notes/find", "/reports/exports"]) expect(activeRefusal(path, rules), path).toBeNull();
+    // Beside what was opened, the names decide as before. A money or message name is the real-world floor.
+    for (const path of ["/payment/searches", "/payment/new", "/api/message", "/payments"]) expect(activeRefusal(path, rules), path).toBe(REAL_WORLD_REASON);
+    expect(activeRefusal("/payment/search", {})).toBe(REAL_WORLD_REASON);
   });
 
   it("reads the two lists as a person writes them, and opens nothing that signs out or deletes", () => {

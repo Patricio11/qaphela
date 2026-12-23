@@ -5,7 +5,7 @@ import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
 import { CheckContainmentButton, CheckList, ContainmentHelp } from "@/components/targets/containment";
-import { ActiveRulesForm, ActiveSignedInSwitch } from "@/components/targets/active-signed-in";
+import { ActiveDeepSwitch, ActiveRulesForm, ActiveSignedInSwitch } from "@/components/targets/active-signed-in";
 import { CheckOwnershipButton } from "@/components/targets/ownership";
 import { ScanButton } from "@/components/targets/scan-button";
 import { RemoveRouteLabelButton, RouteLabelForm } from "@/components/targets/route-labels";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { ownershipRequired, proofAsked } from "@/lib/ownership/check";
-import { ACTIVE_CONSENT } from "@/lib/targets/active";
+import { ACTIVE_CONSENT, DEEP_CONSENT } from "@/lib/targets/active";
 import { proofLine, proofNames, proofUrl } from "@/lib/ownership/proof";
 import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
@@ -226,6 +226,26 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             <div className="pt-3">
               <ActiveRulesForm targetId={target.id} never={target.activeRules?.never ?? []} may={target.activeRules?.may ?? []} />
             </div>
+            {target.activeSignedInAt ? (
+              <div className="mt-4 border-t border-line pt-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-2">
+                    <p>
+                      Test destructive routes:{" "}
+                      {target.activeDeepAt ? (
+                        <>
+                          <span className="font-medium text-sev-high">On</span> since <LocalTime iso={target.activeDeepAt.toISOString()} />.
+                        </>
+                      ) : (
+                        <span className="text-ink-2">Off. Routes that delete or change an account stay shut.</span>
+                      )}
+                    </p>
+                    <p className="text-ink-2">{DEEP_CONSENT}</p>
+                  </div>
+                  <ActiveDeepSwitch targetId={target.id} on={target.activeDeepAt !== null} told={DEEP_CONSENT} />
+                </div>
+              </div>
+            ) : null}
           </div>
         </Panel>
 

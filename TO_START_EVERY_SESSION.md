@@ -660,6 +660,15 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    that day: a person who proved that the target is theirs should not have to add rules all the time,
    so where a guard keeps pages from being read, loosen the guard before adding a list.
 
+   **A per-target switch to fire destructive requests, added 2026-12-23.** With attack requests allowed and
+   the switch on (`activeDeepAt` on the target, `activeDeep` in `ProxyConfig`), a Deep scan fires its requests
+   at routes that delete a record or change a role, a permission or a password of the test accounts. A hard
+   floor holds regardless of any switch or list: nothing whose name says it moves money, reaches a person or
+   changes another system is sent (`realWorldActive`/`REACHES_WORLD` in `guard.ts`); the exposure is reported
+   instead. The destructive set opened by the switch is a named allow-list (`OWN_DESTRUCTIVE`, `OWN_POWER`,
+   `openableChange`), so an unknown or foreign destructive word stays shut. The proxy image is
+   `qaphela/egress-proxy:0.34.0`.
+
 8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
    target, the start and end time, and the config. Re-running records a new scan and diffs it
    against the last, so you see what is new, what is gone and what remains.
