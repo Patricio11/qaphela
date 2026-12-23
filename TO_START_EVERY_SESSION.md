@@ -651,6 +651,15 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    step; PUT, DELETE and PATCH; everything outside the scope. Every such request is written down before
    it is sent. Whether the target is the person's own is asked where the platform asks it (Rule 1).
 
+   **What a person may allow on a visit, widened 2026-12-23.** A page whose source writes when it is
+   opened stays shut until a person allows that write for the place, with a reason, in the audit log.
+   A new or changed row could be allowed; now a program that the app starts can be too (`mayAllow` in
+   `lib/engine/source-changes.ts`), because the record pages of a real app were held shut by a script
+   minifier. What the program does cannot be read from the source: the person reads it. What removes,
+   pays, sends a message or changes another system still cannot be allowed. The owner's direction of
+   that day: a person who proved that the target is theirs should not have to add rules all the time,
+   so where a guard keeps pages from being read, loosen the guard before adding a list.
+
 8. **Reproducible.** Every scan records the tool images and digests, the profile, the exact
    target, the start and end time, and the config. Re-running records a new scan and diffs it
    against the last, so you see what is new, what is gone and what remains.

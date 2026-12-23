@@ -168,6 +168,21 @@ const turnedAway = (answer: Answer) =>
   !answer.blocked && ([401, 403, 404].includes(answer.status) || (answer.status >= 300 && answer.status < 400) || (ok(answer) && asksForPassword(answer.body)));
 /** How many identifiers of one list are followed for one account: enough to compare, and a long list is not walked. */
 const LISTED_EACH = 5;
+/** The last segment of a route that lists records, not one that names a single record. A list is filtered per account, so it is not owned. */
+const LIST_SEGMENT = /^(index|list|all|search|grid|browse|results?|export|feed|stream|dashboard)$/i;
+/** A real record identifier: a number, a uuid, a long hex, or a slug with a digit, never a bare word (which is a controller or section name). */
+const strongId = (id: Identifier) => id.kind !== "name" || /\d/.test(id.value);
+/**
+ * Does this route name one owned record, for the marker-less comparison? It must carry a strong identifier
+ * in its PATH (a record detail route does; a filtered list carries its filter in the query), and its last
+ * segment must not be a list or index word. This keeps a per-account list page (every merchant's own
+ * transactions at /{section}/index) from being mistaken for one merchant's private record.
+ */
+const ownableRecord = (candidate: { route: string; ids: Identifier[] }): boolean => {
+  const last = (candidate.route.split("?")[0] ?? "").split("/").filter(Boolean).at(-1) ?? "";
+  if (LIST_SEGMENT.test(last.replace(/^\{id\}$/, "")) || LIST_SEGMENT.test(last)) return false;
+  return candidate.ids.some((id) => id.where === "path" && strongId(id));
+};
 /** How many routes one note of a scan names. */
 const NOTED_ROUTES = 40;
 const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !route.changes && !looksLikeAction(route.template);
@@ -314,6 +329,8 @@ class Comparison {
   private add(request: ReadRequest, source: AccessRow["source"], extra: { by?: string | null; handed?: boolean; sourceFile?: string; variantOf?: string } = {}): Candidate | null {
     const url = new URL(request.url);
     url.hash = "";
+    // A crawl writes the brackets of a parameter name both ways, `Query[id]` and `Query%5Bid%5D`: one address, so one route.
+    url.search = url.search.replace(/%5B/gi, "[").replace(/%5D/gi, "]");
     // A masked value cannot be asked for again.
     if (url.origin !== this.base.origin || !this.input.inScope(url.toString()) || decodeUrl(url.search).includes("****")) return null;
     const clean = { url: url.toString(), headers: request.headers };
@@ -429,7 +446,9 @@ class Comparison {
 
     for (const owner of identities) for (const candidate of this.candidates.values()) if (candidate.owners.has(owner.id)) this.keep(candidate, owner.id);
     for (const { owner, candidate } of derived) if (candidate && candidate.answered.size === 0 && (await this.holdsOwn(owner, candidate))) this.keep(candidate, owner.id);
-    for (const candidate of this.candidates.values()) if (candidate.answered.size > 0) this.keep(candidate, "");
+    // Where the table is too small for all of them, an address that names a record comes before one that names none.
+    const answered = [...this.candidates.values()].filter((candidate) => candidate.answered.size > 0);
+    for (const candidate of [...answered.filter((c) => c.ids.length > 0), ...answered.filter((c) => c.ids.length === 0)]) this.keep(candidate, "");
     for (const route of input.source.filter(mayOpen)) {
       if (route.template.includes("{")) continue;
       const candidate = this.add({ url: this.base.origin + route.template, headers: {} }, "source", { sourceFile: route.file });
@@ -612,6 +631,8 @@ class Comparison {
       const owner = this.identities.find((s) => s.id === owners[0]);
       const from = sample.get(value);
       if (!owner || !from) continue;
+      // A bare word (a controller or section name) is no record identifier, so it is not followed as one.
+      if (/^[a-z]+$/i.test(value)) continue;
       const turn = `${from.route} ${owner.id}`;
       const n = followed.get(turn) ?? 0;
       if (n >= LISTED_EACH) continue;
@@ -631,6 +652,7 @@ class Comparison {
     for (const candidate of [...this.candidates.values()]) {
       if (this.requests >= MAX_REQUESTS) return;
       if (candidate.owners.size > 0 || candidate.structOwners.size > 0 || candidate.ids.length === 0) continue;
+      if (!ownableRecord(candidate)) continue;
       const linkedBy = this.identities.filter((s) => candidate.by.has(s.id));
       const owner = linkedBy.length === 1 ? linkedBy[0] : undefined;
       if (!owner) continue;
@@ -644,6 +666,8 @@ class Comparison {
   /** The owner gets a real record here, not the page any address gets, and it carries no private text of its own. */
   private async confirmStructural(owner: Subject & { id: string }, candidate: Candidate, basis: OwnershipBasis): Promise<void> {
     if (candidate.owners.size > 0 || candidate.structOwners.has(owner.id) || this.requests >= MAX_REQUESTS) return;
+    // Only a route that names one record is owned. A list or index page is filtered per account, not owned by one.
+    if (!ownableRecord(candidate)) return;
     const answer = await this.ask(owner, candidate);
     if (!ok(answer)) return;
     // A record that does carry the owner's private text belongs to the marker comparison above, not here.

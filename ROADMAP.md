@@ -1387,6 +1387,13 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       that made every later page answer 500; the session did not end, and an error of the server is
       taken as "says nothing". To report it, the last requests before a session starts to answer 500
       have to be sent again one by one, with a session that can be made again.
+- [x] **A person may allow a program that the app starts,** at the place they name *(decided with the
+      owner and built 2026-12-23; it widens what Rule 7 lets a person allow)*. On the local copy of the
+      payment portal the pages of transactions, payouts and users were never opened: their views
+      minify their own script with a program, and a started program could not be allowed by anybody.
+      What a program does cannot be read from the source, so the person reads the code and gives the
+      reason; it is written to the audit log like every allowance. What removes, pays, sends a message
+      or changes another system still cannot be allowed.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

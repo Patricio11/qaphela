@@ -208,6 +208,58 @@ describe("what the record engine does not treat as a cross-account read", () => 
   });
 });
 
+describe("a per-account list page is not one account's record", () => {
+  // The real false positive on the payment portal: /{section}/index list pages (transactions, payouts),
+  // filtered to the signed-in account's own organisation, were mistaken for one account's private record
+  // because a menu named the section as a slug and the two large HTML pages shared a template.
+  const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
+  const B: Subject = { id: "b", label: "user B", role: "user", markers: [], username: "b-user", checkUrl: "http://t.test/me" };
+  const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+  const page = (org: string) => `<!doctype html><html><head><title>Payments</title></head><body><nav>Dashboard Payments Payouts Reports Settings</nav><table><thead><tr><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody><tr><td>ref for org ${org}</td><td>100</td><td>paid</td></tr></tbody></table></body></html>`;
+  it("is not reported as a cross-account read, even if a menu named the section as a slug", async () => {
+    const result = await compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A, B],
+      // Both accounts reach the same section pages; only A reached the menu that names the sections.
+      reached: [
+        { by: "a", url: "http://t.test/api/menu", status: 200, contentType: "application/json", headers: {} },
+        { by: "a", url: "http://t.test/payments/index", status: 200, contentType: "text/html", headers: {} },
+        { by: "b", url: "http://t.test/payments/index", status: 200, contentType: "text/html", headers: {} },
+        { by: "a", url: "http://t.test/payouts/index", status: 200, contentType: "text/html", headers: {} },
+        { by: "b", url: "http://t.test/payouts/index", status: 200, contentType: "text/html", headers: {} },
+      ],
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => {
+        const path = new URL(url).pathname;
+        if (path === "/api/menu") return { status: 200, body: '{"items":[{"slug":"payments"},{"slug":"payouts"},{"slug":"reports"}]}', contentType: "application/json" };
+        if (path === "/payments/index" || path === "/payouts/index") return as === null ? { status: 302, body: "", contentType: "text/html" } : { status: 200, body: page(as), contentType: "text/html" };
+        return { status: 404, body: "<p>Nothing here</p>", contentType: "text/html" };
+      },
+    });
+    expect(result.findings.filter(({ draft }) => draft.ruleId === "access:object")).toEqual([]);
+    expect(result.findings).toEqual([]);
+  });
+});
+
+describe("one address that a crawl wrote in two ways", () => {
+  it("is one route, whether the brackets of a parameter name are encoded or not", async () => {
+    const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
+    const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+    const result = await compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A],
+      reached: ["/people?Query%5Bteam%5D=red", "/people?Query[team]=red"].map((path) => ({ by: "a", url: `http://t.test${path}`, status: 200, contentType: "text/html", headers: {} })),
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => (as === "a" && new URL(url).pathname === "/people" && new URL(url).searchParams.get("Query[team]") === "red" ? { status: 200, body: "<h1>The people of the red team</h1>", contentType: "text/html" } : { status: 404, body: "<p>Nothing here</p>", contentType: "text/html" }),
+    });
+    expect(result.rows.filter((row) => row.route.startsWith("/people")).length).toBe(1);
+  });
+});
+
 describe("a visitor who is sent to the sign-in page", () => {
   const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
   const B: Subject = { id: "b", label: "user B", role: "user", markers: [], username: "b-user", checkUrl: "http://t.test/me" };
