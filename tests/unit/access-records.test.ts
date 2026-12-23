@@ -1,0 +1,238 @@
+import type http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { type AccessInput, type AccessResult, compareAccess, type Reached, type Subject } from "@/lib/engine/access";
+import { fieldSet, listedIds, recordsLookAlike, shapeOf } from "@/lib/engine/access-parts";
+import { type IdentityConfig, IdentitySession } from "@/scanner-images/egress-proxy/identity";
+import { createEgressProxy, createSender, signInWay, DENIED_HEADER, type EgressServer, type ProxyConfig, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { testLedger } from "./write-setup";
+import { createRecordApp, RECORD_USERS } from "../fixtures/record-app.mjs";
+
+/**
+ * Record-level access control where the detail endpoints carry no profile text, so ownership has to be
+ * worked out from the scan (a list that named the id, or a link only one account's pages held) and
+ * never from a marker. The real fixture runs behind the real proxy with two identities signed in, as a
+ * scan would. The fixed copy must stay silent.
+ */
+
+const open: http.Server[] = [];
+afterEach(() => {
+  for (const server of open.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+/** The app, the real proxy in front of it with the two people signed in, and a small crawl as each of them. */
+async function setup(options: { fixed?: boolean } = {}) {
+  const probe = createRecordApp(0, options);
+  const port = await new Promise<number>((resolve) => probe.listen(0, "127.0.0.1", () => resolve((probe.address() as AddressInfo).port)));
+  open.push(probe);
+  const base = `http://localhost:${port}`;
+  const config: ProxyConfig = { allow: [{ host: "localhost", port }], hostMap: { localhost: "127.0.0.1" }, methods: ["GET", "HEAD", "OPTIONS"] };
+  const log: ProxyLogEntry[] = [];
+  const doors = new Map<string | null, EgressServer>([[null, createEgressProxy(config, (entry) => log.push(entry))]]);
+  const subjects: Subject[] = [{ id: null, label: "Signed out", role: "", markers: [] }];
+  for (const [name, user] of Object.entries(RECORD_USERS)) {
+    const identity: IdentityConfig = { id: name, label: `user ${name}`, origin: base, kind: "json", loginPath: "/api/login", usernameField: "email", passwordField: "password", username: name, checkPath: "/me", secret: user.password };
+    const session = new IdentitySession(identity, createSender(config, identity, () => {}, undefined, signInWay(identity, testLedger().gate)), () => 0);
+    await session.start();
+    doors.set(name, createEgressProxy(config, (entry) => log.push(entry), undefined, { session }));
+    // No private text: ownership must be worked out from the scan.
+    subjects.push({ id: name, label: identity.label, role: "user", markers: [], username: name, checkUrl: `${base}/me` });
+  }
+  const ask: AccessInput["ask"] = async (as, url, headers) => {
+    const got = await (doors.get(as) as EgressServer).ask(url, headers);
+    const denied = got.headers[DENIED_HEADER];
+    return { status: got.status, body: got.body, contentType: String(got.headers["content-type"] ?? ""), ...(denied ? { blocked: String(denied) } : {}) };
+  };
+
+  const reached: Reached[] = [];
+  for (const subject of subjects) {
+    const queue = ["/"];
+    const seen = new Set<string>();
+    for (let path = queue.shift(); path; path = queue.shift()) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      const answer = await ask(subject.id, base + path, {});
+      reached.push({ by: subject.id, url: base + path, status: answer.status, contentType: answer.contentType, headers: {} });
+      for (const [, href = ""] of answer.body.matchAll(/href="([^"]+)"/g)) queue.push(href);
+    }
+  }
+  const compare = (over: Partial<AccessInput> = {}) => compareAccess({ baseUrl: `${base}/`, subjects, reached, source: [], rules: [], inScope: (url) => url.startsWith(base), ask, ...over });
+  return { app: probe, base, subjects, reached, ask, compare, log };
+}
+
+const found = (result: AccessResult) =>
+  [...new Set(result.findings.map(({ draft }) => `${draft.ruleId} ${new URL(draft.location.value).pathname.replace(/\d{2,}/g, "{id}")}`))].sort();
+
+describe("the record engine on the vulnerable copy", () => {
+  it("proves a cross-account read where no private text is in the answer, and finds the sequential ids", async () => {
+    const { app, compare, log } = await setup();
+    const result = await compare();
+    expect(found(result)).toEqual(["access:object /api/cards/{id}", "access:object /api/orders/{id}", "access:sequential-id /api/orders/{id}"]);
+    // The owner was worked out, not proven by a marker, so the object reads are medium confidence and not verified.
+    const objects = result.findings.filter(({ draft }) => draft.ruleId === "access:object");
+    expect(objects.length).toBeGreaterThanOrEqual(2);
+    for (const { draft } of objects) {
+      expect(draft).toMatchObject({ severity: "medium", confidence: "medium" });
+      expect(draft.verification).toBeUndefined();
+    }
+    expect(objects.find(({ draft }) => draft.location.value.includes("/orders/"))?.draft.description).toContain("listed only in");
+    expect(objects.find(({ draft }) => draft.location.value.includes("/cards/"))?.draft.description).toContain("pages linked to it");
+
+    // The sequential finding is a low amplifier with the adjacent read as evidence.
+    const seq = result.findings.find(({ draft }) => draft.ruleId === "access:sequential-id")?.draft;
+    expect(seq).toMatchObject({ severity: "low", cwe: "CWE-639" });
+    expect(seq?.description).toContain("sequential numbers");
+
+    // Records were compared without a marker, so the count is no longer zero.
+    expect(result.structuralCompared).toBeGreaterThanOrEqual(2);
+    expect(result.sequential).toBe(1);
+    // Nothing read the real customer's record, and no request was anything but a read.
+    expect(app.planted.strangerReads).toBe(0);
+    expect(log.every((entry) => entry.method === "GET")).toBe(true);
+  });
+
+  it("keeps only field names and the masked shape as evidence, never a value of the record", async () => {
+    const { compare } = await setup();
+    const { findings } = await compare();
+    const everything = JSON.stringify(findings);
+    for (const value of ["visa", "paid", "active", "120", "USD"]) expect(everything).not.toContain(value);
+    const card = findings.find(({ draft }) => draft.location.value.includes("/cards/"))?.draft;
+    const response = card?.evidence.kind === "http" ? card.evidence.response : "";
+    expect(response).toContain("card");
+    expect(response).toContain("brand");
+    expect(response).toContain("No value of the record was stored");
+  });
+});
+
+describe("the record engine on the fixed copy", () => {
+  it("reports nothing, and still compares the records it worked out", async () => {
+    const { app, compare } = await setup({ fixed: true });
+    const result = await compare();
+    expect(result.findings).toEqual([]);
+    expect(result.structuralCompared).toBeGreaterThanOrEqual(2);
+    expect(result.sequential).toBe(0);
+    expect(app.planted.strangerReads).toBe(0);
+  });
+});
+
+describe("the parts for ownership without a private text", () => {
+  it("reads the identifiers a list names, and keeps no other value", () => {
+    const body = '{"orders":[{"id":5001,"amount":120,"status":"open"},{"id":5002,"ref":"ab-9"}],"page":1}';
+    expect(listedIds(body).map((one) => `${one.value} ${one.kind}`).sort()).toEqual(["5001 integer", "5002 integer", "ab-9 name"]);
+    expect(listedIds("<html>not json</html>")).toEqual([]);
+    // A field that only ends in the letters is no identifier.
+    expect(listedIds('{"rows":[{"order_id":7,"paid":120,"valid":1,"void":0,"userId":4412}]}').map((one) => one.value).sort()).toEqual(["4412", "7"]);
+  });
+  it("keeps the shape and field names of an answer, and no value", () => {
+    const { text, fields } = shapeOf('{"id":5001,"amount":120,"customer":{"name":"Dana Reef","city":"Quay"},"tags":["a","b","c"]}');
+    expect(fields).toEqual(["id", "amount", "customer", "customer.name", "customer.city", "tags"]);
+    expect(text).not.toMatch(/Dana|Reef|Quay|120|5001/);
+    expect(text).toContain("more, not kept");
+    expect(shapeOf("<p>hello</p>").fields).toEqual([]);
+    expect(shapeOf('{"refunded":true}').text).not.toContain("true");
+  });
+  it("says two answers are the same kind of record by their fields, and different records by their wording", () => {
+    expect(recordsLookAlike('{"id":1,"amount":5,"status":"paid"}', '{"id":2,"amount":9,"status":"open"}')).toBe(true);
+    expect(recordsLookAlike('{"id":1,"amount":5}', '{"error":"not found"}')).toBe(false);
+    expect(recordsLookAlike("<h1>Order 1</h1><p>paid</p>", "<h1>Order 2</h1><p>paid</p>")).toBe(true);
+    expect(recordsLookAlike("<h1>Order</h1>", "<p>This file is not yours</p>")).toBe(false);
+    expect(fieldSet('{"a":1,"b":2}')).toEqual(["a", "b"]);
+  });
+});
+
+describe("what the record engine does not treat as a cross-account read", () => {
+  const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
+  const B: Subject = { id: "b", label: "user B", role: "user", markers: [], username: "b-user", checkUrl: "http://t.test/me" };
+  const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+  const RECORD = '{"id":%,"amount":0,"status":"x"}';
+  const run = (answer: (as: string | null, path: string) => string | { status: number; body?: string }) => {
+    return compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A, B],
+      // A's list names order 10; the dashboard links to A's card 20.
+      reached: [
+        { by: "a", url: "http://t.test/api/orders", status: 200, contentType: "application/json", headers: {} },
+        { by: "b", url: "http://t.test/api/orders", status: 200, contentType: "application/json", headers: {} },
+        { by: "a", url: "http://t.test/api/cards/20", status: 200, contentType: "application/json", headers: {} },
+      ],
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => {
+        const got = answer(as, new URL(url).pathname);
+        return typeof got === "string" ? { status: 200, body: got, contentType: "application/json" } : { status: got.status, body: got.body ?? "", contentType: "application/json" };
+      },
+    });
+  };
+  const orderList = (id: number) => `{"orders":[{"id":${id}}]}`;
+  const record = (id: string) => RECORD.replace("%", id);
+
+  it("is a detail whose identifier is in more than one account's list: ownership is not exclusive, so nothing is claimed", async () => {
+    const result = await run((as, path) => {
+      // Order 10 is in both lists, so it belongs to no one account. Everyone can read it, but that is not proof of a leak.
+      if (path === "/api/orders") return `{"orders":[{"id":10},{"id":${as === "a" ? 11 : 12}}]}`;
+      if (/^\/api\/orders\/(10|11|12)$/.test(path)) return record(path.split("/").at(-1) ?? "");
+      return { status: 404, body: '{"error":"no"}' };
+    });
+    expect(result.findings.filter(({ draft }) => draft.location.value.includes("/orders/10")).length).toBe(0);
+  });
+
+  it("is a detail refused to the other account: the check holds", async () => {
+    const result = await run((as, path) => {
+      if (path === "/api/orders") return as === "a" ? orderList(10) : orderList(11);
+      if (path === "/api/orders/10") return as === "a" ? record("10") : { status: 403, body: '{"error":"no"}' };
+      return { status: 404, body: '{"error":"no"}' };
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.structuralCompared).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is a detail refused with a page that answers 200: no read, and no sequential identifier either", async () => {
+    const records: Record<string, string> = { "10": '{"id":10,"amount":5,"state":"paid","currency":"USD"}', "11": '{"id":11,"amount":9,"state":"shipped","currency":"EUR"}' };
+    const result = await run((as, path) => {
+      if (as === null) return { status: 401 };
+      if (path === "/api/orders") return orderList(as === "a" ? 10 : 11);
+      const id = path.split("/").at(-1) ?? "";
+      if (!path.startsWith("/api/orders/") || !records[id]) return { status: 404, body: '{"error":"no"}' };
+      return (id === "10") === (as === "a") ? (records[id] as string) : '{"message":"This order belongs to another account"}';
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.sequential).toBe(0);
+  });
+});
+
+describe("a visitor who is sent to the sign-in page", () => {
+  const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
+  const B: Subject = { id: "b", label: "user B", role: "user", markers: [], username: "b-user", checkUrl: "http://t.test/me" };
+  const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+  const cards: Record<string, string> = { "20": '{"card":20,"brand":"visa","state":"active"}', "31": '{"card":31,"brand":"mastercard","state":"frozen"}' };
+  const run = (visitor: { status: number; body?: string }) =>
+    compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A, B],
+      reached: [
+        { by: "a", url: "http://t.test/api/cards/20", status: 200, contentType: "application/json", headers: {} },
+        { by: "b", url: "http://t.test/api/cards/31", status: 200, contentType: "application/json", headers: {} },
+      ],
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => {
+        const id = new URL(url).pathname.split("/").at(-1) ?? "";
+        if (as === null) return { status: visitor.status, body: visitor.body ?? "", contentType: "text/html" };
+        return cards[id] ? { status: 200, body: cards[id] as string, contentType: "application/json" } : { status: 404, body: '{"error":"no"}', contentType: "application/json" };
+      },
+    });
+
+  it("counts as refused when the answer is a redirect, so a record any account can read is found", async () => {
+    const result = await run({ status: 302 });
+    expect(result.findings.map(({ draft }) => draft.ruleId)).toEqual(["access:object", "access:object"]);
+  });
+  it("counts as refused when the answer is a page that asks for a password", async () => {
+    const result = await run({ status: 200, body: '<form><input name="u"><input type="password" name="p"></form>' });
+    expect(result.findings.map(({ draft }) => draft.ruleId)).toEqual(["access:object", "access:object"]);
+  });
+});

@@ -1,5 +1,5 @@
-import { functionDraft, identifierDraft, leakDraft, type LeakKind, sharedDraft } from "./access-findings";
-import { asksForPassword, collectionOf, decodeUrl, holdsId, ID_HEADER, type Identifier, identifiers, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, routeOf, similarity, variantsOf } from "./access-parts";
+import { functionDraft, identifierDraft, leakDraft, type LeakKind, type OwnershipBasis, sequentialDraft, sharedDraft, structuralDraft, type TestedRequest } from "./access-findings";
+import { asksForPassword, collectionOf, decodeUrl, fieldSet, holdsId, ID_HEADER, type Identifier, identifiers, listedIds, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, recordsLookAlike, routeOf, similarity, variantsOf } from "./access-parts";
 import { isAdminRoute, isElevated, type Likely, mayBeMeant, standing, whyMeant } from "./roles";
 import { looksLikeAction, matchesTemplate, type SourceRoute } from "./routes";
 import type { ObservationDraft } from "./types";
@@ -113,6 +113,10 @@ export interface AccessResult {
   requests: number;
   /** Records that were asked for by somebody other than their owner. */
   recordsCompared: number;
+  /** Records whose owner was worked out without a private text, then compared across accounts. */
+  structuralCompared: number;
+  /** Routes found to use guessable sequential identifiers with an adjacent record reachable across accounts. */
+  sequential: number;
   /** Private texts that reached an account without a role, so that only a person can say whether it may. */
   waiting: number;
   /** Addresses that gave an account its own private text. For the test of the second sign-in step. Held in memory only. */
@@ -143,6 +147,12 @@ interface Candidate extends ReadRequest {
   by: Set<string | null>;
   /** The identities whose own marker it returned to them, with those markers. */
   owners: Map<string, string[]>;
+  /**
+   * Identities whose record this is, worked out without a private text: from a list that named the
+   * identifier, or from a link only that identity's pages held with a visitor refused. The owner's own
+   * answer is kept in memory (for the length of the scan) to compare shapes; no value is stored.
+   */
+  structOwners: Map<string, { body: string; fields: string[]; basis: OwnershipBasis }>;
   /** The route it is another road to. */
   variantOf?: string;
 }
@@ -150,6 +160,14 @@ interface Candidate extends ReadRequest {
 const UNASKED: Answer = { status: 0, body: "", contentType: "" };
 const READABLE = /html|json|xml|text\/(plain|csv)|^$/i;
 const ok = (answer: Answer) => !answer.blocked && answer.status >= 200 && answer.status < 300;
+/**
+ * A reader was turned away: refused, told there is nothing, sent elsewhere (to a sign-in page, as most
+ * apps with pages do to a visitor), or given a page that asks for a password.
+ */
+const turnedAway = (answer: Answer) =>
+  !answer.blocked && ([401, 403, 404].includes(answer.status) || (answer.status >= 300 && answer.status < 400) || (ok(answer) && asksForPassword(answer.body)));
+/** How many identifiers of one list are followed for one account: enough to compare, and a long list is not walked. */
+const LISTED_EACH = 5;
 const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !route.changes && !looksLikeAction(route.template);
 const rowName = (route: SourceRoute) => route.template.replace(/\{[^}]*\}/g, "{id}");
 
@@ -167,6 +185,8 @@ class Comparison {
   private readonly denied = new Set<string>();
   private requests = 0;
   private recordsCompared = 0;
+  private structuralCompared = 0;
+  private sequential = 0;
   private ended = new Set<string>();
   private readonly answers = new Map<string, Promise<Answer>>();
   /** Values that name a record though they read as a word. */
@@ -182,8 +202,14 @@ class Comparison {
   private readonly findings: AccessResult["findings"] = [];
   /** Addresses that give every reader what an address that does not exist gives. */
   private readonly empty: string[] = [];
-  /** The finding and status a cell led to, by "route subject". */
-  private readonly leaks = new Map<string, { finding: string; status: number }>();
+  /** The finding and status a cell led to, by "route subject". `detail` overrides the cell sentence. */
+  private readonly leaks = new Map<string, { finding: string; status: number; detail?: string }>();
+  /** Routes where a private text or a person's rule already proved an access finding: the headline is there, so the sequential amplifier is not repeated. */
+  private readonly markerRoutes = new Set<string>();
+  /** Routes where a record whose owner was worked out was read by another: only there does a worked-out owner count for the sequential amplifier. */
+  private readonly structuralRoutes = new Set<string>();
+  /** Candidates whose owner was worked out without a private text, to compare across accounts. */
+  private readonly structuralOwned: Candidate[] = [];
   /** Records that a reader opened by naming them, though they are not theirs. */
   private readonly opened: { candidate: Candidate; owner: Subject; viewer: Subject; id: Identifier }[] = [];
 
@@ -197,15 +223,20 @@ class Comparison {
     await this.chooseMarkers();
     await this.collect();
     await this.compareRecords();
+    await this.inferStructuralOwners();
+    await this.compareStructural();
+    await this.sequentialIds();
     const rows = await this.table();
     await this.handedOut();
     const { notes, ended } = this;
+    if (this.structuralCompared > 0) notes.push(`${this.structuralCompared} record(s) whose owner carries no private text were worked out from the scan and compared across accounts.`);
+    if (this.sequential > 0) notes.push(`${this.sequential} route(s) use guessable sequential identifiers where an adjacent record was reachable across accounts. The identifier of one and the next were tested, never a range.`);
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
     if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
     if (this.requests >= MAX_REQUESTS) notes.push(`This step stops at ${MAX_REQUESTS} requests and reached that. What was not asked is marked Not tested.`);
     if (ended.size > 0) notes.push(`${this.identities.filter((s) => ended.has(s.id)).map((s) => s.label).join(", ")} lost its session on the way. What was not asked after that is marked Not tested.`);
-    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
+    return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, structuralCompared: this.structuralCompared, sequential: this.sequential, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
   }
 
   /** Plain addresses only: one that needs a header of its own says nothing without it. */
@@ -280,7 +311,7 @@ class Comparison {
     let candidate = this.candidates.get(key);
     if (!candidate) {
       const file = extra.sourceFile ?? this.input.source.find((s) => matchesTemplate(s.template, url.pathname + url.search))?.file ?? null;
-      candidate = { ...clean, key, route: "", ids: [], source, sourceFile: file, answered: new Set(), by: new Set(), owners: new Map(), variantOf: extra.variantOf };
+      candidate = { ...clean, key, route: "", ids: [], source, sourceFile: file, answered: new Set(), by: new Set(), owners: new Map(), structOwners: new Map(), variantOf: extra.variantOf };
       this.describe(candidate);
       this.candidates.set(key, candidate);
     }
@@ -477,6 +508,7 @@ class Comparison {
         if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: first.status });
         this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
         const id = candidate.ids.at(-1);
+        this.markerRoutes.add(candidate.route);
         if (kind === "object" && id) this.opened.push({ candidate, owner, viewer, id });
       };
       if (rule === null && mayBeMeant(viewer, owner)) {
@@ -528,6 +560,227 @@ class Comparison {
     }
   }
 
+  // ---------------------------------------------------------------- ownership without a private text
+
+  /**
+   * Work out whose a record is when its answer carries no private text (the common case on real detail
+   * endpoints, which return record fields without repeating the owner's email or organisation name):
+   * from a list that named its identifier, and from a link that only one identity's pages held. Records
+   * that do carry a private text are left to the marker comparison above.
+   */
+  private async inferStructuralOwners(): Promise<void> {
+    if (this.requests >= MAX_REQUESTS) return;
+    await this.ownersFromLists();
+    await this.ownersFromCrawl();
+  }
+
+  /** A record's owner is the one identity whose list named its identifier, and no other account's and no visitor's. */
+  private async ownersFromLists(): Promise<void> {
+    const listedBy = new Map<string, Set<string | null>>();
+    const sample = new Map<string, Candidate>();
+    const lists = [...this.candidates.values()].filter((c) => c.ids.length === 0).slice(0, 40);
+    for (const candidate of lists) {
+      for (const subject of this.input.subjects) {
+        const cached = this.answers.get(`${subject.id ?? ""} ${this.keyOf(candidate)}`);
+        const answer = cached ? await cached : candidate.answered.has(subject.id) ? await this.ask(subject, candidate) : null;
+        if (!answer || !ok(answer)) continue;
+        for (const { value } of listedIds(answer.body)) {
+          listedBy.set(value, (listedBy.get(value) ?? new Set<string | null>()).add(subject.id));
+          if (subject.id !== null && !sample.has(value)) sample.set(value, candidate);
+        }
+      }
+    }
+    // Identifiers a detail route was already found for in the crawl: those are handled by the crawl and
+    // marker comparisons. Fabricating a child of the list route for them would ask for a route that is
+    // not there (a notice board whose entries name a locker is not a board/{locker} endpoint).
+    const crawled = new Set([...this.candidates.values()].flatMap((c) => c.ids.map((id) => id.value)));
+    const followed = new Map<string, number>();
+    for (const [value, by] of listedBy) {
+      if (this.requests >= MAX_REQUESTS) return;
+      const owners = [...by].filter((id): id is string => id !== null);
+      if (by.has(null) || owners.length !== 1 || crawled.has(value)) continue;
+      const owner = this.identities.find((s) => s.id === owners[0]);
+      const from = sample.get(value);
+      if (!owner || !from) continue;
+      const turn = `${from.route} ${owner.id}`;
+      const n = followed.get(turn) ?? 0;
+      if (n >= LISTED_EACH) continue;
+      followed.set(turn, n + 1);
+      this.names.add(value);
+      const url = new URL(from.url);
+      url.search = "";
+      const detail = this.add({ url: `${url.origin}${url.pathname.replace(/\/$/, "")}/${encodeURIComponent(value)}`, headers: {} }, "derived", { sourceFile: from.sourceFile ?? undefined });
+      if (detail) await this.confirmStructural(owner, detail, "list");
+    }
+  }
+
+  /** A record's owner is the one identity whose pages linked to it, when the owner is given it and a visitor is refused. */
+  private async ownersFromCrawl(): Promise<void> {
+    const nobody = this.input.subjects.find((s) => s.id === null);
+    if (!nobody) return;
+    for (const candidate of [...this.candidates.values()]) {
+      if (this.requests >= MAX_REQUESTS) return;
+      if (candidate.owners.size > 0 || candidate.structOwners.size > 0 || candidate.ids.length === 0) continue;
+      const linkedBy = this.identities.filter((s) => candidate.by.has(s.id));
+      const owner = linkedBy.length === 1 ? linkedBy[0] : undefined;
+      if (!owner) continue;
+      if (!ok(await this.ask(owner, candidate))) continue;
+      const visitor = await this.ask(nobody, candidate);
+      if (!turnedAway(visitor)) continue;
+      await this.confirmStructural(owner, candidate, "crawl");
+    }
+  }
+
+  /** The owner gets a real record here, not the page any address gets, and it carries no private text of its own. */
+  private async confirmStructural(owner: Subject & { id: string }, candidate: Candidate, basis: OwnershipBasis): Promise<void> {
+    if (candidate.owners.size > 0 || candidate.structOwners.has(owner.id) || this.requests >= MAX_REQUESTS) return;
+    const answer = await this.ask(owner, candidate);
+    if (!ok(answer)) return;
+    // A record that does carry the owner's private text belongs to the marker comparison above, not here.
+    if (markersIn(answer.body, this.markersOf(owner)).length > 0) return;
+    const control = await this.ask(owner, missingRequest(candidate, candidate.ids));
+    if (control.blocked || (ok(control) && recordsLookAlike(answer.body, control.body))) return;
+    candidate.structOwners.set(owner.id, { body: answer.body, fields: fieldSet(answer.body), basis });
+    if (!this.structuralOwned.includes(candidate)) this.structuralOwned.push(candidate);
+  }
+
+  /**
+   * A route is generic, not per-owner, when two accounts' own records at it read almost the same once
+   * numbers are set aside: a sub-resource for everybody (opening hours, a status page) that only echoes
+   * the identifier it was asked for. Such a route is not an ownership signal, so nothing is claimed.
+   */
+  private skipStructural(group: { ownerId: string; ref: { body: string; basis: OwnershipBasis } }[]): boolean {
+    const byOwner = new Map<string, string>();
+    for (const one of group) if (!byOwner.has(one.ownerId)) byOwner.set(one.ownerId, one.ref.body);
+    const bodies = [...byOwner.values()];
+    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) if (similarity(bodies[i] as string, bodies[j] as string) >= 0.9) return true;
+    // One account's record cannot be told apart from a shared page unless a list named it exclusively.
+    return byOwner.size < 2 && !group.some((one) => one.ref.basis === "list");
+  }
+
+  /** Ask every other account and a visitor for a record whose owner carries no private text, and report a cross-account read. */
+  private async compareStructural(): Promise<void> {
+    const groups = new Map<string, Candidate[]>();
+    for (const candidate of this.structuralOwned) if (candidate.owners.size === 0) groups.set(candidate.route, [...(groups.get(candidate.route) ?? []), candidate]);
+    for (const group of groups.values()) {
+      const owned = group.flatMap((c) => [...c.structOwners].map(([ownerId, ref]) => ({ ownerId, ref })));
+      if (this.skipStructural(owned)) continue;
+      for (const candidate of group) {
+        for (const [ownerId, ref] of candidate.structOwners) {
+          const owner = this.identities.find((s) => s.id === ownerId);
+          if (!owner) continue;
+          // Is the owner's own answer stable? A shape that comes and goes proves nothing.
+          const again = await this.askAgain(owner, candidate);
+          if (!ok(again) || !recordsLookAlike(again.body, ref.body)) {
+            this.unstable.add(candidate.route);
+            continue;
+          }
+          this.structuralCompared++;
+          this.recordsCompared++;
+          const controls = new Map<string | null, Answer>();
+          const reads = async (viewer: Subject): Promise<Answer | null> => {
+            const first = await this.ask(viewer, candidate);
+            if (first.blocked || !ok(first) || !recordsLookAlike(first.body, ref.body)) return null;
+            const seen = controls.get(viewer.id) ?? (await this.ask(viewer, missingRequest(candidate, candidate.ids)));
+            controls.set(viewer.id, seen);
+            if (seen.blocked || (ok(seen) && recordsLookAlike(seen.body, first.body))) return null;
+            // Once can be a race. It has to happen again.
+            const second = await this.askAgain(viewer, candidate);
+            return ok(second) && recordsLookAlike(second.body, ref.body) ? first : null;
+          };
+          const nobody = this.input.subjects.find((s) => s.id === null);
+          const visitorReads = nobody ? await reads(nobody) : null;
+          for (const viewer of this.input.subjects) {
+            if (viewer.id === ownerId || this.samePerson.has(`${ownerId} ${viewer.id}`)) continue;
+            const rule = this.ruleFor(candidate.route, viewer.id);
+            if (rule === "allow") continue;
+            if (viewer.id === null) {
+              if (visitorReads) this.reportStructural(candidate, owner, viewer, visitorReads, ref.basis, false);
+              continue;
+            }
+            // A signed-in reader proves a cross-account read only where a visitor cannot read it too (else it is public).
+            if (visitorReads || (rule === null && mayBeMeant(viewer, owner))) continue;
+            const got = await reads(viewer);
+            if (got) this.reportStructural(candidate, owner, viewer, got, ref.basis, true);
+          }
+        }
+      }
+    }
+  }
+
+  private reportStructural(candidate: Candidate, owner: Subject, viewer: Subject, answer: Answer, basis: OwnershipBasis, visitorRefused: boolean): void {
+    const request: TestedRequest = { url: candidate.url, headers: candidate.headers, route: candidate.route, ids: candidate.ids };
+    const draft = structuralDraft({ request, owner, viewer, answer, basis, visitorRefused });
+    const cell = `${candidate.route} ${viewer.id}`;
+    if (!this.leaks.has(cell)) this.leaks.set(cell, { finding: draft.fingerprint, status: answer.status, detail: "It was given a record of another account, worked out without a private text." });
+    this.findings.push({ draft, as: viewer.id === null ? null : viewer.label });
+    this.structuralRoutes.add(candidate.route);
+  }
+
+  // ---------------------------------------------------------------- sequential identifiers
+
+  /**
+   * Where a record route numbers its records sequentially and an adjacent identifier (one less or one
+   * more than a test account's own) is reachable across accounts, report it as a low amplifier. Only
+   * identifiers already known to belong to a test identity are probed, never a range and never a
+   * stranger's record. A route whose private-text object leak is already the headline is left to it.
+   */
+  private async sequentialIds(): Promise<void> {
+    const owned = new Map<string, { value: number; ownerId: string; candidate: Candidate }[]>();
+    for (const candidate of new Set<Candidate>([...this.candidates.values(), ...this.structuralOwned])) {
+      if (this.markerRoutes.has(candidate.route)) continue;
+      const last = candidate.ids.at(-1);
+      if (!last || last.kind !== "integer") continue;
+      const value = Number(last.value);
+      if (!Number.isSafeInteger(value)) continue;
+      // A worked-out owner counts only where the comparison held: a route taken as shared, or one where nothing was read, says nothing here.
+      const owners = [...new Set([...candidate.owners.keys(), ...(this.structuralRoutes.has(candidate.route) ? candidate.structOwners.keys() : [])])];
+      if (owners.length === 0) continue;
+      const list = owned.get(candidate.route) ?? [];
+      for (const ownerId of owners) list.push({ value, ownerId, candidate });
+      owned.set(candidate.route, list);
+    }
+    const nobody = this.input.subjects.find((s) => s.id === null);
+    for (const entries of owned.values()) {
+      if (this.requests >= MAX_REQUESTS) break;
+      // Two accounts that a person said may read here, or that are one person, or of which one stands above the other, prove nothing.
+      const may = (readerId: string, ownerId: string, route: string) => {
+        const [one, other] = [this.identities.find((s) => s.id === readerId), this.identities.find((s) => s.id === ownerId)];
+        if (!one || !other || this.samePerson.has(`${ownerId} ${readerId}`)) return true;
+        const rule = this.ruleFor(route, readerId);
+        return rule === "allow" || (rule === null && mayBeMeant(one, other));
+      };
+      const pair = entries.flatMap((a) => entries.filter((b) => b.ownerId !== a.ownerId && Math.abs(b.value - a.value) === 1 && !may(a.ownerId, b.ownerId, b.candidate.route)).map((b) => ({ a, b }))).at(0);
+      const reader = pair ? this.identities.find((s) => s.id === pair.a.ownerId) : undefined;
+      const owner = pair ? this.identities.find((s) => s.id === pair.b.ownerId) : undefined;
+      if (!pair || !reader || !owner) continue;
+      // `reader` holds its own record; the neighbour belongs to another account, so `reader` is "another identity" for it.
+      const probe = pair.b.candidate;
+      // What the owner is given there: a reader has to be given the same kind of record, not a page that says no.
+      const own = await this.ask(owner, probe);
+      if (!ok(own)) continue;
+      const got = await this.adjacentRead(reader, probe, own.body);
+      const visitorGot = nobody && this.ruleFor(probe.route, null) !== "allow" ? await this.adjacentRead(nobody, probe, own.body) : null;
+      if (!got && !visitorGot) continue;
+      const who = got ? reader : (nobody as Subject);
+      const answer = (got ?? visitorGot) as Answer;
+      const request: TestedRequest = { url: probe.url, headers: probe.headers, route: probe.route, ids: probe.ids };
+      this.findings.push({ draft: sequentialDraft({ request, owner, reader: who, answer, visitorToo: visitorGot !== null }), as: who.id === null ? null : who.label });
+      this.sequential++;
+    }
+  }
+
+  /** A reader opened an adjacent record it does not own: a real record, not the page any address gets, and stable. */
+  private async adjacentRead(viewer: Subject, candidate: Candidate, own: string): Promise<Answer | null> {
+    if (this.requests >= MAX_REQUESTS) return null;
+    const first = await this.ask(viewer, candidate);
+    if (first.blocked || !ok(first) || !recordsLookAlike(first.body, own)) return null;
+    const control = await this.ask(viewer, missingRequest(candidate, candidate.ids));
+    if (control.blocked || (ok(control) && recordsLookAlike(control.body, first.body))) return null;
+    const second = await this.askAgain(viewer, candidate);
+    return ok(second) && recordsLookAlike(second.body, first.body) ? first : null;
+  }
+
   // ---------------------------------------------------------------- the table
 
   private async table(): Promise<AccessRow[]> {
@@ -568,7 +821,7 @@ class Comparison {
     const confirmed = this.ruleFor(route, viewer.id);
     const cell = { subject: viewer.id, label: viewer.label, confirmed, proposed: this.propose(viewer, group), finding: null };
     const leak = this.leaks.get(`${route} ${viewer.id}`);
-    if (leak) return { ...cell, outcome: "allowed", status: leak.status, detail: "It was given another account's private text.", foreign: true, finding: leak.finding };
+    if (leak) return { ...cell, outcome: "allowed", status: leak.status, detail: leak.detail ?? "It was given another account's private text.", foreign: true, finding: leak.finding };
     const others = group.filter((c) => this.ownedByAnother(c, viewer));
     if (others.length > 0) {
       const judged = await this.judgeRecords(viewer, others);

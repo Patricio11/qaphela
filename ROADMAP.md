@@ -351,6 +351,17 @@ sets Qaphela apart, so it is built in four parts, each proven before the next st
       given on another, and a function the interface hides from a role that the server still answers.
 - [x] **Minimal evidence:** which fields leaked and the marker that proves it. Another person's data
       is not stored: values that are not the marker are masked.
+- [x] **Record ownership without a profile text** *(built 2026-12-23)*. Real detail endpoints (a
+      payout, a transaction, an order) return record fields without repeating the owner's email or
+      organisation name, so a marker never reaches them and the record comparison used to run zero
+      checks on them. Ownership is now worked out from the scan: an identifier a list named for one
+      account and no other and no visitor, or a parameterised detail that only one account's pages
+      linked and that the owner is given while a visitor is refused. The read-only comparison then runs
+      on the worked-out owner (as every other account and as a visitor, beside a non-existent control).
+      A route whose two accounts' own records read almost the same once numbers are set aside is a
+      shared or generic sub-resource, not an ownership signal, and nothing is claimed. These findings
+      are medium confidence and not marker-verified. No value of the record is stored: only field names
+      and a masked shape.
 
 - [x] **Identifiers in a request body, and reads made with POST.** A signed-in scan sends no POST, so
       this is part of the write step and its rules in 3D. *(Built 2026-12-16.)*
@@ -1376,7 +1387,21 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       that made every later page answer 500; the session did not end, and an error of the server is
       taken as "says nothing". To report it, the last requests before a session starts to answer 500
       have to be sent again one by one, with a session that can be made again.
-- [ ] **Identifiers that are easy to guess,** as a fact of an attack path.
+- [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
+      authenticated detail route numbers its records one after the other, and the records of two test
+      identities are one step apart, the one is asked for the record of the other with a read-only GET,
+      and so is a visitor. Only an identifier that is known to belong to a test identity is asked for:
+      never a range, and never id-1 or id+1 on a guess, which could be a real customer's record. A
+      reader counts only when it is given the kind of record that the owner is given, not a page that
+      says no with a 200, and not where a person allowed that reader there. A successful read is
+      reported as a low-severity amplifier (CWE-639) with the HTTP evidence, not as a standalone
+      high-severity issue: it makes a missing check easier to abuse. On a copy where the check holds,
+      nothing is reported. Limit: where the test identities hold no records that are one step apart,
+      this says nothing.
+      Limits of the ownership without a profile text, measured on nothing but the planted app so far: a
+      list is read only when it is JSON; a detail page in HTML is compared by its wording, so two
+      records in one heavy page layout read alike and the route is taken as shared; and a visitor who
+      is sent to a sign-in page (a 3xx, or a page with a password field) counts as refused.
 - [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
 
 ---

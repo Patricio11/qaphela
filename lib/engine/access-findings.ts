@@ -1,5 +1,5 @@
 import type { Answer, Subject } from "./access";
-import { collectionOf, type Identifier, type IdKind, maskedBody, type ReadRequest } from "./access-parts";
+import { collectionOf, type Identifier, type IdKind, maskedBody, type ReadRequest, shapeOf } from "./access-parts";
 import { fingerprint } from "./fingerprint";
 import { roleAt } from "./path-facts";
 import type { Fact, ObservationDraft } from "./types";
@@ -187,6 +187,115 @@ export function identifierDraft({ request, reader: asked, owner, id, opens, answ
       request: requestText(request, asked),
       response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", masked.text, "", "(Every value but the identifier is masked and was not stored.)"].join("\n"),
       highlight: id.value,
+    },
+  };
+}
+
+/** How a record's owner was worked out when no private text was in the answer. */
+export type OwnershipBasis = "list" | "crawl";
+
+const BASIS_TEXT: Record<OwnershipBasis, (owner: string) => string> = {
+  list: (owner) => `Its identifier was listed only in ${owner}'s own collection, and in no other account's list and not a visitor's.`,
+  crawl: (owner) => `Only ${owner}'s pages linked to it, and the server gave it to ${owner} while a visitor was refused.`,
+};
+
+export interface Structural {
+  request: TestedRequest;
+  owner: Subject;
+  viewer: Subject;
+  answer: Answer;
+  basis: OwnershipBasis;
+  /** Whether a visitor who is not signed in was refused the same record. */
+  visitorRefused: boolean;
+}
+
+/**
+ * A record that carries no private text, read by an account it does not belong to. Its owner was worked
+ * out from the structure of the scan, not from a marker (`basis`), so this is reported at medium
+ * confidence and is not called verified. Only the field names and the masked shape are kept, never a
+ * value (Rule 9).
+ */
+export function structuralDraft({ request, owner, viewer, answer, basis, visitorRefused }: Structural): ObservationDraft {
+  const shape = shapeOf(answer.body);
+  const id = request.ids.at(-1);
+  return {
+    ...common("object", request),
+    severity: "medium",
+    severityReasons: [
+      viewer.id === null ? `A record of ${owner.label} was returned without signing in.` : `A record of ${owner.label} was returned to ${viewer.label}.`,
+      "The record carries no private text, so whose it is was worked out from the scan, not proven by a marker. That is why the confidence is medium.",
+      "Only reading was tested. Whether the record can also be changed was not.",
+    ],
+    confidence: "medium",
+    // It needs the record's identifier, and being signed in where the reader was (`paths.ts` drops the latter where a visitor read it too).
+    ...leakFacts(id ? { kind: "identifier" as const, value: id.value, of: collectionOf(request.route) } : null, viewer.id === null ? null : signedInAt(request.url)),
+    description: [
+      `${reader(viewer)} opened a record at ${request.route} that belongs to ${owner.label}. ${KIND_TEXT.object.what}`,
+      ` ${BASIS_TEXT[basis](owner.label)}`,
+      shape.fields.length > 0 ? ` The answer carried these fields: ${shape.fields.slice(0, 8).join(", ")}.` : "",
+      visitorRefused ? " A visitor who is not signed in was refused the same record, so it is not public." : "",
+      id ? ID_NOTE[id.kind] : "",
+      " It happened twice, and a request for a record that does not exist answered differently.",
+    ].join(""),
+    evidence: {
+      kind: "http",
+      request: requestText(request, viewer),
+      response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", shape.text, "", "(Only the field names and the shape are kept. No value of the record was stored.)"].join("\n"),
+    },
+  };
+}
+
+export interface Sequential {
+  /** The adjacent record that was reached: the probe at id - 1 or id + 1. */
+  request: TestedRequest;
+  /** The account the adjacent record belongs to. */
+  owner: Subject;
+  /** The account that read the adjacent record it does not own. */
+  reader: Subject;
+  /** The reader's answer at the adjacent identifier. */
+  answer: Answer;
+  /** Whether a visitor who is not signed in was also able to read the adjacent record. */
+  visitorToo: boolean;
+}
+
+/**
+ * A record route that uses sequential numeric identifiers, where an adjacent identifier (one less or
+ * one more than a test account's own record) was reachable by an account it does not belong to. The
+ * sequential numbering is a weakness amplifier, not the weakness itself: it makes a missing ownership
+ * check trivial to walk. Kept low, with only the field names and the masked shape of the adjacent
+ * answer as evidence (Rule 9).
+ */
+export function sequentialDraft({ request, owner, reader: asked, answer, visitorToo }: Sequential): ObservationDraft {
+  const shape = shapeOf(answer.body);
+  const of = collectionOf(request.route);
+  return {
+    tool: TOOL,
+    ruleId: "access:sequential-id",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: "access-sequential-id", url: request.route, method: "GET" }),
+    title: "A record route uses guessable sequential identifiers, and an adjacent record was reachable",
+    category: "access_control",
+    cwe: "CWE-639",
+    location: { kind: "url", value: request.url, method: "GET" },
+    severity: "low",
+    severityReasons: [
+      `${request.route} identifies ${of || "a record"} by a counting number, so the next and the previous record are one step away from a test account's own.`,
+      asked.id === null ? "The adjacent record was returned without signing in." : `The adjacent record was returned to ${asked.label}, who does not own it.`,
+      "This is an amplifier, not the weakness on its own: it makes a missing ownership check trivial to walk. The severity stays low; where a record was read across accounts, that object-level finding carries the weight.",
+    ],
+    confidence: "medium",
+    description: [
+      `At ${request.route} the records of test accounts carry sequential numbers, one step apart. `,
+      `Asking ${reader(asked)} for the identifier next to its own returned a record that belongs to ${owner.label}. `,
+      visitorToo ? "A visitor who is not signed in could read it as well. " : "",
+      "So an attacker who holds one identifier can reach the records around it by adding or subtracting one, with no mass enumeration needed. It happened twice, and a request for a record that does not exist answered differently.",
+    ].join(""),
+    remediation: "Enforce the ownership check on every record route, so a neighbouring identifier is refused. Unguessable identifiers (a random UUID) raise the cost of guessing, but they are not a substitute for the check: identifiers leak through links, logs and other answers.",
+    references: [KIND_TEXT.object.reference],
+    evidence: {
+      kind: "http",
+      request: requestText(request, asked),
+      response: [`HTTP ${answer.status}`, `content-type: ${answer.contentType}`, "", shape.text, "", "(Only the field names and the shape are kept. No value of the record was stored.)"].join("\n"),
     },
   };
 }

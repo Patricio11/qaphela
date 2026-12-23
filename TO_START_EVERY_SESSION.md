@@ -289,6 +289,26 @@ login screen until Phase 11.
   the session was found ended: the session check opens each once, with a sign-in of its own. The proxy's
   image is `qaphela/egress-proxy:0.32.0`. "6C, a GET that ends the session" in
   `docs/completed/PHASE_6_PROGRESS.md` has the rules and the bounds.
+  Built 2026-12-23 on the branch `pentest-limits`, not yet approved: record-level ownership without a
+  profile text, and sequential identifiers. A real detail endpoint (a payout, a transaction, an order)
+  returns record fields without repeating the owner's email or organisation name, so a marker never
+  reaches it and the record comparison ran zero checks on it. The engine now works the owner out from the
+  scan (`inferStructuralOwners`, `ownersFromLists`, `ownersFromCrawl`, `confirmStructural`,
+  `compareStructural` in `lib/engine/access.ts`): an identifier a list named for one account and no other
+  and no visitor, or a parameterised detail only one account's pages linked that the owner is given and a
+  visitor refused. A route whose two accounts' own records read almost the same once numbers are set
+  aside is a shared or generic sub-resource (`skipStructural`), and nothing is claimed; an id a real
+  detail route was already found for in the crawl is left to the crawl and marker comparisons, not
+  fabricated as a child of the list route. These object findings are medium confidence and not
+  marker-verified; no value of the record is stored, only field names and a masked shape (`shapeOf`,
+  `listedIds`, `recordsLookAlike` in `access-parts.ts`). Where the records of two test
+  identities are numbered one step apart, the one is asked for the record of the other (`sequentialIds`,
+  `adjacentRead`), read-only, and so is a visitor: only identifiers known to belong to a test identity,
+  never a range and never id-1 or id+1 on a guess; a reader counts only when given the kind of record the
+  owner is given, and not where a person allowed it; a successful
+  adjacent cross-account read is a low amplifier (`access:sequential-id`, CWE-639), not a standalone high
+  issue. Proof: `tests/unit/access-records.test.ts`, `tests/fixtures/record-app.mjs`,
+  `tests/e2e/phase3b-records.spec.ts`. No proxy image change: the new work is in the engine, not the proxy.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

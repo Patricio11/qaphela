@@ -229,3 +229,95 @@ export function maskedBody(body: string, markers: string[]): { text: string; fie
   };
   return { text: (JSON.stringify(walk(parsed, "", 0), null, 2) ?? "").slice(0, 4000), fields: [...fields] };
 }
+
+// ---------------------------------------------------------------- ownership without a private text
+
+/**
+ * A field name that holds the identifier of a record: `id`, `orderId`, `order_id`, `uuid`, `slug`,
+ * `reference`. A word that only ends in the letters, as `paid`, `valid` or `void` do, is not one.
+ */
+const isIdField = (name: string) => /^(id|uuid|guid|slug|number|reference|ref)$/i.test(name) || /([a-z0-9]I[dD]|[_-](id|ID))$/.test(name);
+
+/**
+ * The record identifiers a list or collection answer names, however it is shaped: values of id-like
+ * fields that read as an identifier. Readable names are kept only from a `slug`, `ref` or `reference`
+ * field, where a word really is the key. No other value is kept: this is for deciding whose records an
+ * answer lists, not for storing them.
+ */
+export function listedIds(body: string): { value: string; kind: IdKind }[] {
+  const out = new Map<string, IdKind>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach(walk);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [name, v] of Object.entries(value)) {
+      if ((typeof v === "string" || typeof v === "number") && isIdField(name)) {
+        const text = String(v);
+        const kind = kindOf(text);
+        if (/^[\w.-]{1,80}$/.test(text) && (kind !== "name" || /slug|ref/i.test(name))) out.set(text, kind);
+      }
+      walk(v);
+    }
+  };
+  walk(parseJson(body));
+  return [...out].map(([value, kind]) => ({ value, kind }));
+}
+
+/**
+ * The shape of an answer with every value taken out: the field names and the structure, and no customer
+ * data at all. For comparing records that carry no private text, and for the evidence of such a finding
+ * (Rule 9). A non-JSON answer keeps only a note of its size, never its text.
+ */
+export function shapeOf(body: string): { text: string; fields: string[] } {
+  const parsed = parseJson(body);
+  if (parsed === undefined) return { text: `(a ${body.length}-character response of a shape that cannot be read as fields. No value was kept.)`, fields: [] };
+  const fields = new Set<string>();
+  const walk = (value: unknown, path: string, depth: number): unknown => {
+    if (typeof value === "string") return "****";
+    if (typeof value === "number") return 0;
+    // Yes or no is a value of the record too, so it is not kept either.
+    if (typeof value === "boolean") return "(yes or no)";
+    if (value === null || typeof value !== "object") return null;
+    if (Array.isArray(value)) {
+      const shown = value.slice(0, 2).map((item) => walk(item, `${path}[]`, depth + 1));
+      return value.length > shown.length ? [...shown, `(${value.length - shown.length} more, not kept)`] : shown;
+    }
+    return Object.fromEntries(
+      Object.entries(value)
+        .slice(0, 40)
+        .map(([name, v]) => {
+          const field = FIELD.test(name) ? name : "****";
+          const here = path ? `${path}.${field}` : field;
+          if (field !== "****") fields.add(here);
+          return [field, depth < 6 ? walk(v, here, depth + 1) : "****"];
+        }),
+    );
+  };
+  const text = JSON.stringify(walk(parsed, "", 0), null, 2) ?? "";
+  return { text: text.slice(0, 4000), fields: [...fields].slice(0, 40) };
+}
+
+/** The field names of a JSON answer, for comparing two records' shapes. Empty for an answer that is not JSON. */
+export function fieldSet(body: string): string[] {
+  return shapeOf(body).fields;
+}
+
+/** How much of the shape (the field names) two JSON answers share, 0 to 1. For answers that are not JSON, nothing. */
+export function shapeOverlap(a: string, b: string): number {
+  const [x, y] = [new Set(fieldSet(a)), new Set(fieldSet(b))];
+  if (x.size === 0 || y.size === 0) return 0;
+  const shared = [...x].filter((field) => y.has(field)).length;
+  return shared / (x.size + y.size - shared);
+}
+
+/**
+ * Do two answers look like the same kind of record? By their field names when both are JSON, and by
+ * their wording otherwise. It says the shapes match, never that the values are equal: no value is read.
+ */
+export function recordsLookAlike(a: string, b: string): boolean {
+  const byFields = shapeOverlap(a, b);
+  if (byFields > 0) return byFields >= 0.8;
+  return similarity(a, b) >= 0.9;
+}
