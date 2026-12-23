@@ -89,6 +89,10 @@ describe("the record engine on the vulnerable copy", () => {
     // Records were compared without a marker, so the count is no longer zero.
     expect(result.structuralCompared).toBeGreaterThanOrEqual(2);
     expect(result.sequential).toBe(1);
+    // The routes of those records are named, so a result without a finding can be checked too.
+    const where = result.notes.find((note) => note.startsWith("They are at")) ?? "";
+    expect(where).toContain("/api/orders/{id} (");
+    expect(where).toContain("/api/cards/{id} (");
     // Nothing read the real customer's record, and no request was anything but a read.
     expect(app.planted.strangerReads).toBe(0);
     expect(log.every((entry) => entry.method === "GET")).toBe(true);

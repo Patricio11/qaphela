@@ -168,6 +168,8 @@ const turnedAway = (answer: Answer) =>
   !answer.blocked && ([401, 403, 404].includes(answer.status) || (answer.status >= 300 && answer.status < 400) || (ok(answer) && asksForPassword(answer.body)));
 /** How many identifiers of one list are followed for one account: enough to compare, and a long list is not walked. */
 const LISTED_EACH = 5;
+/** How many routes one note of a scan names. */
+const NOTED_ROUTES = 40;
 const mayOpen = (route: SourceRoute) => route.methods.includes("GET") && !route.changes && !looksLikeAction(route.template);
 const rowName = (route: SourceRoute) => route.template.replace(/\{[^}]*\}/g, "{id}");
 
@@ -208,6 +210,10 @@ class Comparison {
   private readonly markerRoutes = new Set<string>();
   /** Routes where a record whose owner was worked out was read by another: only there does a worked-out owner count for the sequential amplifier. */
   private readonly structuralRoutes = new Set<string>();
+  /** How many records with a worked-out owner were compared, by route: a result without a finding can then be checked against the pages that matter. */
+  private readonly structuralBy = new Map<string, number>();
+  /** Routes where owners were worked out and nothing was compared, because the records of two accounts read alike. */
+  private readonly structuralShared = new Set<string>();
   /** Candidates whose owner was worked out without a private text, to compare across accounts. */
   private readonly structuralOwned: Candidate[] = [];
   /** Records that a reader opened by naming them, though they are not theirs. */
@@ -230,6 +236,10 @@ class Comparison {
     await this.handedOut();
     const { notes, ended } = this;
     if (this.structuralCompared > 0) notes.push(`${this.structuralCompared} record(s) whose owner carries no private text were worked out from the scan and compared across accounts.`);
+    const by = [...this.structuralBy].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (by.length > 0) notes.push(`They are at ${by.length} route(s): ${by.slice(0, NOTED_ROUTES).map(([route, n]) => `${route} (${n})`).join(", ")}${by.length > NOTED_ROUTES ? `, and ${by.length - NOTED_ROUTES} more` : ""}.`);
+    const shared = [...this.structuralShared].sort();
+    if (shared.length > 0) notes.push(`At ${shared.length} route(s) an owner was worked out and nothing was compared, because the records of two accounts read alike there or only one account has one: ${shared.slice(0, NOTED_ROUTES).join(", ")}${shared.length > NOTED_ROUTES ? `, and ${shared.length - NOTED_ROUTES} more` : ""}.`);
     if (this.sequential > 0) notes.push(`${this.sequential} route(s) use guessable sequential identifiers where an adjacent record was reachable across accounts. The identifier of one and the next were tested, never a range.`);
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
@@ -664,7 +674,11 @@ class Comparison {
     for (const candidate of this.structuralOwned) if (candidate.owners.size === 0) groups.set(candidate.route, [...(groups.get(candidate.route) ?? []), candidate]);
     for (const group of groups.values()) {
       const owned = group.flatMap((c) => [...c.structOwners].map(([ownerId, ref]) => ({ ownerId, ref })));
-      if (this.skipStructural(owned)) continue;
+      if (this.skipStructural(owned)) {
+        const route = group[0]?.route;
+        if (route) this.structuralShared.add(route);
+        continue;
+      }
       for (const candidate of group) {
         for (const [ownerId, ref] of candidate.structOwners) {
           const owner = this.identities.find((s) => s.id === ownerId);
@@ -677,6 +691,7 @@ class Comparison {
           }
           this.structuralCompared++;
           this.recordsCompared++;
+          this.structuralBy.set(candidate.route, (this.structuralBy.get(candidate.route) ?? 0) + 1);
           const controls = new Map<string | null, Answer>();
           const reads = async (viewer: Subject): Promise<Answer | null> => {
             const first = await this.ask(viewer, candidate);
