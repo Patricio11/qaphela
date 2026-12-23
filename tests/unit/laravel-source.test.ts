@@ -383,7 +383,7 @@ describe("what the proxy is told", () => {
     expect(allowed.routes.filter((one) => one.changes).map((one) => one.template)).toEqual(["/r0/gone"]);
   });
   it("may only be allowed where nothing is taken away, paid or sent", () => {
-    for (const write of ["Order::create", "$order->save", "Order::updateOrCreate", "DB::update(orders)", "$user->roles->attach", "$user->unreadNotifications->markAsRead"]) expect(mayAllow(`${write} in a.php`), write).toBe(true);
+    for (const write of ["Order::create", "$order->save", "Order::updateOrCreate", "DB::update(orders)", "$user->roles->attach", "$user->unreadNotifications->markAsRead", "proc_open", "shell_exec"]) expect(mayAllow(`${write} in a.php`), write).toBe(true);
     for (const write of ["Order::delete", "$user->roles->sync", "$order->forceDelete", "payment: $user->newSubscription->create", "payment: Refund::create", "Mail::send", "$user->notify", "Artisan::call", "DB::statement", "Auth::logout", "unlink", "Storage::put", "a PUT to another system", "$user->charge"]) expect(mayAllow(`${write} in a.php`), write).toBe(false);
   });
   it("says what it could not see", async () => {

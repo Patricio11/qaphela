@@ -24,7 +24,7 @@ export async function allowPlace(db: Db, clock: Clock, input: { scanId: string; 
   const [scan] = await db.select({ targetId: scans.targetId, projectId: scans.projectId, summary: scans.summary }).from(scans).where(eq(scans.id, input.scanId)).limit(1);
   const found = scan?.summary?.source?.changingRoutes.find((one) => one.route === input.place);
   if (!scan?.targetId || !scan.projectId || !found?.writes?.length) return { ok: false, error: "This scan did not refuse that route because of its source." };
-  if (!found.writes.every(mayAllow)) return { ok: false, error: "This cannot be allowed. It removes something, pays, sends a message, changes another system, or it cannot be told what it changes. Test it by hand." };
+  if (!found.writes.every(mayAllow)) return { ok: false, error: "This cannot be allowed. It removes something, pays, sends a message or changes another system, or it cannot be told what it changes. Test it by hand." };
   const values = { writes: found.writes, reason, allowedBy: input.userId, allowedAt: clock.now() };
   await db
     .insert(guardAllowances)

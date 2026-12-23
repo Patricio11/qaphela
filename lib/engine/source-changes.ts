@@ -268,12 +268,19 @@ const LARAVEL_ADDS = /^(?:insertOrIgnore|insertGetId|insertUsing|updateOrCreate|
 /** The same in Yii. */
 const YII_ADDS = /^(?:updateAttributes|updateAll|updateCounters|updateAllCounters|batchInsert)$/;
 
+/** A program that the app starts, by the PHP function that starts it. */
+const STARTS_PROGRAM = /^(?:exec|shell_exec|system|passthru|proc_open|popen)$/i;
+
 /**
- * May a person allow this write on a visit? A new row or a changed one, such as a counter. Never what takes
- * something away, pays, sends a message or changes another system, and never what cannot be told (Rule 7).
+ * May a person allow this write on a visit? A new row or a changed one, such as a counter. And a program
+ * that the app starts at the place the person names: what it does cannot be read here, so the person who
+ * owns the target reads the code and says so in the reason (decided with the owner on 2026-12-23: a page
+ * that only minifies its own script was held shut, and with it every record page of the app).
+ * Never what takes something away, pays, sends a message or changes another system (Rule 7).
  */
 export function mayAllow(write: string): boolean {
   const what = write.replace(/ in .*$/, "");
+  if (STARTS_PROGRAM.test(what)) return true;
   if (what.startsWith("SQL ")) return /^SQL (?:INSERT|UPDATE) [\w$.]+$/.test(what);
   const parts = what.replace(/\([^()]*\)$/, "").split(/\.|::|->/);
   const verb = parts.at(-1) ?? "";
