@@ -1443,8 +1443,33 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       reported), of an administrator without a rule, or where a person allowed it. Only values that a
       crawl named are asked for, never a neighbour. Limits: at most 20 lists a scan; a list that carries
       a private text is left to the marker comparison; an HTML list of two tenants in one heavy layout
-      reads alike and is passed over. Proven on containers by the same spec as the item above. Not yet run
-      on the local payment system.
+      reads alike and is passed over. Proven on containers by the same spec as the item above. Run on the
+      local payment system on 2026-12-24: the item below.
+- [x] **The three checks on the local payment system, and two repairs of the access table** *(run and
+      built 2026-12-24, not yet approved)*. Three Standard scans of the agent portal, signed in as two
+      merchants, each about 25 minutes. What they showed: no sensitive route open to a visitor, and one
+      finding for information that names the 16 routes that turned a visitor away; 4 lists filtered by
+      `UserQuery[organisation_id]` asked for across tenants and none read; no new finding in any of the
+      three, so no false positive. What they could not show: both accounts were rated elevated, so the
+      comparison of an ordinary account with a higher one had nothing to compare; only the first
+      merchant's crawl named a tenant value, so the lists were asked for in one direction; and on
+      Standard no POST is sent, so the floor held nothing back and that finding stays proven on containers
+      only. The log of the step does not name the lists it compared. Two repairs, both seen in the table of
+      the first scan and gone in the third. (1) A page that builds its links from its own address encodes
+      the brackets of a parameter name once more (`Query%255Bid%255D`): `add` in `lib/engine/access.ts`
+      now folds that into the one address too, and the doubly encoded name is not asked for (17 rows
+      before, none after). (2) A Yii URL rule whose parameter takes one of a few words,
+      `<controller:(reseller|merchant|partner)>/<action>`, was read as a place for any word, so
+      `/user/index` and `/payouts/index` were taken for that rule's and shown as `/{id}/index`, with the
+      section as a record. `addressesOf` in `lib/engine/yii-routes.ts` now spells such a rule out into
+      its addresses, at most 12 for a rule (`SPELLED_OUT`); a rule with more keeps the parameter. With
+      the sections apart, 24 records were compared across accounts where 4 had been, none read. Beside
+      it, in the engine: two addresses of two accounts that differ in one place name a record only where
+      neither shows the other account its own private text (`showsOwn`), since two sections that each
+      crawl reached one of differ in one place too. Proof: `tests/unit/access-records.test.ts` and
+      `tests/unit/yii-source.test.ts`, 1,847 unit tests green. Limit that the run made worse: the table
+      holds 300 routes and now leaves 209 out where it left 163, because routes that were merged count
+      apart. Still open: addresses with a literal `\u0026` that the crawl reads out of scripts.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

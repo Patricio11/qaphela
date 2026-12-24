@@ -259,6 +259,58 @@ describe("one address that a crawl wrote in two ways", () => {
     });
     expect(result.rows.filter((row) => row.route.startsWith("/people")).length).toBe(1);
   });
+
+  it("is one route when a page of the target encoded the brackets once more", async () => {
+    const A: Subject = { id: "a", label: "user A", role: "user", markers: [], username: "a-user", checkUrl: "http://t.test/me" };
+    const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+    const asked: string[] = [];
+    const result = await compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A],
+      reached: ["/people?Query%5Bteam_id%5D=71", "/people?Query%255Bteam_id%255D=71", "/people?Query[team_id]=71"].map((path) => ({ by: "a", url: `http://t.test${path}`, status: 200, contentType: "text/html", headers: {} })),
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => {
+        asked.push(url);
+        return as === "a" && new URL(url).pathname === "/people" && new URL(url).searchParams.get("Query[team_id]") === "71" ? { status: 200, body: "<h1>The people of the red team</h1>", contentType: "text/html" } : { status: 404, body: "<p>Nothing here</p>", contentType: "text/html" };
+      },
+    });
+    expect(result.rows.filter((row) => row.route.startsWith("/people")).map((row) => row.route)).toEqual(["/people?Query[team_id]={id}"]);
+    // The name that no parameter of the target has is not asked for.
+    expect(asked.filter((url) => url.includes("%25"))).toEqual([]);
+  });
+});
+
+describe("two sections that each account's crawl reached one of", () => {
+  const A: Subject = { id: "a", label: "user A", role: "user", markers: ["Avery Stone"], username: "a-user", checkUrl: "http://t.test/me" };
+  const B: Subject = { id: "b", label: "user B", role: "user", markers: ["Blake Rivers"], username: "b-user", checkUrl: "http://t.test/me" };
+  const N: Subject = { id: null, label: "Signed out", role: "", markers: [] };
+  const names: Record<string, string> = { a: "Avery Stone", b: "Blake Rivers" };
+  const run = (reached: [string, string][], ask: (as: string, path: string) => string | null) =>
+    compareAccess({
+      baseUrl: "http://t.test/",
+      subjects: [N, A, B],
+      reached: reached.map(([by, path]) => ({ by, url: `http://t.test${path}`, status: 200, contentType: "text/html", headers: {} })),
+      source: [],
+      rules: [],
+      inScope: () => true,
+      ask: async (as, url) => {
+        const body = as === null ? null : ask(as, new URL(url).pathname);
+        return body === null ? { status: 404, body: "<p>Nothing here</p>", contentType: "text/html" } : { status: 200, body, contentType: "text/html" };
+      },
+    });
+
+  it("are two routes: a page that greets every account by name is no record of one", async () => {
+    // The site map keeps an address once, so each section is known from one crawl only.
+    const result = await run([["a", "/user/index"], ["b", "/webhook/index"]], (as, path) => (path === "/user/index" || path === "/webhook/index" ? `<p>Signed in as ${names[as]}</p><h1>The list at ${path}</h1>` : null));
+    expect(result.rows.map((row) => row.route).filter((route) => route.endsWith("/index")).sort()).toEqual(["/user/index", "/webhook/index"]);
+  });
+
+  it("are one route where each address is a record of its account alone", async () => {
+    const result = await run([["a", "/profile/avery"], ["b", "/profile/blake"]], (as, path) => (path === `/profile/${as === "a" ? "avery" : "blake"}` ? `<h1>${names[as]}</h1>` : null));
+    expect(result.rows.map((row) => row.route).filter((route) => route.startsWith("/profile"))).toEqual(["/profile/{id}"]);
+  });
 });
 
 describe("a visitor who is sent to the sign-in page", () => {

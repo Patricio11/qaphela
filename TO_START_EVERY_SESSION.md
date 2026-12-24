@@ -330,6 +330,15 @@ login screen until Phase 11.
   that a crawl named are asked for. No identifier and no value of a list is stored. A new rule of the
   tool `access` whose way of finding is not the comparison needs its own sentence in `HOW`
   (`lib/engine/impact.ts`).
+  Run on the agent portal of the local payment system on 2026-12-24 (three Standard scans, two merchants
+  signed in), not yet approved: nothing open, no list read across tenants, no false positive, and two
+  repairs of the access table. The brackets of a parameter name that a page encoded twice (`%255B`) are one
+  address (`add` in `lib/engine/access.ts`). A Yii URL rule whose parameter takes one of a few words,
+  `<controller:(a|b|c)>/<action>`, is spelled out into its addresses, at most 12 (`SPELLED_OUT`,
+  `addressesOf` in `lib/engine/yii-routes.ts`): left as a parameter, every `/word/index` was read as that
+  rule's and its first word as a record. Not shown by the run: the role comparison (both accounts are
+  elevated), the tenant lists in both directions, and a held request (Standard sends no POST). The item
+  in `ROADMAP.md` under 6C has the numbers and what is still open.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

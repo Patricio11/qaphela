@@ -341,7 +341,8 @@ class Comparison {
     const url = new URL(request.url);
     url.hash = "";
     // A crawl writes the brackets of a parameter name both ways, `Query[id]` and `Query%5Bid%5D`: one address, so one route.
-    url.search = url.search.replace(/%5B/gi, "[").replace(/%5D/gi, "]");
+    // A page that builds its links from its own address encodes them once more, `Query%255Bid%255D`: still that address.
+    url.search = url.search.replace(/%(?:25)*5B/gi, "[").replace(/%(?:25)*5D/gi, "]");
     // A masked value cannot be asked for again.
     if (url.origin !== this.base.origin || !this.input.inScope(url.toString()) || decodeUrl(url.search).includes("****")) return null;
     const clean = { url: url.toString(), headers: request.headers };
@@ -375,6 +376,12 @@ class Comparison {
     const hits = ok(answer) ? markersIn(answer.body, markers) : [];
     if (hits.length > 0) candidate.owners.set(owner.id, hits);
     return hits.length > 0;
+  }
+
+  /** Is this reader shown its own private text at the address? Nothing is noted of it. */
+  private async showsOwn(reader: Subject & { id: string }, candidate: Candidate): Promise<boolean> {
+    const answer = await this.ask(reader, candidate);
+    return ok(answer) && markersIn(answer.body, this.markersOf(reader)).length > 0;
   }
 
   private keep(candidate: Candidate, ownerId: string): void {
@@ -419,8 +426,12 @@ class Comparison {
     const owned = [...this.candidates.values()].filter((c) => c.owners.size === 1);
     for (const a of owned) {
       for (const b of owned) {
-        if (a.owners.keys().next().value === b.owners.keys().next().value) continue;
-        for (const name of namedApart(a.url, b.url) ?? []) if (name) this.names.add(name);
+        const [mine, theirs] = [a.owners.keys().next().value, b.owners.keys().next().value].map((id) => identities.find((s) => s.id === id));
+        const apart = mine && theirs && mine !== theirs ? namedApart(a.url, b.url) : null;
+        // Two sections that each crawl reached one of (`/user/index`, `/payouts/index`) differ in one place too. A page
+        // that shows the other account its own text is a page everybody has, and its name is no record's.
+        if (!mine || !theirs || !apart || (await this.showsOwn(theirs, a)) || (await this.showsOwn(mine, b))) continue;
+        for (const name of apart) if (name) this.names.add(name);
       }
     }
     for (const candidate of this.candidates.values()) this.describe(candidate);

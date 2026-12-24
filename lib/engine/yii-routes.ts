@@ -336,6 +336,9 @@ function fits(pattern: string, value: string): boolean {
   }
 }
 
+/** How many addresses one rule is spelled out into for the words that its parameters take. */
+const SPELLED_OUT = 12;
+
 /** The addresses that a rule gives to the actions of the app. */
 function addressesOf(rule: Rule, known: Map<string, YiiAction>, suffix: string, order: number, root: string): YiiAddress[] {
   const params = new Map([...rule.pattern.matchAll(/<([\w.-]+):?([^>]+)?>/g)].map((match) => [match[1] ?? "", match[2] ?? "[^\\/]+"]));
@@ -353,7 +356,14 @@ function addressesOf(rule: Rule, known: Map<string, YiiAction>, suffix: string, 
     const values = new Map(holes.map((name, i) => [name, match[i] ?? ""]));
     if ([...values].some(([name, value]) => params.has(name) && !fits(params.get(name) ?? "", value))) return [];
     const optional = [...params.keys()].filter((name) => rule.defaults.includes(name) && !values.has(name)).slice(0, 3);
-    return Array.from({ length: 2 ** optional.length }, (_, bits) => new Set(optional.filter((_name, i) => bits & (1 << i)))).map((left): YiiAddress => {
+    // `<controller:(reseller|merchant|partner)>/<action>`: a parameter that takes one of a few words is those addresses, and
+    // not a place for any word. Left as a parameter, `/user/index` would be read as this rule's and its `user` as a record.
+    let spelled: Map<string, string>[] = [values];
+    for (const [name, pattern] of params) {
+      const words = values.has(name) || optional.includes(name) ? null : (/^\(?(?:\?:)?([\w-]+(?:\|[\w-]+)*)\)?$/.exec(pattern)?.[1]?.split("|") ?? null);
+      if (words && spelled.length * words.length <= SPELLED_OUT) spelled = spelled.flatMap((one) => words.map((word) => new Map([...one, [name, word]])));
+    }
+    return spelled.flatMap((values) => Array.from({ length: 2 ** optional.length }, (_, bits) => new Set(optional.filter((_name, i) => bits & (1 << i)))).map((left): YiiAddress => {
       // Between marks, so that a slash in a pattern does not part a segment.
       const marked = rule.pattern.replace(/<([\w.-]+):?([^>]+)?>/g, (_whole, name: string) => values.get(name) ?? (left.has(name) ? "" : `\u0001${name}\u0002`));
       const segments = marked.split("/").filter(Boolean);
@@ -381,7 +391,7 @@ function addressesOf(rule: Rule, known: Map<string, YiiAction>, suffix: string, 
       const end = rule.suffix ?? suffix;
       if (out.length > 0 && !out.at(-1)?.startsWith("{") && end !== "/") out.push(`${out.pop()}${end}`);
       return { template: `/${out.join("/")}`, ...(rest ? { rest } : {}), action, plain: false, digits, order, root, sure: rule.sure && !rest && left.size === 0 && digits.length === 0 && !out.some((one) => one.startsWith("{")), needs: action.needs.filter((name) => !bound.includes(name)) };
-    });
+    }));
   });
 }
 

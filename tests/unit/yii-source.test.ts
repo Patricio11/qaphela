@@ -172,6 +172,8 @@ describe("the addresses of a Yii app", () => {
     expect(await at("'close/<id:\\d+>' => 'order/seal'")).toEqual(["/close/{id}"]);
     expect(await at("'<controller:[\\w-]+>/<id:\\d+>/<action:[\\w-]+>' => '<controller>/<action>'")).toEqual(["/order/{id}/seal"]);
     expect(await at("'<action:(index|export)>/<id>' => 'order/<action>'")).toEqual(["/order/seal?id={id}"]);
+    // A parameter that takes one of a few words is spelled out, so that no other word is read as this rule's.
+    expect(await at("'<kind:(shop|store)>/close/<id:\\d+>' => 'order/seal'")).toEqual(["/shop/close/{id}", "/store/close/{id}"]);
     expect(await at("['pattern' => 'close/<id>/<n>', 'route' => 'order/seal', 'defaults' => ['n' => 1], 'suffix' => '.html']")).toEqual(["/close/{id}", "/close/{id}/{n}"]);
     expect(await at("'GET,HEAD close/<id>' => 'order/seal'")).toEqual(["/close/{id}"]);
     expect(await at("'POST close/<id>' => 'order/seal'")).toEqual(["/order/seal?id={id}"]);
