@@ -339,7 +339,7 @@ login screen until Phase 11.
   rule's and its first word as a record. Not shown by the run: the role comparison (both accounts are
   elevated), the tenant lists in both directions, and a held request (Standard sends no POST). The item
   in `ROADMAP.md` under 6C has the numbers and what is still open.
-  Built and run there on 2026-12-24, not yet approved: an address that the crawler read out of a script
+  Built and run there on 2026-12-24, approved 2026-12-24: an address that the crawler read out of a script
   with its escapes (`?a=1\u0026b=2`) is read as the address the page meant, where the output of katana is
   read and where the access step is given what a crawler reached (`asWritten` in `lib/runners/address.ts`).
   katana still sends the misread address to the target.

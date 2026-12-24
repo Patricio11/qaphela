@@ -1471,7 +1471,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       holds 300 routes and now leaves 209 out where it left 163, because routes that were merged count
       apart. The addresses with a literal `\u0026` that the crawl reads out of scripts: the item below.
 - [x] **An address that a script wrote with its escapes is read as the address it is** *(built and run
-      2026-12-24, not yet approved)*. katana reads addresses out of script text, where `&` is written
+      2026-12-24, approved 2026-12-24)*. katana reads addresses out of script text, where `&` is written
       `\u0026`, reports them with the escape in and follows them so. `?a=1\u0026b=2` was then one
       parameter with a long value, and a second copy of a real page: 20 such addresses in the site map
       of a scan of the agent portal, and the page at each one built links and forms from its own
