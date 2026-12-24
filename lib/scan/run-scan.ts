@@ -567,10 +567,11 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       // Where the step asked, for the comparison with other scans. A scan does not fail for it.
       await keepPlaces(db, scanId, step.id, egress.slice(mark)).catch((e) => console.error("[scan] places", e));
       // Rule 7, detect and report: what the proxy held back because it would move money or reach a person is a finding of the step that asked.
-      const held = heldByFloor(egress.slice(mark));
-      if (held.length > 0) {
-        const kept = await env.store(held.map((draft) => ({ ...draft, seenAs: tool.identity?.label ?? null }))).catch((e) => (console.error("[scan] held", e), null));
-        if (kept) step.logger.system(`${held.length} route(s) that move money, reach a person or change another system were asked for with more than a read and held back by the proxy. Each is a finding for information: the route is there and was not tested.`);
+      const held = heldByFloor(egress.slice(mark), state.siteMap);
+      if (held.drafts.length > 0 || held.other > 0) {
+        const kept = held.drafts.length > 0 ? await env.store(held.drafts.map((draft) => ({ ...draft, seenAs: tool.identity?.label ?? null }))).catch((e) => (console.error("[scan] held", e), null)) : null;
+        if (kept) step.logger.system(`${held.drafts.length} form(s) or call(s) of the target that move money, reach a person or change another system were held back by the proxy. Each is a finding for information: the route is there and was not tested.`);
+        if (held.other > 0) step.logger.system(`The proxy also held back requests to ${held.other} such address(es) where the crawl saw no form: a scanner tried them of its own accord, so they say nothing of the target and are not reported.`);
         await step.logger.flush();
       }
       if (!spent && egress.slice(mark).some((entry) => refusalKind(entry) === "budget")) {

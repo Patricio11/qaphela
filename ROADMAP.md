@@ -1404,13 +1404,17 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       message route. The destructive set is a named allow-list, so an unknown or foreign destructive word
       stays shut. Owner decided the split on 2026-12-23. Limit: foreign money nouns that are not verbs are
       not all in the floor yet.
-- [x] **What the floor holds back is a finding** *(built 2026-12-23, not yet approved)*. Until now a
+- [x] **What the floor holds back is a finding** *(built 2026-12-23, approved 2026-12-24)*. Until now a
       request that the proxy refused because its address moves money, reaches a person or changes another
       system was a line in a log. Now it is reported, in three forms of one family, all `access_control`:
       `access:sensitive-route-held`, for information, one for each method and route, read from the proxy's
-      own log after every step (`lib/scan/held.ts`, `heldDrafts` in `lib/engine/access-sensitive.ts`): the
-      route is there, is offered to that reader, and was not tested, so it needs a test by hand. The query
-      and the body are never kept, because they hold the scanner's payload. `access:sensitive-route`, high
+      own log after every step (`lib/scan/held.ts`, `heldDrafts` in `lib/engine/access-sensitive.ts`), and
+      only where the crawl saw a form or a call of the target with that method at that address: the
+      route is there, is offered to that reader, and was not tested, so it needs a test by hand. A scanner
+      also tries a POST on a page that it read and on an address that it made up; those are held back too,
+      say nothing of the target, and are counted in the log of the step and not reported (the first run on
+      containers showed three of them beside the one real form). The query and the body are never kept,
+      because they hold the scanner's payload. `access:sensitive-route`, high
       and medium confidence, from the access comparison: such a route gives a visitor, or an ordinary
       account where only higher accounts are led there, the page that a reader who is led there gets,
       twice, with an address beside it answering differently. And `access:sensitive-route-gated`, one
@@ -1418,9 +1422,13 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       in the access table silences the high one. Nothing is sent for any of them but the reads of the
       comparison. Limits: it goes by the name of the address, as the floor does; a page that is public on
       purpose and linked only for signed-in accounts is reported until a person allows it; and what a
-      lower role can do at a route behind the page is not tested. Unit tests only
-      (`tests/unit/access-sensitive.test.ts`): no proof on containers yet.
-- [x] **A list that takes its tenant from the query** *(built 2026-12-23, not yet approved)*. Beside the
+      lower role can do at a route behind the page is not tested. Proof: `tests/unit/access-sensitive.test.ts`
+      and, with the worker and Docker, `tests/e2e/pentest-sensitive-routes.spec.ts` on the two copies of
+      `tests/fixtures/sensitive-app.mjs`, run 2026-12-24. The careless copy, on Deep with attack requests
+      as the identities allowed: both open routes and the list of another tenant found, high; the form
+      that pays reported as held, and by the app's own count no POST reached it, while the form that only
+      searches was sent. The careful copy, on Standard: nothing but the list of the gated routes.
+- [x] **A list that takes its tenant from the query** *(built 2026-12-23, approved 2026-12-24)*. Beside the
       records with an identifier in the path, the access comparison now reads lists that are filtered by
       `organisation_id`, `org_id`, `tenant_id`, `merchant_id`, `account_id` and their like, also inside
       brackets as Yii writes them (`tenantLists` and `tenantParam` in `lib/engine/access.ts`,
@@ -1435,7 +1443,8 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       reported), of an administrator without a rule, or where a person allowed it. Only values that a
       crawl named are asked for, never a neighbour. Limits: at most 20 lists a scan; a list that carries
       a private text is left to the marker comparison; an HTML list of two tenants in one heavy layout
-      reads alike and is passed over. Unit tests only, not yet run on the local payment system.
+      reads alike and is passed over. Proven on containers by the same spec as the item above. Not yet run
+      on the local payment system.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

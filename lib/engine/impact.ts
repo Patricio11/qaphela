@@ -206,7 +206,7 @@ const HOW: Record<string, (rule: string) => string> = {
   "route-visitor": () => `${OWN} check asked once, as a visitor who is not signed in, for a route that a rule of the source had reported as unchecked, and then for two controls: an address beside it that does not exist, and a page that a check does stand before. Only reads were sent, and only for a route that the source says only reads.`,
   access: (rule) =>
     rule === "access:sensitive-route-held"
-      ? `${OWN} egress proxy held back a request that a scanner had made from a form or a link of the target, because its address says that it moves money, reaches a person or changes another system. The request was not sent.`
+      ? `${OWN} egress proxy held back a request that a scanner had made from a form or a call of the target that the crawl saw, because its address says that it moves money, reaches a person or changes another system. The request was not sent.`
       : `${OWN} access check asked for the same address as each identity and as a visitor, and compared who was answered with what.`,
   session: () => `${OWN} session check signed in as the identity and tested the rules of its session: what ends it, what renews it and what it accepts.`,
   recovery: () => `${OWN} check of the password recovery used the throwaway account of the target and its mailbox, and no other account.`,

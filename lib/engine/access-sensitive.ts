@@ -131,8 +131,8 @@ export const MAX_HELD = 40;
 
 /**
  * Requests that the proxy refused under the real-world floor, as findings: one for each method and
- * route. The request was made up by a scanner from a form or a link of the target, so the route is there
- * and the reader is offered it. It was not sent, so nothing is known of what it would have done: info,
+ * route. The caller hands over only requests whose method and address the crawl saw as a form or a call
+ * of the target (`lib/scan/held.ts`), so the route is there and the reader is offered it. It was not sent, so nothing is known of what it would have done: info,
  * for a person to test by hand. The query and the body are never kept: they hold the scanner's payload.
  */
 export function heldDrafts(held: HeldRequest[]): ObservationDraft[] {
@@ -163,14 +163,14 @@ export function heldDrafts(held: HeldRequest[]): ObservationDraft[] {
       severity: "info",
       severityReasons: [
         `By its name, ${route} moves money, reaches a person or changes another system.`,
-        `The application offers it to ${as}: a scanner made this request from a form or a link of the target.`,
+        `The application offers it to ${as}: the crawl saw a form or a call of the target with this method at this address.`,
         "The request was not sent, so nothing is known of what the route does with it. That is why this is for information, and not a weakness.",
       ],
       confidence: "low",
       description: [
         `A ${one.method} to ${route} as ${as} was held back by the egress proxy${one.count > 1 ? `, ${one.count} times` : ""}: its address says that it moves money, reaches a person or changes another system. `,
         "Such a request is never sent, whatever was allowed for this target, because the people and the systems it would reach did not agree to a test. ",
-        "So Qaphela saw that the route is there and is offered to this reader without sending a payment or a message, and did not test it for injection, for a missing check of the caller or for a request from another site. ",
+        "The crawl saw a form or a call of the target with this method at this address. So Qaphela saw that the route is there and is offered to this reader without sending a payment or a message, and did not test it for injection, for a missing check of the caller or for a request from another site. ",
         "It needs a test by hand, on a system that holds only test data.",
       ].join(""),
       remediation: `Test ${route} by hand, with a sandbox of the payment or message provider: who may call it, whether the record it names must belong to the caller, and whether it asks for a token against cross-site requests. ${FIX}`,

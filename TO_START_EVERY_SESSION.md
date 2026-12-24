@@ -309,12 +309,16 @@ login screen until Phase 11.
   adjacent cross-account read is a low amplifier (`access:sequential-id`, CWE-639), not a standalone high
   issue. Proof: `tests/unit/access-records.test.ts`, `tests/fixtures/record-app.mjs`,
   `tests/e2e/phase3b-records.spec.ts`. No proxy image change: the new work is in the engine, not the proxy.
-  Built 2026-12-23 on the branch `pentest-limits`, not yet approved, unit tests only
-  (`tests/unit/access-sensitive.test.ts`): two more checks, both without a proxy image change. (1) What the
+  Built 2026-12-23 on the branch `pentest-limits`, approved 2026-12-24, with unit tests
+  (`tests/unit/access-sensitive.test.ts`) and proof on containers
+  (`tests/e2e/pentest-sensitive-routes.spec.ts`, the two copies of `tests/fixtures/sensitive-app.mjs`):
+  two more checks, both without a proxy image change. (1) What the
   real-world floor holds back is a finding. After every step the scan reads the proxy's log
   (`heldByFloor` in `lib/scan/held.ts`, called in `run-scan.ts`) and stores `access:sensitive-route-held`,
-  for information, for each method and route that was refused with `REAL_WORLD_REASON`: without the query
-  and the body, which hold a scanner's payload. The access comparison reports `access:sensitive-route`
+  for information, for each method and route that was refused with `REAL_WORLD_REASON` and that the site map holds
+  as a form or a call with that method: without the query and the body, which hold a scanner's payload.
+  A scanner also tries a POST where no form is; that is counted in the step's log and never reported, so
+  do not take the site map out of `heldByFloor`. The access comparison reports `access:sensitive-route`
   (high, medium confidence) where a route named by `REACHES_WORLD` gives a visitor, or an ordinary account
   where only higher accounts are led there, the page of a reader who is led there (`exposes` in
   `lib/engine/access.ts`), and one `access:sensitive-route-gated` for information that lists the routes
