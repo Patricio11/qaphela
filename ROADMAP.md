@@ -1446,7 +1446,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       reads alike and is passed over. Proven on containers by the same spec as the item above. Run on the
       local payment system on 2026-12-24: the item below.
 - [x] **The three checks on the local payment system, and two repairs of the access table** *(run and
-      built 2026-12-24, not yet approved)*. Three Standard scans of the agent portal, signed in as two
+      built 2026-12-24, approved 2026-12-24)*. Three Standard scans of the agent portal, signed in as two
       merchants, each about 25 minutes. What they showed: no sensitive route open to a visitor, and one
       finding for information that names the 16 routes that turned a visitor away; 4 lists filtered by
       `UserQuery[organisation_id]` asked for across tenants and none read; no new finding in any of the

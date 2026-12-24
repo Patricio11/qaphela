@@ -331,7 +331,7 @@ login screen until Phase 11.
   tool `access` whose way of finding is not the comparison needs its own sentence in `HOW`
   (`lib/engine/impact.ts`).
   Run on the agent portal of the local payment system on 2026-12-24 (three Standard scans, two merchants
-  signed in), not yet approved: nothing open, no list read across tenants, no false positive, and two
+  signed in), approved 2026-12-24: nothing open, no list read across tenants, no false positive, and two
   repairs of the access table. The brackets of a parameter name that a page encoded twice (`%255B`) are one
   address (`add` in `lib/engine/access.ts`). A Yii URL rule whose parameter takes one of a few words,
   `<controller:(a|b|c)>/<action>`, is spelled out into its addresses, at most 12 (`SPELLED_OUT`,
