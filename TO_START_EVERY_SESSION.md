@@ -339,6 +339,10 @@ login screen until Phase 11.
   rule's and its first word as a record. Not shown by the run: the role comparison (both accounts are
   elevated), the tenant lists in both directions, and a held request (Standard sends no POST). The item
   in `ROADMAP.md` under 6C has the numbers and what is still open.
+  Built and run there on 2026-12-24, not yet approved: an address that the crawler read out of a script
+  with its escapes (`?a=1\u0026b=2`) is read as the address the page meant, where the output of katana is
+  read and where the access step is given what a crawler reached (`asWritten` in `lib/runners/address.ts`).
+  katana still sends the misread address to the target.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

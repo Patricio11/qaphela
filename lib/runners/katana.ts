@@ -1,4 +1,4 @@
-import { withoutPort, withPort } from "./address";
+import { asWritten, withoutPort, withPort } from "./address";
 
 /**
  * katana (ProjectDiscovery): the crawler. It is run twice per scan: once as a plain HTTP crawler,
@@ -103,7 +103,8 @@ function headersOf(value: unknown): Record<string, string> {
 
 const address = (value: unknown): string | null => {
   const text = str(value);
-  return text && withoutPort(text);
+  const read = text && asWritten(text);
+  return read && withoutPort(read);
 };
 
 /** Parse katana's JSON lines. Lines that are not JSON objects are ignored, not fatal. */

@@ -1469,7 +1469,24 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       crawl reached one of differ in one place too. Proof: `tests/unit/access-records.test.ts` and
       `tests/unit/yii-source.test.ts`, 1,847 unit tests green. Limit that the run made worse: the table
       holds 300 routes and now leaves 209 out where it left 163, because routes that were merged count
-      apart. Still open: addresses with a literal `\u0026` that the crawl reads out of scripts.
+      apart. The addresses with a literal `\u0026` that the crawl reads out of scripts: the item below.
+- [x] **An address that a script wrote with its escapes is read as the address it is** *(built and run
+      2026-12-24, not yet approved)*. katana reads addresses out of script text, where `&` is written
+      `\u0026`, reports them with the escape in and follows them so. `?a=1\u0026b=2` was then one
+      parameter with a long value, and a second copy of a real page: 20 such addresses in the site map
+      of a scan of the agent portal, and the page at each one built links and forms from its own
+      address with the escape encoded (`%5Cu0026`), 6 of the 20. `asWritten` in
+      `lib/runners/address.ts` turns `\u00XX`, `\xXX` and `\/` back into the character, except a
+      space and a control character, and gives nothing for the encoded echo. It is used in two places:
+      where the output of katana is read (`lib/runners/katana.ts`: links, form actions, calls from
+      script and the page a link was found on), and where the access step is given what the proxy saw
+      a crawler reach (`lib/scan/run-scan.ts`), since the crawler does send the misread address. The
+      exchange itself is stored as it was sent. Proof: `tests/unit/runners.test.ts`, 1,848 unit tests
+      green, and two Standard scans of the agent portal: after the first repair the site map had none
+      of them and three rows of the access table still had one as their example, after the second
+      neither had any (470 addresses, 300 rows), with no new finding. Limit: katana still asks the
+      target for the misread address, 35 requests in that scan, because the repair is on what it
+      reports and not on what it follows.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

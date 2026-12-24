@@ -6,6 +6,7 @@ import { normaliseNuclei } from "@/lib/engine/normalisers/nuclei";
 import { normaliseSchemathesis } from "@/lib/engine/normalisers/schemathesis";
 import { normaliseTestssl, testsslProblems } from "@/lib/engine/normalisers/testssl";
 import { normaliseZap } from "@/lib/engine/normalisers/zap";
+import { asWritten } from "@/lib/runners/address";
 import { katanaCommand, parseKatanaOutput } from "@/lib/runners/katana";
 import { leftOut, needsRawRun, NUCLEI_NEVER_TAGS, nucleiCommand, parseNucleiOutput } from "@/lib/runners/nuclei";
 import { LEFT_OUT_FOR, NUCLEI_RAW_POSTS } from "@/lib/runners/nuclei-left-out";
@@ -40,6 +41,25 @@ describe("katana runner", () => {
   it("ignores lines that are not JSON", () => {
     expect(parseKatanaOutput("")).toEqual([]);
     expect(parseKatanaOutput("[WRN] something\nnot json\n")).toEqual([]);
+  });
+
+  it("reads an address that a script wrote with its escapes as the address it is", () => {
+    const line = (endpoint: string, more: object = {}) => JSON.stringify({ request: { method: "GET", endpoint, attribute: "regex" }, response: { status_code: 200, ...more } });
+    const read = (endpoint: string) => parseKatanaOutput(line(endpoint)).map((r) => r.url);
+    expect(read("http://localhost:4393/people?kind=staff\\u0026Query%5Bteam_id%5D=71\\u0026sort=name")).toEqual(["http://localhost:4393/people?kind=staff&Query%5Bteam_id%5D=71&sort=name"]);
+    expect(read("http://localhost:4393\\/people\\/list?a=1\\x26b=2")).toEqual(["http://localhost:4393/people/list?a=1&b=2"]);
+    // A space or a control character is no part of an address: such an escape is left as it was found.
+    expect(read("http://localhost:4393/people?a=1\\u0020b")).toEqual(["http://localhost:4393/people?a=1\\u0020b"]);
+    // The page at the misread address built its links and forms from it: those are no addresses of the target.
+    const echoed = "http://localhost:4393/people?kind=staff%5Cu0026Query%5Bteam_id%5D%3D71&page=2";
+    expect(read(echoed)).toEqual([]);
+    const [page] = parseKatanaOutput(line("http://localhost:4393/people", { forms: [{ method: "GET", action: echoed }, { method: "POST", action: "http://localhost:4393/people/add?kind=staff\\u0026sort=name" }], xhr_requests: [{ method: "GET", endpoint: echoed }] }));
+    expect(page?.forms.map((form) => form.action)).toEqual(["http://localhost:4393/people/add?kind=staff&sort=name"]);
+    expect(page?.xhr).toEqual([]);
+    // The proxy records what the crawler sent with the escapes in it: the access step reads those addresses the same way.
+    expect(asWritten("http://localhost:4393/people?kind=staff\\u0026sort=name")).toBe("http://localhost:4393/people?kind=staff&sort=name");
+    expect(asWritten(echoed)).toBeNull();
+    expect(asWritten("http://localhost:4393/people?sort=name")).toBe("http://localhost:4393/people?sort=name");
   });
 
   it("goes through the proxy and never submits a form", () => {

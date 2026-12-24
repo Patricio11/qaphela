@@ -10,6 +10,7 @@ import { changePlanOf } from "@/lib/containment/check";
 import { routeTo, RouteError, verifyContainment } from "@/lib/containment/verify";
 import { cleanupScan, createScanNetwork } from "@/lib/docker/run";
 import type { ObservationDraft, SiteMapEntry } from "@/lib/engine/types";
+import { asWritten } from "@/lib/runners/address";
 import { selectChanges, selectTemplates } from "@/lib/runners/nuclei-reviewed";
 import { inScope } from "@/lib/scope";
 import { PROFILE_INFO } from "@/lib/targets/validate";
@@ -408,7 +409,10 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
     for (const e of recorded) {
       // A header that could be a credential is not passed on.
       const headers = Object.fromEntries(Object.entries(e.requestHeaders).filter(([name]) => !isSecretName(name)));
-      if (e.method === "GET") state.reached.push({ by: e.identity, url: e.url, status: e.status, contentType: String(e.responseHeaders["content-type"] ?? ""), headers, handed: state.imported.has(e.url) && !state.linked.has(linkedKey(e.identity, e.url)) });
+      // The crawler follows an address it read out of a script with the escapes still in it. What was sent is stored as it was
+      // sent, and the access step is given the address the page meant, as the site map is.
+      const url = asWritten(e.url);
+      if (e.method === "GET" && url) state.reached.push({ by: e.identity, url, status: e.status, contentType: String(e.responseHeaders["content-type"] ?? ""), headers, handed: state.imported.has(e.url) && !state.linked.has(linkedKey(e.identity, e.url)) });
     }
     if (recorded.length > 0) await storeExchanges(db, { projectId, targetId, scanId }, recorded);
   };
