@@ -129,7 +129,12 @@ export interface AccessResult {
 }
 
 export const MAX_REQUESTS = 3000;
-const MAX_ROUTES = 300;
+/**
+ * How many routes the table holds. The requests of the step are the limit that counts (`MAX_REQUESTS`): a route that
+ * is in the table and was not asked says so in its cells. At 300, a large application lost the routes that are read
+ * from its source and that no link leads to, which are the ones nobody would see open.
+ */
+const MAX_ROUTES = 1000;
 /** Addresses of one route tested per owner. */
 const EXAMPLES = 3;
 /** Addresses of one route opened while looking for the ones that hold an owner's marker. */
@@ -272,7 +277,7 @@ class Comparison {
     if (this.tenantNoted.length > 0) notes.push(`They are: ${this.tenantNoted.join(", ")}.`);
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
-    if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
+    if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}. The first of them: ${[...this.leftOut].slice(0, NOTED_ROUTES).join(", ")}.`);
     if (this.requests >= MAX_REQUESTS) notes.push(`This step stops at ${MAX_REQUESTS} requests and reached that. What was not asked is marked Not tested.`);
     if (ended.size > 0) notes.push(`${this.identities.filter((s) => ended.has(s.id)).map((s) => s.label).join(", ")} lost its session on the way. What was not asked after that is marked Not tested.`);
     return { rows, findings: this.findings, requests: this.requests, recordsCompared: this.recordsCompared, structuralCompared: this.structuralCompared, sequential: this.sequential, tenantCompared: this.tenantCompared, waiting: new Set(this.waiting.map((one) => one.cell)).size, holding: this.holding(), notes };
@@ -474,7 +479,9 @@ class Comparison {
     // Where the table is too small for all of them, an address that names a record comes before one that names none.
     const answered = [...this.candidates.values()].filter((candidate) => candidate.answered.size > 0);
     for (const candidate of [...answered.filter((c) => c.ids.length > 0), ...answered.filter((c) => c.ids.length === 0)]) this.keep(candidate, "");
-    for (const route of input.source.filter(mayOpen)) {
+    // Where the table or the requests end before the source does, a route whose name says it moves money or reaches a person comes first.
+    const unlinked = input.source.filter(mayOpen);
+    for (const route of [...unlinked.filter((one) => sensitiveRoute(one.template)), ...unlinked.filter((one) => !sensitiveRoute(one.template))]) {
       if (route.template.includes("{")) continue;
       const candidate = this.add({ url: this.base.origin + route.template, headers: {} }, "source", { sourceFile: route.file });
       if (candidate && candidate.answered.size === 0) this.keep(candidate, "");
@@ -951,11 +958,17 @@ class Comparison {
       }
       rows.push({ route, example: first.url, source: first.source, sourceFile: first.sourceFile, cells });
     }
+    let notListed = 0;
     for (const route of source) {
       const name = rowName(route);
-      if (!route.methods.includes("GET") || rows.length >= MAX_ROUTES || groups.has(name) || rows.some((row) => matchesTemplate(route.template, row.route))) continue;
+      if (!route.methods.includes("GET") || groups.has(name) || rows.some((row) => matchesTemplate(route.template, row.route))) continue;
       const detail = route.changes ? `Its source changes something when it is opened (${route.changes}), so it was not opened.` : looksLikeAction(route.template) ? "Its name says it does something and nothing links to it, so it was not opened." : route.template.includes("{") ? "No test account is known to have a record here." : null;
       if (!detail) continue;
+      // A route that was not opened is listed with the reason. Where the table is full, it is counted and said.
+      if (rows.length >= MAX_ROUTES) {
+        notListed++;
+        continue;
+      }
       rows.push({
         route: name,
         example: null,
@@ -964,6 +977,7 @@ class Comparison {
         cells: subjects.map((s) => ({ subject: s.id, label: s.label, outcome: "untested", status: null, detail, confirmed: this.ruleFor(name, s.id), proposed: null, finding: null })),
       });
     }
+    if (notListed > 0) this.notes.push(`${notListed} route(s) of the source that were not opened are not listed: the table holds ${MAX_ROUTES}.`);
     this.gated(rows);
     return rows.sort((a, b) => a.route.localeCompare(b.route));
   }

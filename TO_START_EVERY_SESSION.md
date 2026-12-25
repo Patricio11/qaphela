@@ -347,6 +347,11 @@ login screen until Phase 11.
   Built 2026-12-24 and run there 2026-12-25, approved 2026-12-25: the log of the access step names each list
   filtered by a tenant that it compared, by its route and the account whose tenant the value is, never the
   value (`tenantNoted` in `lib/engine/access.ts`).
+  Built and run there on 2026-12-25, not yet approved: the access table holds 1,000 routes (`MAX_ROUTES`),
+  since at 300 it left out the routes of the source that no link leads to, and the requests of the step
+  are the limit that counts. The step takes about twice as long on a large application.
+  Said by the owner on 2026-12-25: Qaphela is to scan any kind of system (a payment gateway, a shop, a CRM,
+  a social network), so a check is not to rest on the words or the framework of the payment system alone.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

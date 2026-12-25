@@ -1497,6 +1497,23 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       `tests/unit/access-sensitive.test.ts`, 1,848 unit tests green, and one Standard scan of the agent
       portal, whose log named 4 lists, two routes for each of the two merchants, none read across
       tenants and no new finding. It is what showed the mistake corrected in the item before the last.
+- [x] **The access table holds 1,000 routes, where 300 left out what no link leads to** *(built and run
+      2026-12-25, not yet approved)*. On the agent portal all 207 routes that the table left out were
+      routes read from the source that no link leads to: the ones nobody who browses would see open.
+      `MAX_ROUTES` in `lib/engine/access.ts` is 1,000 and the requests of the step (3,000) are the limit
+      that counts. Among the routes that no link leads to, one whose name says it moves money, reaches
+      a person or changes another system is asked first (`sensitiveRoute`), so that it is not the one
+      lost where a limit ends the step. The line of the log that counts what was left out names the
+      first 40. Run: one Standard scan of the agent portal, 397 routes of the source asked where 193
+      were, none left out, 2,302 reads where 1,592 were, and the step took 9 minutes 20 seconds where
+      it took 4; 56 of them open to a visitor where 27 did, no new finding. Seen in that scan and
+      repaired after it, with a unit test only: routes of the source that are listed and not opened
+      (their source changes something, or their name says they act) filled the table to 1,000, 502 of
+      them, and the rest were cut without a word; the log now counts them. Proof:
+      `tests/unit/access-records.test.ts`, 1,850 unit tests. Limits: the summary of the step still
+      counts a route that is listed and not opened as compared; and a route that no link leads to,
+      whose name is sensitive and that opens to a visitor, is a cell of the table and no finding,
+      because the sensitive-route check needs an account that is led there to compare with.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

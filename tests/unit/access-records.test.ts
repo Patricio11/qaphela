@@ -345,3 +345,42 @@ describe("a visitor who is sent to the sign-in page", () => {
     expect(result.findings.map(({ draft }) => draft.ruleId)).toEqual(["access:object", "access:object"]);
   });
 });
+
+describe("an application with more routes in its source than a small table holds", () => {
+  const origin = "http://big.test";
+  const subjects: Subject[] = [
+    { id: null, label: "Signed out", role: "", markers: [] },
+    { id: "a", label: "user a", role: "user", markers: [], username: "a", checkUrl: `${origin}/me` },
+  ];
+  const ask: AccessInput["ask"] = async (as, url) => {
+    const path = new URL(url).pathname;
+    if (path === "/" || path === "/me") return { status: 200, body: `<html><body><h1>Welcome${as ? " back" : ""}</h1></body></html>`, contentType: "text/html" };
+    const section = /^\/(?:section|payouts)\/(\w+)$/.exec(path)?.[1];
+    if (!section) return { status: 404, body: "<html><body>Nothing here</body></html>", contentType: "text/html" };
+    if (as === null) return { status: 401, body: "<html><body>Sign in first</body></html>", contentType: "text/html" };
+    return { status: 200, body: `<html><body><h1>Section ${section}</h1><p>The figures of section ${section}, one line for each of its ${section.length} parts.</p></body></html>`, contentType: "text/html" };
+  };
+  const reached: Reached[] = [{ by: "a", url: `${origin}/`, status: 200, contentType: "text/html", headers: {} }];
+  const route = (template: string) => ({ template, methods: ["GET"], file: "app/sections.php", kind: "handler" as const });
+  const compare = (source: AccessInput["source"]) => compareAccess({ baseUrl: `${origin}/`, subjects, reached, source, rules: [], inScope: (url) => url.startsWith(origin), ask });
+
+  it("asks for every route that no link leads to, where 300 was the end before", async () => {
+    const result = await compare(Array.from({ length: 450 }, (_, i) => route(`/section/s${i}`)));
+    const rows = result.rows.filter((row) => row.route.startsWith("/section/"));
+    expect(rows).toHaveLength(450);
+    expect(rows.every((row) => row.cells.find((cell) => cell.subject === "a")?.status === 200)).toBe(true);
+    expect(result.notes.join(" ")).not.toContain("left out");
+  });
+
+  it("names what it leaves out, and a route that moves money is not among it", async () => {
+    const result = await compare([...Array.from({ length: 1100 }, (_, i) => route(`/section/s${i}`)), route("/payouts/history1"), route("/payouts/history2"), { ...route("/section/stock"), changes: "$stock->save in app/sections.php" }]);
+    const routes = result.rows.map((row) => row.route);
+    expect(routes).toContain("/payouts/history1");
+    expect(routes).toContain("/payouts/history2");
+    const note = result.notes.find((one) => one.includes("left out")) ?? "";
+    expect(note).toContain("the table holds 1000. The first of them: /section/s");
+    expect(note).not.toContain("/payouts/");
+    // A route that is not opened, because its source changes something, is listed while there is room, and counted where there is none.
+    expect(result.notes.join(" ")).toContain("1 route(s) of the source that were not opened are not listed: the table holds 1000.");
+  });
+});
