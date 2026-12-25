@@ -347,14 +347,14 @@ login screen until Phase 11.
   Built 2026-12-24 and run there 2026-12-25, approved 2026-12-25: the log of the access step names each list
   filtered by a tenant that it compared, by its route and the account whose tenant the value is, never the
   value (`tenantNoted` in `lib/engine/access.ts`).
-  Built and run there on 2026-12-25, not yet approved: the access table holds 1,000 routes (`MAX_ROUTES`),
+  Built and run there on 2026-12-25, approved 2026-12-25: the access table holds 1,000 routes (`MAX_ROUTES`),
   since at 300 it left out the routes of the source that no link leads to, and the requests of the step
   are the limit that counts. The step takes about twice as long on a large application.
   Said by the owner on 2026-12-25: Qaphela is to scan any kind of system (a payment gateway, a shop, a CRM,
   a social network), so a check is not to rest on the words or the framework of the payment system alone.
   And: it is not only a scanner. The whole way belongs to it, to find, prove, explain, report, hand over and
   test again, and a run reports everything, also what it could not test.
-  Built and run there on 2026-12-25, not yet approved: `access:sensitive-route-unlinked`, a sensitive route
+  Built and run there on 2026-12-25, approved 2026-12-25: `access:sensitive-route-unlinked`, a sensitive route
   of the source that no page links to and that opens for a visitor, where another route of its section turns
   the visitor away. Medium, confidence low, for a person to decide. A route that another system calls and an
   answer that is no page are left out. Silent on the agent portal; proven to find by unit tests only.

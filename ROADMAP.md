@@ -1498,7 +1498,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       portal, whose log named 4 lists, two routes for each of the two merchants, none read across
       tenants and no new finding. It is what showed the mistake corrected in the item before the last.
 - [x] **The access table holds 1,000 routes, where 300 left out what no link leads to** *(built and run
-      2026-12-25, not yet approved)*. On the agent portal all 207 routes that the table left out were
+      2026-12-25, approved 2026-12-25)*. On the agent portal all 207 routes that the table left out were
       routes read from the source that no link leads to: the ones nobody who browses would see open.
       `MAX_ROUTES` in `lib/engine/access.ts` is 1,000 and the requests of the step (3,000) are the limit
       that counts. Among the routes that no link leads to, one whose name says it moves money, reaches
@@ -1516,7 +1516,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       because the sensitive-route check needs an account that is led there to compare with: the item
       below.
 - [x] **A sensitive route that no page links to and that opens for a visitor is a finding** *(built
-      and run 2026-12-25, not yet approved)*. `access:sensitive-route-unlinked`, medium, confidence
+      and run 2026-12-25, approved 2026-12-25)*. `access:sensitive-route-unlinked`, medium, confidence
       low, CWE-306: a route read from the source, to which no link leads, whose name says it moves
       money, reaches a person or changes another system, and that gives a visitor a page. Nobody is
       led there, so there is no page of a rightful reader to compare with. The plain rule would have
