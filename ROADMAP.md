@@ -1490,7 +1490,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       target for the misread address, 35 requests in that scan, because the repair is on what it
       reports and not on what it follows.
 - [x] **The log of the access step names the lists filtered by a tenant that it compared** *(built
-      2026-12-24, run 2026-12-25, not yet approved)*. After the line that counts them, one line names
+      2026-12-24, run 2026-12-25, approved 2026-12-25)*. After the line that counts them, one line names
       each list by its route and by the account whose tenant the value is, and never the value:
       `/user/agents?UserQuery[organisation_id]={id} (the tenant of Merchant71)`. At most 20 lists are
       compared in a scan, so every one is named. `tenantNoted` in `lib/engine/access.ts`. Proof:

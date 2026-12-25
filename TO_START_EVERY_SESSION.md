@@ -344,7 +344,7 @@ login screen until Phase 11.
   with its escapes (`?a=1\u0026b=2`) is read as the address the page meant, where the output of katana is
   read and where the access step is given what a crawler reached (`asWritten` in `lib/runners/address.ts`).
   katana still sends the misread address to the target.
-  Built 2026-12-24 and run there 2026-12-25, not yet approved: the log of the access step names each list
+  Built 2026-12-24 and run there 2026-12-25, approved 2026-12-25: the log of the access step names each list
   filtered by a tenant that it compared, by its route and the account whose tenant the value is, never the
   value (`tenantNoted` in `lib/engine/access.ts`).
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
