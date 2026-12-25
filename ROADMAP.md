@@ -1451,10 +1451,12 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       finding for information that names the 16 routes that turned a visitor away; 4 lists filtered by
       `UserQuery[organisation_id]` asked for across tenants and none read; no new finding in any of the
       three, so no false positive. What they could not show: both accounts were rated elevated, so the
-      comparison of an ordinary account with a higher one had nothing to compare; only the first
-      merchant's crawl named a tenant value, so the lists were asked for in one direction; and on
+      comparison of an ordinary account with a higher one had nothing to compare; and on
       Standard no POST is sent, so the floor held nothing back and that finding stays proven on containers
-      only. The log of the step does not name the lists it compared. Two repairs, both seen in the table of
+      only. (Corrected 2026-12-25: this item said that the lists were asked for in one direction only,
+      which was a guess from the site map and wrong. The 4 lists are `/user/administrators` and
+      `/user/agents`, each for the tenant of each merchant, so both directions were compared.) The log
+      of the step did not name the lists it compared: the item after the next. Two repairs, both seen in the table of
       the first scan and gone in the third. (1) A page that builds its links from its own address encodes
       the brackets of a parameter name once more (`Query%255Bid%255D`): `add` in `lib/engine/access.ts`
       now folds that into the one address too, and the doubly encoded name is not asked for (17 rows
@@ -1487,6 +1489,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       neither had any (470 addresses, 300 rows), with no new finding. Limit: katana still asks the
       target for the misread address, 35 requests in that scan, because the repair is on what it
       reports and not on what it follows.
+- [x] **The log of the access step names the lists filtered by a tenant that it compared** *(built
+      2026-12-24, run 2026-12-25, not yet approved)*. After the line that counts them, one line names
+      each list by its route and by the account whose tenant the value is, and never the value:
+      `/user/agents?UserQuery[organisation_id]={id} (the tenant of Merchant71)`. At most 20 lists are
+      compared in a scan, so every one is named. `tenantNoted` in `lib/engine/access.ts`. Proof:
+      `tests/unit/access-sensitive.test.ts`, 1,848 unit tests green, and one Standard scan of the agent
+      portal, whose log named 4 lists, two routes for each of the two merchants, none read across
+      tenants and no new finding. It is what showed the mistake corrected in the item before the last.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

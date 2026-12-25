@@ -185,6 +185,10 @@ describe("a list that takes its tenant from the query", () => {
 
     expect(result.tenantCompared).toBe(4);
     expect(result.notes.join(" ")).toContain("4 list(s) filtered by a tenant parameter");
+    // The log names each one, by its route and whose tenant was named, and never the value.
+    const named = result.notes.find((note) => note.startsWith("They are: ")) ?? "";
+    expect(named).toContain("/api/orders?organisation_id={id} (the tenant of alice)");
+    expect(named.split(", ")).toHaveLength(4);
     // The cell of the table points at the finding.
     const row = result.rows.find((r) => r.route === "/api/orders?organisation_id={id}");
     expect(row?.cells.find((cell) => cell.subject === "bob")?.finding).toBe(byIds?.fingerprint);

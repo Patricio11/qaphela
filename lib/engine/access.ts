@@ -213,6 +213,8 @@ class Comparison {
   private structuralCompared = 0;
   private sequential = 0;
   private tenantCompared = 0;
+  /** Each list that was compared, by its route and the account whose tenant the value is. Never the value. */
+  private tenantNoted: string[] = [];
   private ended = new Set<string>();
   private readonly answers = new Map<string, Promise<Answer>>();
   /** Values that name a record though they read as a word. */
@@ -267,6 +269,7 @@ class Comparison {
     if (shared.length > 0) notes.push(`At ${shared.length} route(s) an owner was worked out and nothing was compared, because the records of two accounts read alike there or only one account has one: ${shared.slice(0, NOTED_ROUTES).join(", ")}${shared.length > NOTED_ROUTES ? `, and ${shared.length - NOTED_ROUTES} more` : ""}.`);
     if (this.sequential > 0) notes.push(`${this.sequential} route(s) use guessable sequential identifiers where an adjacent record was reachable across accounts. The identifier of one and the next were tested, never a range.`);
     if (this.tenantCompared > 0) notes.push(`${this.tenantCompared} list(s) filtered by a tenant parameter were asked for by an account of another tenant, with the value of the first.`);
+    if (this.tenantNoted.length > 0) notes.push(`They are: ${this.tenantNoted.join(", ")}.`);
     if (this.unstable.size > 0) notes.push(`The private text came and went at ${[...this.unstable].slice(0, 5).join(", ")}, so nothing is claimed there.`);
     if (this.empty.length > 0) notes.push(`${this.empty.length} address(es) gave everybody the page that any address gets, so they are not in the table: ${this.empty.slice(0, 10).join(", ")}.`);
     if (this.leftOut.size > 0) notes.push(`${this.leftOut.size} route(s) were left out: the table holds ${MAX_ROUTES}.`);
@@ -885,6 +888,7 @@ class Comparison {
       }
       done.add(`${list.route} ${owner.id}`);
       this.tenantCompared++;
+      this.tenantNoted.push(`${list.route} (the tenant of ${owner.label})`);
       const reads = async (viewer: Subject): Promise<{ answer: Answer; proof: "identifiers" | "wording"; count: number } | null> => {
         const first = await this.ask(viewer, list);
         if (first.blocked || !ok(first) || asksForPassword(first.body)) return null;

@@ -337,12 +337,16 @@ login screen until Phase 11.
   `<controller:(a|b|c)>/<action>`, is spelled out into its addresses, at most 12 (`SPELLED_OUT`,
   `addressesOf` in `lib/engine/yii-routes.ts`): left as a parameter, every `/word/index` was read as that
   rule's and its first word as a record. Not shown by the run: the role comparison (both accounts are
-  elevated), the tenant lists in both directions, and a held request (Standard sends no POST). The item
+  elevated) and a held request (Standard sends no POST). The tenant lists were compared in both
+  directions (corrected 2026-12-25: this said they were not). The item
   in `ROADMAP.md` under 6C has the numbers and what is still open.
   Built and run there on 2026-12-24, approved 2026-12-24: an address that the crawler read out of a script
   with its escapes (`?a=1\u0026b=2`) is read as the address the page meant, where the output of katana is
   read and where the access step is given what a crawler reached (`asWritten` in `lib/runners/address.ts`).
   katana still sends the misread address to the target.
+  Built 2026-12-24 and run there 2026-12-25, not yet approved: the log of the access step names each list
+  filtered by a tenant that it compared, by its route and the account whose tenant the value is, never the
+  value (`tenantNoted` in `lib/engine/access.ts`).
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in
