@@ -1,6 +1,6 @@
 import { functionDraft, identifierDraft, leakDraft, type LeakKind, type OwnershipBasis, sequentialDraft, sharedDraft, structuralDraft, tenantDraft, type TestedRequest } from "./access-findings";
 import { asksForPassword, collectionOf, decodeUrl, fieldSet, holdsId, ID_HEADER, type Identifier, identifiers, listedIds, markersIn, missingRequest, namedApart, ownIds, type ReadRequest, recordsLookAlike, routeOf, similarity, variantsOf } from "./access-parts";
-import { type Exposure, gatedDraft, sensitiveDraft, sensitiveRoute } from "./access-sensitive";
+import { calledByAnotherSystem, type Exposure, gatedDraft, sensitiveDraft, sensitiveRoute, unlinkedDraft } from "./access-sensitive";
 import { isAdminRoute, isElevated, type Likely, mayBeMeant, standing, whyMeant } from "./roles";
 import { looksLikeAction, matchesTemplate, type SourceRoute } from "./routes";
 import type { ObservationDraft } from "./types";
@@ -978,8 +978,41 @@ class Comparison {
       });
     }
     if (notListed > 0) this.notes.push(`${notListed} route(s) of the source that were not opened are not listed: the table holds ${MAX_ROUTES}.`);
+    await this.unlinkedOpen(rows, groups);
     this.gated(rows);
     return rows.sort((a, b) => a.route.localeCompare(b.route));
+  }
+
+  /**
+   * A sensitive route of the source that no link leads to and that opens for a visitor. Nobody is led there, so
+   * `exposes` has no rightful reader to compare with. What stands in for one: other routes of the same section turn the
+   * visitor away and let a test account in. A route that another system calls has to be open, and is left out.
+   */
+  private async unlinkedOpen(rows: AccessRow[], groups: Map<string, Candidate[]>): Promise<void> {
+    const nobody = this.input.subjects.find((s) => s.id === null);
+    if (!nobody) return;
+    const sectionOf = (route: string) => (route.split("?")[0] ?? "").split("/")[1] ?? "";
+    const visitorOf = (row: AccessRow) => row.cells.find((cell) => cell.subject === null);
+    const gatedIn = new Map<string, string[]>();
+    for (const row of rows) {
+      const letIn = row.cells.some((cell) => cell.subject !== null && cell.outcome === "allowed" && !cell.nowhere);
+      if (row.example && visitorOf(row)?.outcome === "refused" && letIn) gatedIn.set(sectionOf(row.route), [...(gatedIn.get(sectionOf(row.route)) ?? []), row.route]);
+    }
+    for (const row of rows) {
+      const visitor = visitorOf(row);
+      const beside = gatedIn.get(sectionOf(row.route)) ?? [];
+      const candidate = groups.get(row.route)?.[0];
+      if (row.source !== "source" || !candidate || candidate.by.size > 0 || !sensitiveRoute(row.route) || calledByAnotherSystem(row.route) || beside.length === 0) continue;
+      if (!visitor || visitor.outcome !== "allowed" || visitor.nowhere || visitor.finding !== null || visitor.confirmed !== null) continue;
+      const answer = await this.ask(nobody, candidate);
+      // A page of its own, in words: a schema, a file or an empty answer is nothing that a check has to stand before.
+      if (!ok(answer) || asksForPassword(answer.body) || !/html|json/i.test(answer.contentType) || answer.body.trim().length < 40) continue;
+      const again = await this.askAgain(nobody, candidate);
+      if (!ok(again) || similarity(again.body, answer.body) < SAME) continue;
+      const draft = unlinkedDraft({ request: { url: candidate.url, headers: candidate.headers, route: candidate.route, ids: candidate.ids }, answer, gatedBeside: beside });
+      this.findings.push({ draft, as: null });
+      visitor.finding = draft.fingerprint;
+    }
   }
 
   /** The routes that move money or reach a person, where a visitor was turned away and a test account is let in: one finding for information. */

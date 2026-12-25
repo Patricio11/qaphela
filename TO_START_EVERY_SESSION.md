@@ -352,6 +352,12 @@ login screen until Phase 11.
   are the limit that counts. The step takes about twice as long on a large application.
   Said by the owner on 2026-12-25: Qaphela is to scan any kind of system (a payment gateway, a shop, a CRM,
   a social network), so a check is not to rest on the words or the framework of the payment system alone.
+  And: it is not only a scanner. The whole way belongs to it, to find, prove, explain, report, hand over and
+  test again, and a run reports everything, also what it could not test.
+  Built and run there on 2026-12-25, not yet approved: `access:sensitive-route-unlinked`, a sensitive route
+  of the source that no page links to and that opens for a visitor, where another route of its section turns
+  the visitor away. Medium, confidence low, for a person to decide. A route that another system calls and an
+  answer that is no page are left out. Silent on the agent portal; proven to find by unit tests only.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

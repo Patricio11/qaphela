@@ -1513,7 +1513,31 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       `tests/unit/access-records.test.ts`, 1,850 unit tests. Limits: the summary of the step still
       counts a route that is listed and not opened as compared; and a route that no link leads to,
       whose name is sensitive and that opens to a visitor, is a cell of the table and no finding,
-      because the sensitive-route check needs an account that is led there to compare with.
+      because the sensitive-route check needs an account that is led there to compare with: the item
+      below.
+- [x] **A sensitive route that no page links to and that opens for a visitor is a finding** *(built
+      and run 2026-12-25, not yet approved)*. `access:sensitive-route-unlinked`, medium, confidence
+      low, CWE-306: a route read from the source, to which no link leads, whose name says it moves
+      money, reaches a person or changes another system, and that gives a visitor a page. Nobody is
+      led there, so there is no page of a rightful reader to compare with. The plain rule would have
+      been wrong 8 times out of 8 on the agent portal: 4 callbacks of payment providers and 4 parts of
+      the public description of a payment interface. So it is reported only where all of this holds:
+      another route of the same section turns the visitor away and lets a test account in; it is no
+      route that another system calls (`calledByAnotherSystem`: a callback or a webhook has to open,
+      and what it must check instead is the matter of `notify-gap.ts`); the answer is HTML or JSON
+      with words in it, the same at a second request, no sign-in page and not the page of an address
+      that does not exist; and nobody said in the access table that a visitor may open it. Nothing of
+      the page is kept, and the finding says that it is for a person to decide. `unlinkedOpen` in
+      `lib/engine/access.ts`, `unlinkedDraft` in `lib/engine/access-sensitive.ts`. Proof:
+      `tests/unit/access-sensitive.test.ts` (reported on the careless case; silent where the route is
+      gated, is a callback, answers a schema, stands alone in its section, or was allowed), 1,854 unit
+      tests green, and one Standard scan of the agent portal in which it reported nothing, as the table
+      of the scan before it had led to expect. So on a real system it is proven silent and not yet
+      proven to find: no container proof either. That scan also gave the first count of what the
+      table does not list: 1,211 routes of the source that are not opened, beside the 502 that are
+      listed. Limits: a section is the first part of the path, so an application with flat or deeply
+      nested addresses gets fewer reports; and the words are those of the floor of the proxy, in
+      English.
 - [x] **Identifiers that are easy to guess,** as a fact of an attack path *(built 2026-12-23)*. When an
       authenticated detail route numbers its records one after the other, and the records of two test
       identities are one step apart, the one is asked for the record of the other with a read-only GET,

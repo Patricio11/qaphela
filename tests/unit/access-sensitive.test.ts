@@ -333,3 +333,52 @@ describe("the planted app for both checks, behind the real proxy with three peop
     expect(app.planted.strangerReads).toBe(0);
   });
 });
+
+describe("a sensitive route of the source that no page links to", () => {
+  const origin = "http://crm.test";
+  const subjects: Subject[] = [
+    { id: null, label: "Signed out", role: "", markers: [] },
+    { id: "a", label: "user a", role: "user", markers: [], username: "a", checkUrl: `${origin}/me` },
+  ];
+  const page = (title: string): Answer => html(`<h1>${title}</h1><p>${title}: the lines of last month, one for each customer, with the amount and the day.</p>`);
+  /** `open`: the routes that forget to ask who is calling. Everything else of the application wants a session. */
+  const app = (open: string[]): AccessInput["ask"] => async (as, url) => {
+    const path = new URL(url).pathname;
+    if (path === "/") return html(as ? `<a href="/payouts/history">history</a> <a href="/messages/outbox">outbox</a>` : "<h1>Welcome</h1><p>Please sign in to go on.</p>");
+    if (path === "/me") return as ? json({ name: as }) : json({ error: "sign in first" }, 401);
+    if (!["/payouts/history", "/payouts/pending", "/payouts/topup-ipn", "/payouts/rates", "/messages/outbox", "/transfers/summary"].includes(path)) return html("<h1>Not found</h1>", 404);
+    if (!as && !open.includes(path)) return json({ error: "sign in first" }, 401);
+    if (path === "/payouts/rates") return { status: 200, body: `<?xml version="1.0"?><rates><rate currency="ZAR">1</rate><rate currency="EUR">20</rate></rates>`, contentType: "application/xml" };
+    return page(`Page ${path}`);
+  };
+  const reached: Reached[] = ["/", "/payouts/history", "/messages/outbox"].map((path) => ({ by: "a", url: origin + path, status: 200, contentType: "text/html", headers: {} }));
+  const route = (template: string) => ({ template, methods: ["GET"], file: "app/controllers.php", kind: "handler" as const });
+  const source = ["/payouts/history", "/payouts/pending", "/payouts/topup-ipn", "/payouts/rates", "/messages/outbox", "/transfers/summary"].map(route);
+  const compare = (open: string[], rules: AccessInput["rules"] = []) => compareAccess({ baseUrl: `${origin}/`, subjects, reached, source, rules, inScope: (url) => url.startsWith(origin), ask: app(open) });
+  const unlinked = (result: AccessResult) => result.findings.filter(({ draft }) => draft.ruleId === "access:sensitive-route-unlinked").map(({ draft }) => new URL(draft.location.value).pathname);
+
+  it("is a finding for a person to decide where it opens for a visitor and the routes beside it turn that visitor away", async () => {
+    const result = await compare(["/payouts/pending"]);
+    expect(unlinked(result)).toEqual(["/payouts/pending"]);
+    const draft = result.findings.find(({ draft }) => draft.ruleId === "access:sensitive-route-unlinked")?.draft;
+    expect(draft).toMatchObject({ severity: "medium", confidence: "low", cwe: "CWE-306", category: "access_control" });
+    expect(draft?.description).toContain("/payouts/history");
+    // Rule 9: nothing of the page is kept.
+    expect(JSON.stringify(draft)).not.toContain("the lines of last month");
+    // The cell of the table points at the finding.
+    expect(result.rows.find((row) => row.route === "/payouts/pending")?.cells.find((cell) => cell.subject === null)?.finding).toBe(draft?.fingerprint);
+  });
+
+  it("is silent where the route turns a visitor away", async () => {
+    expect(unlinked(await compare([]))).toEqual([]);
+  });
+
+  it("is silent for a route that another system calls, for a schema, and where no route beside it is gated", async () => {
+    // A callback has to open without a session. An answer in XML is no page. And /transfers has no other route to compare with.
+    expect(unlinked(await compare(["/payouts/topup-ipn", "/payouts/rates", "/transfers/summary"]))).toEqual([]);
+  });
+
+  it("is not reported where a person said that a visitor may open it", async () => {
+    expect(unlinked(await compare(["/payouts/pending"], [{ route: "/payouts/pending", subject: null, expected: "allow" }]))).toEqual([]);
+  });
+});

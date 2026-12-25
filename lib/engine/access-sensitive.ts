@@ -67,6 +67,59 @@ export function sensitiveDraft({ request, viewer, reference, answer, exposure }:
   };
 }
 
+/**
+ * A route that another system calls: the callback of a payment provider, a webhook. It has to open without a session,
+ * and what it must check instead (who sent the message) is the matter of `notify-gap.ts`.
+ */
+export const calledByAnotherSystem = (route: string): boolean => /(?:^|[/._-])(?:webhooks?|callbacks?|notify|notifications?|ipn|itn|postback|listener)(?:[/._-]|$)/i.test(route.split("?")[0] ?? route);
+
+export interface Unlinked {
+  request: TestedRequest;
+  answer: Answer;
+  /** Routes of the same section that turned the visitor away and let a test account in. */
+  gatedBeside: string[];
+}
+
+/**
+ * A sensitive route that is read from the source, that no page links to, and that opens for a visitor, in a section
+ * whose other routes turn a visitor away. Nobody is led there, so there is no page of a rightful reader to compare
+ * with: it is for a person to decide, and it says so.
+ */
+export function unlinkedDraft({ request, answer, gatedBeside }: Unlinked): ObservationDraft {
+  const beside = [...gatedBeside].sort();
+  return {
+    tool: TOOL,
+    ruleId: "access:sensitive-route-unlinked",
+    toolSeverity: null,
+    fingerprint: fingerprint({ kind: "url", category: "access_control", ruleFamily: "access-sensitive-route-unlinked", url: request.route, method: "GET" }),
+    title: "A route that moves money or reaches a person, and that no page links to, opens without signing in",
+    category: "access_control",
+    cwe: "CWE-306",
+    location: { kind: "url", value: request.url, method: "GET" },
+    severity: "medium",
+    severityReasons: [
+      `By its name, ${request.route} moves money, reaches a person or changes another system.`,
+      `It gave a visitor a page of its own twice, and ${beside.length} other route(s) of the same section turned that visitor away.`,
+      "No page links to it, so no test account is led there and there is no page of a rightful reader to compare with. Whether it is meant to be open is for a person to say.",
+    ],
+    confidence: "low",
+    description: [
+      `The source of the application has the route ${request.route}, and no page that the scan saw links to it. A visitor who is not signed in opened it twice and got the same page, which is not the page of an address that does not exist. `,
+      `Other routes of the same section refuse a visitor and open for a signed-in test account: ${beside.slice(0, 5).join(", ")}${beside.length > 5 ? `, and ${beside.length - 5} more` : ""}. `,
+      "A route that nobody links to is easy to forget when the checks are written, and it is found by anyone who reads the source or guesses the name. ",
+      NOT_SENT,
+      " If the page is meant to be open to a visitor, say so in the access table and it is not reported again.",
+    ].join(""),
+    remediation: FIX,
+    references: [REFERENCE],
+    evidence: {
+      kind: "http",
+      request: [`GET ${new URL(request.url).pathname} HTTP/1.1`, `host: ${new URL(request.url).host}`, "(no session)"].join("\n"),
+      response: `HTTP ${answer.status}\ncontent-type: ${answer.contentType}\n\n(${answer.body.length} characters, the same at the second request. Not stored.)`,
+    },
+  };
+}
+
 export interface Gated {
   baseUrl: string;
   /** The routes, with what a visitor was answered at each. */
