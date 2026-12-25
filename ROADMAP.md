@@ -1277,7 +1277,8 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       in `lib/engine/yii-changes.ts`. On a real local source: 1,975 of 2,155 routes were refused and the
       scan stopped at its first probe; with one allowance by a person 1,008 are refused and the sign-in
       page opens.)*
-- [ ] **The same for every framework:** what was repaired for Yii is checked and built for Laravel and
+- [x] **The same for every framework:** *(built 2026-12-25 on planted apps, approved 2026-12-25; what is
+      still open is the next item)* what was repaired for Yii is checked and built for Laravel and
       Next.js too, each with tests on a planted app. (1) A form that one handler shows and saves: the save
       is not counted on a GET, by the method that the code asks for and by the object that the form is made
       of. Laravel has `isMethod`; a controller method behind `Route::match` or `Route::any`, and a Next.js
@@ -1286,14 +1287,51 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       session of Auth.js and iron-session in Next.js, change nothing for anybody else. (3) A write that most
       routes share, as the renewal of a token: shown once with the number of routes, and allowed once.
       (4) Why a route is refused: the path from the route to the write, so that a person can judge it.
-- [ ] **Seen on 2026-12-22 and not yet repaired,** so that they are not forgotten:
+      **What was built:** (1) Laravel: a save behind `isMethod('post')`, `method() === 'POST'`,
+      `getMethod()`, a `!== 'POST'` gate or `$_POST` is not counted on a GET, also in a controller or a
+      helper behind `Route::match` and `Route::any`. Next.js: `req.method` in `pages/api`, in route
+      handlers and in `getServerSideProps` and `getInitialProps`, with `&&` and `||` of sending verbs; a
+      server action never runs on a GET. Only POST, PUT, PATCH and DELETE count. Repaired in the safe
+      direction for both: a branch on any other value called `method` (a payment method "card"), the
+      `else` of a GET branch (HEAD and OPTIONS reach it), a `case "POST"` that another case falls into, a
+      switch that is not on the request method and the code after a switch are refused again, where the
+      old reading dropped them. The form reading that Yii and Laravel share is `lib/engine/php-posts.ts`.
+      (2) Laravel `session()->flush()` and `invalidate()`, and iron-session `save()` and `destroy()`, are
+      let through and listed; a delete in the sessions table, `Auth::logout`, `logoutOtherDevices` and a
+      record saved beside a session stay refused. (3) `shareCommon` now runs for Next.js too: a write
+      that more than 10 routes share is listed once by its file, with the number of routes, and one
+      allowance opens them. (4) Every refused route carries the way from the route to the write
+      (`trails`, `ways`, `sayWay`): in the summary, on the scan page, in the allow dialog and in the log.
+      The first way found, at most 3 writes a place and 10 steps each. Proof: 119 tests in
+      `source-changes`, `laravel-source` and `yii-source`. Limits: Laravel has no `load()`, so "by the
+      object the form is made of" is `$_POST` only; `->post()` and `validate()` open no route; a method
+      condition in brackets or in a ternary stays refused; an iron-session wrapped in a helper of another
+      file stays refused; old scans have no `ways`.
+- [ ] **Still open of "the same for every framework":** the second reading, as when a form is sent
+      (`sent`, `leavesBy`, `sendReason`, `sourceSends`), is not wired for Laravel and Next.js; and nothing
+      of the item above was measured on a real Laravel or Next.js source, only on planted apps.
+- [x] **Seen on 2026-12-22, repaired 2026-12-25, approved 2026-12-25.**
       (1) `tests/unit/sign-in.test.ts`, "keeps what the target is sent after single sign-on", failed once in
-      three runs of the whole suite and passes alone: a real browser under load. Find why before it hides a
-      real failure. (2) Where the proxy refuses a page because of its source, the text of its answer names
-      files of the source, and the crawler reads those names as links and asks the target for them. They
-      answer 404 and do no harm, but they are noise in the crawl: keep the reason in the log and out of the
-      answer. (3) A scan reads a large source again every time, four minutes over a network path: keep the
-      reading while no file of the folder has changed.
+      three runs of the whole suite. The session was read in time in every failing run; what ran out the 60
+      seconds was the wait for the browser to end, which on a busy Windows computer was measured at up to 67
+      seconds after the browser was told to close and then killed. `openSignIn` in
+      `lib/identities/browser.ts` now gives the session as soon as it is read and the end of the browser
+      apart (`tidied`), and `runHandSignIn` saves the session first and waits for the profile to be deleted
+      afterwards. 32 of 32 runs green with 16 copies at once, where 9 to 15 of 16 failed. Limit: why the
+      system takes that long was not found.
+      (2) The answer of the proxy to a refusal no longer names what the source says: `refused (not opened:
+      its source changes something; the log of the scan says where)`. The whole reason is in the log as
+      before and in the header `x-qaphela-egress-reason`, which `askAs` reads (`shownReason`,
+      `REASON_HEADER` in `scanner-images/egress-proxy/proxy.ts`). Unit tests with the real proxy; not
+      measured on a crawl.
+      (3) The reading of a source is kept while nothing that was read has changed
+      (`lib/scan/source-kept.ts`, `source-witness.ts`): every file the reader looked at, with its size and
+      time, every folder it listed and every address it resolved is asked again before a kept reading is
+      used, and the reading is bound to the allowances, the path of the target and a hash of the readers'
+      own code. The log of the first step says whether the source was read and why.
+      `QAPHELA_SOURCE_FRESH=1` reads again. Limits: a change that keeps the size and the time of a file is
+      not seen; a file changed within 3 seconds before a reading is read again next time; not timed on a
+      large source yet. Proof: `tests/unit/source-kept.test.ts`, 10 tests.
 - [ ] **Attack requests as a signed-in user, on any target that is proven to be the person's own**
       (decided with the owner on 2026-12-22, and it changes Rule 7: until now a signed-in scan only
       read, everywhere, and changes ran only on a contained Docker copy). Three levels for each target,
@@ -1349,8 +1387,8 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       minutes later the same session answered as before. Now an error of the server on that page is
       asked again after 2, 5, 15 and 30 seconds before anything is given up (`ERROR_PAUSES_MS` in
       `scanner-images/egress-proxy/identity.ts`, image `0.30.0`).
-      **The cause, read in the log of the target on 2026-12-22, and the second repair, not yet
-      approved:** the target ties a session to the User-Agent and ends it when that changes. The check
+      **The cause, read in the log of the target on 2026-12-22, and the second repair, approved
+      2026-12-25:** the target ties a session to the User-Agent and ends it when that changes. The check
       of the proxy called itself `Qaphela`, ZAP called itself a browser, and the window of the sign-in
       by hand was a third name, so the session was ended and made again many times in one scan, until
       it was not. Now everything that is sent as one identity carries one User-Agent, whatever the tool
@@ -1553,7 +1591,13 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       list is read only when it is JSON; a detail page in HTML is compared by its wording, so two
       records in one heavy page layout read alike and the route is taken as shared; and a visitor who
       is sent to a sign-in page (a 3xx, or a page with a password field) counts as refused.
-- [ ] **Scripts from another site without a hash,** on pages that are not payment pages.
+- [x] **Scripts from another site without a hash,** on pages that are not payment pages *(built
+      2026-12-25, approved 2026-12-25)*. `payment-pages:script-not-pinned-elsewhere`: category config, low,
+      confidence high, CWE-829. One finding for each other party (the host of the script) and origin of
+      the target, naming the pages, so a site with one analytics script on 400 pages has one finding. The
+      pages are read once and not run; the scripts are not asked for. It joins `zap:90003` as the same
+      weakness. Planted on `/contact` of `tests/fixtures/payment-app.mjs` with a safe twin; 7 new unit
+      tests. Not run in containers yet (`tests/e2e/phase6b-payment-pages.spec.ts`).
 
 ---
 
@@ -1562,20 +1606,44 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 
 - [ ] **The adapter (`lib/ai/`):** pluggable Claude or OpenAI, one at a time, model named, key from
       the Integrations screen, encrypted at rest. Off unless a key is set and switched on.
+      *(Claude built 2026-12-25, approved 2026-12-25; OpenAI is not built. `lib/ai/model.ts` is the one door
+      to a model and `lib/ai/claude.ts` the one provider, with the official SDK, the answer in a fixed
+      form, no tool, and the provider's refusals and limits said in plain sentences. The key is encrypted
+      with the vault under `platform|ai|claude` in `platform_settings` and is never handed to a page
+      (`lib/ai/settings.ts`). Saving a key switches nothing on. The Integrations screen has the model,
+      the key, the switch, a Test button and a button to remove the key. Proven on the database with a
+      made-up key and a stand-in model. **Not proven with a real key: no request was ever sent to a
+      provider.**)*
 - [ ] **What it is given:** the normalised findings and their evidence, and for SAST findings the
       surrounding source. **Never** a live secret. Target responses and code comments are
       untrusted text: the model gets no tools, and its output is parsed against a fixed schema.
+      *(Built 2026-12-25 for one finding at a time, approved 2026-12-25: `lib/ai/brief.ts`. The stored words of
+      the finding, marked F, and at most 6 pieces of evidence of 6,000 characters, marked E1 and so on.
+      Every text goes through `redactSecrets` and `maskSensitive` once more. The label of an identity is
+      not sent, only whether somebody was signed in. What a target wrote is fenced, and a closing tag in
+      it is taken out. Not built: the surrounding source of a SAST finding.)*
 - [ ] **What it does:**
   - Group near-duplicates the fingerprint missed and propose the grouping for the user to accept.
-  - Re-rank severity with context and say why, as a suggestion beside the rubric score.
+  - Re-rank severity with context and say why, as a suggestion beside the rubric score. *(Built
+    2026-12-25 for one finding, approved 2026-12-25: shown beside the finding, and the severity is never
+    changed. Not built: ranking a whole list.)*
   - Judge whether a SAST finding is reachable or already sanitised, as a suggestion with the lines
     it relied on.
-  - Write the plain-words explanation and the reproduction steps from the evidence.
-  - Draft a fix (a diff or a code snippet) the user reads and applies.
+  - Write the plain-words explanation and the reproduction steps from the evidence. *(Built
+    2026-12-25, approved 2026-12-25: the button "Ask the AI to explain" on a finding, `lib/ai/explain.ts`.)*
+  - Draft a fix (a diff or a code snippet) the user reads and applies. *(Built 2026-12-25 as sentences,
+    approved 2026-12-25. Not a diff.)*
   - **Propose a test.** It may suggest a check for the verification stage to run. Only a
     deterministic verifier's result can create or confirm a finding (Rule 5).
 - [ ] Every AI sentence carries a link to the finding evidence it used. Output is marked "AI" until
       the user has read it. A test asserts the AI can never emit a finding id that no tool created.
+      *(Built 2026-12-25, approved 2026-12-25: `lib/ai/answer.ts`. Every sentence names F or the evidence it
+      rests on, and an answer with one sentence that names nothing, or evidence that was not given, is
+      refused whole. The form is closed: it has no field for a finding, a status or an action, and an
+      answer that carries one is refused. What is kept is stored in `findings.ai` and nowhere else,
+      marked AI and "not read by a person yet" until a person presses "I have read this". Every request,
+      refusal, reading and removal is in the audit log with the model and the number of tokens, never the
+      text. `tests/unit/ai.test.ts`, 16 tests.)*
 
 **Done when:** with AI on, a raw list comes back grouped, ranked and explained, each explanation
 traceable to its evidence, and with AI off the product is whole and the list is still complete.
@@ -1586,6 +1654,24 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 ## Phase 8: Network services and infrastructure
 *Goal: the same care for what listens beside the web app.*
 
+- [ ] **Open ports, by the proxy itself** *(built 2026-12-25, approved 2026-12-25, and not what this
+      phase first named: see why below)*. The step `network` of Standard and Deep. The egress proxy
+      opens one TCP connection to each port of a list, on the host of the target and on no other
+      (`scanner-images/egress-proxy/ports.ts`, command `ports`, image `0.36.0`): the host has to be one of
+      the scope, the address is the one the proxy already uses for it, and only the port varies, so no
+      tool is handed a way to another host. It reads what a service says by itself, and sends one line
+      that only reads to four services that wait for the client, each only on its usual port: `PING` to
+      Redis, `version` to Memcached, a GET to Elasticsearch and to the Docker API. Standard asks 66 usual
+      ports of services, Deep every port up to 1024 as well. It keeps to the rate and the request budget
+      of the scan. **Why not naabu:** a tool in a container would need a relay that takes a port from
+      the tool, and the version detection of naabu (`-sV`) uses the probe file of nmap, whose licence is
+      the reason nmap is on hold. Naabu stays open below, for the day a scan asks all 65,535 ports.
+      Proven in the real proxy image against `scanner-images/dev-targets/network.compose.yml`: it found
+      the open Redis, the old SSH banner and the FTP greeting, kept the safe twin to an open port, and
+      refused a host outside the scope and a list that is no list of ports. `tests/unit/network.test.ts`,
+      19 tests. **Not proven: a whole scan from the dashboard**, which needs the dashboard built again.
+      Limits: TCP only; a service on a port outside the list is not looked for; the version of a
+      service is only what it names itself.
 - [ ] **`naabu`** for open ports on the registered hosts only, then service and version detection on
       what is open, through the proxy's scoped TCP relay. Rate-limited. **`nmap` is on hold:** its
       licence counts software built to run it and parse its results as a derivative work, which
@@ -1600,8 +1686,18 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 - [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
 - [ ] Observations of category `network`: an unexpected open port, a service with a known CVE, a
       database or cache reachable without authentication, an outdated protocol.
+      *(Built 2026-12-25, approved 2026-12-25, without "a service with a known CVE":
+      `lib/engine/normalisers/network.ts`. `network:no-password:<service>` (seen: high, the Docker API
+      critical), `network:plain-protocol` (FTP, Telnet, POP3, IMAP, SSH protocol 1), `network:old-ssh`
+      (read from the version the server names, confidence low, and it says that a distribution can repair
+      a version without changing its number), `network:open-port` (a database, a cache or a queue medium,
+      a port for managing the host low, anything else info). A service that did not name itself is called
+      "usually" what its port is known for. On this machine an open port is info, with the reason.)*
 - [ ] **Container images:** `trivy image` for a project's own images when it names them.
-- [ ] A known-answer compose with planted services (an open Redis, an old SSH banner).
+- [x] A known-answer compose with planted services (an open Redis, an old SSH banner) *(built
+      2026-12-25, approved 2026-12-25: `scanner-images/dev-targets/network.compose.yml`, one host with a web
+      page, Redis without a password, an SSH server that names an old version, a server that greets as
+      FTP and a safe twin; `network.ports.yml` publishes them on this machine for a whole scan)*.
 
 **Done when:** a scan of the planted compose finds each planted service issue, and a port scan
 never touches a host or port range outside the registered scope.
@@ -1641,9 +1737,26 @@ none, a credential that can write is refused, and the provider's own log shows o
       the profile, the tool set and digests, the findings by severity with evidence, a summary.
       *(Carried from Phase 5: the report also says which labelled route each finding reaches, and
       holds the comparison with the scans before it.)*
+      *(Built 2026-12-25 without the stored PDF, approved 2026-12-25: `/scans/<id>/report`, linked from an
+      ended scan and from Reports. One object, `ScanReport` (`lib/report/scan-report.ts`,
+      `lib/report/load.ts`), is what the page and every export are written from. **What was not tested
+      stands before the findings** (`lib/report/not-tested.ts`): the steps that did not run or failed and
+      why, what a step said it could not do, what the profile leaves out, the routes of the source that
+      were never asked, the routes the access comparison did not open, by reason, what was held back for
+      a person, the request budget, hosts outside the scope, the findings no second method confirmed, and
+      last what no scan of this kind tests. It is made only from what the scan kept. On a real scan of
+      1,079 findings it gave 20 such groups and was built in 1.2 seconds. Seen on a development server
+      on screen and in the print view; **not on a production build and by no end-to-end test yet**.)*
 - [ ] **A target-over-time report:** what was found, fixed and newly introduced across scans.
 - [ ] **Machine export:** the findings as JSON and as SARIF, CSV for a spreadsheet, the SBOM as
       CycloneDX. Findings carry their CWE and OWASP Top 10 mapping where the tool supplied it.
+      *(Built 2026-12-25, approved 2026-12-25: `/api/scans/<id>/export?format=json|sarif|csv|not-tested`.
+      JSON is the report object (`qaphela.scan-report/1`). SARIF 2.1.0 (`lib/report/sarif.ts`): the level
+      from the severity and no made-up score, a stable fingerprint, the state against the scan before, a
+      suppression for a finding a person marked false positive or accepted, and what was not tested as
+      notifications of the run; a real file of 1,079 results was valid against the official schema. CSV
+      (`lib/report/csv.ts`) guards a cell that a spreadsheet would run as a formula. Not built: the link
+      to the CycloneDX SBOM from the report, and the OWASP Top 10 mapping.)*
 - [ ] **Compliance mapping:** findings are mapped to OWASP ASVS, PCI DSS, ISO 27001 and **SARB Directive 1
       of 2024** (payment institutions in South Africa; mainly 5.1.3 and the testing section) controls by a
       versioned table a person maintains, from the CWE and the category. The report says which
@@ -1655,7 +1768,7 @@ none, a credential that can write is refused, and the provider's own log shows o
       never when it began. It keeps two clocks, 24 hours to tell SARB and 48 hours for the report
       (Directive 1 of 2024, 5.2.1), and exports a draft with the fields the directive and a bank ask for.
       **A person checks it and sends it. Qaphela sends nothing.** It holds no card or personal data.
-- [ ] Every export is audited.
+- [x] Every export is audited *(built 2026-12-25, approved 2026-12-25: `report.exported` with the format, and `report.opened`)*.
 
 **Done when:** a scan produces a clean printable report and a valid SARIF file, the
 over-time report shows the fix history for a target, and a mapped report lists what was not tested. `docs/completed/PHASE_9_COMPLETE.md`.

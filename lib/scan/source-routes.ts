@@ -1,4 +1,4 @@
-import { type Dirent, promises as fs } from "node:fs";
+import { type Dirent, promises as nodeFs } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 import { readLaravel } from "@/lib/engine/laravel-changes";
@@ -10,6 +10,7 @@ import { maskSource } from "@/lib/engine/source-text";
 import { readYii } from "@/lib/engine/yii-changes";
 import type { YiiGuarded } from "@/lib/engine/yii-gap";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
+import { type Witness, witnessed } from "./source-witness";
 
 /**
  * Reads the routes of a project's repository, and which of them change something when they are only
@@ -178,8 +179,13 @@ function withIndex(changes: SourceChange[], folder: string): SourceChange[] {
   return [...named, ...(folder === "" ? changes : put(folder)), ...put(`${folder}/index.php`)];
 }
 
-/** `targetPath`: the path of the target's own address. A Laravel app can live below it without knowing. */
-export async function readSource(repoPath: string, allowances: Allowance[] = [], targetPath = "/", also: { sends?: boolean } = {}): Promise<SourceReading> {
+/**
+ * `targetPath`: the path of the target's own address. A Laravel app can live below it without knowing.
+ * `witness`: every question that is asked of the folder is written down in it, with its answer, for a reading that is kept (`source-kept.ts`).
+ */
+export async function readSource(repoPath: string, allowances: Allowance[] = [], targetPath = "/", also: { sends?: boolean; witness?: Witness } = {}): Promise<SourceReading> {
+  // Every file and folder is asked through this one, and nowhere else in this function: a question that went past it could change unseen under a kept reading.
+  const fs = also.witness ? witnessed(nodeFs, also.witness) : nodeFs;
   const at = (relative: string) => path.join(/* turbopackIgnore: true */ repoPath, relative);
   const root = await fs.realpath(/* turbopackIgnore: true */ repoPath).catch(() => null);
   if (root === null) return { routes: [], changes: [], places: [], allowed: [], lapsed: [], rewrites: { elsewhere: 0, unclear: 0, middleware: false }, unread: [], packages: { read: [], unread: [] }, cut: false };

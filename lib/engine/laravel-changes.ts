@@ -1,8 +1,9 @@
 import type { GuardedRoute } from "./laravel-gap";
 import { type Handler, laravelRoutes, type LaravelRoute } from "./laravel-routes";
+import { startOf, withoutPosts } from "./php-posts";
 import { argsOf, fullName, itemsOf, literal, maskBlade, type PhpClass, type PhpFile, PhpIndex, type PhpMethod } from "./php-source";
 import type { SourceFile, SourceRoute } from "./routes";
-import { addSql, everyVisit, MAX_PIECES, NOTHING, type Own, type Place, sounds, type Visit } from "./source-changes";
+import { addSql, everyVisit, joinTrails, MAX_PIECES, NOTHING, type Own, type Place, shareCommon, sounds, type Trails, type Visit, wayTo } from "./source-changes";
 import { EVERYWHERE } from "./source-paths";
 import { closing, cut, type Masked } from "./source-text";
 
@@ -49,32 +50,6 @@ const NAMES_IT = /(?:Url|Uri|Href|Route|Action|Title|Label|Text|Reason|Refusal|D
 /** A function that is given to one of these is kept for later. */
 const KEPT = /(?:->|::)\s*(?:on[A-Z]\w*|retrieved|creating|created|updating|updated|saving|saved|deleting|deleted|trashed|restoring|restored|forceDeleting|forceDeleted|replicating|listen|macro|define|extend|resolving|observe)\s*\($/;
 
-/** Branches for other methods than GET, where one function takes them all. */
-function onlyGet(piece: Masked): Masked {
-  let { code, text } = piece;
-  const drop = (from: number, to: number) => {
-    const spaces = " ".repeat(Math.max(0, to - from));
-    code = code.slice(0, from) + spaces + code.slice(to);
-    text = text.slice(0, from) + spaces + text.slice(to);
-  };
-  const isGet = (name = "") => /^(?:GET|HEAD)$/i.test(name);
-  const asked = String.raw`(?:\$?\w+(?:\(\))?\s*->\s*isMethod\s*\(\s*['"](\w+)['"]\s*\)|\$?\w+(?:\(\))?\s*->\s*(?:method|getMethod)\s*\(\s*\)\s*===?\s*['"](\w+)['"])`;
-  const other = String.raw`(?:!\s*\$?\w+(?:\(\))?\s*->\s*isMethod\s*\(\s*['"](\w+)['"]\s*\)|\$?\w+(?:\(\))?\s*->\s*(?:method|getMethod)\s*\(\s*\)\s*!==?\s*['"](\w+)['"])`;
-  // `if (! $request->isMethod('post')) { return ...; }`: a GET goes no further.
-  const gate = new RegExp(String.raw`\bif\s*\(\s*${other}\s*\)\s*\{[^{}]{0,400}\b(?:return|throw|abort)\b`).exec(text);
-  if (gate && !isGet(gate[1] ?? gate[2])) drop(gate.index + gate[0].length + Math.max(0, code.slice(gate.index + gate[0].length).indexOf("}")), code.lastIndexOf("}"));
-  for (const match of text.matchAll(new RegExp(String.raw`\bif\s*\(\s*${asked}\s*\)\s*\{`, "g"))) {
-    const open = match.index + match[0].length - 1;
-    const end = closing(code, open);
-    if (!isGet(match[1] ?? match[2])) drop(open + 1, end - 1);
-    else {
-      const otherwise = /^\s*else\s*\{/.exec(code.slice(end));
-      if (otherwise) drop(end, closing(code, end + otherwise[0].length - 1));
-    }
-  }
-  return { code, text };
-}
-
 /** Does this stand in the brackets of such a call, as an argument of its own? */
 function argumentOf(code: string, at: number, call: RegExp): boolean {
   let i = at - 1;
@@ -107,6 +82,8 @@ export function withoutClosures(piece: Masked, only?: RegExp): Masked {
   return { code, text };
 }
 
+export { startOf };
+
 export interface Call {
   /** What it is called on, as it is written: `$this->orders`, `Order::query()->where(...)`. Empty for a function. */
   on: string;
@@ -114,30 +91,6 @@ export interface Call {
   name: string;
   args: Masked;
   at: number;
-}
-
-/** Where the expression that ends before `at` begins. */
-export function startOf(code: string, at: number): number {
-  let i = at;
-  for (;;) {
-    while (i > 0 && /\s/.test(code[i - 1] ?? "")) i--;
-    while (i > 0 && ")]".includes(code[i - 1] ?? " ")) {
-      let depth = 0;
-      do {
-        i--;
-        if (")]}".includes(code[i] ?? " ")) depth++;
-        else if ("([{".includes(code[i] ?? " ")) depth--;
-      } while (i > 0 && depth > 0);
-      while (i > 0 && /\s/.test(code[i - 1] ?? "")) i--;
-    }
-    // A word that stands before a bracket and is no function: the expression is what is in the brackets.
-    const word = /(?:\$|\\)?[\w\\]*$/.exec(code.slice(Math.max(0, i - 200), i))?.[0] ?? "";
-    if (/^(?:return|echo|if|while|and|or|new|yield|throw|print|match|fn|foreach|clone|switch)$/i.test(word)) return i;
-    i -= word.length;
-    const before = /(?:\?->|->|::)\s*$/.exec(code.slice(Math.max(0, i - 100), i))?.[0];
-    if (!before) return i;
-    i -= before.length;
-  }
 }
 
 function callsIn(piece: Masked): Call[] {
@@ -178,6 +131,8 @@ export interface Step {
   self?: PhpClass | undefined;
   /** The class that the method is written in, for `parent::`. */
   owner?: PhpClass | undefined;
+  /** What it is called, where it has a name: `Orders::settle`. For the way to a write only. */
+  name?: string | undefined;
 }
 
 /** What a call is made on, for a framework that adds to the rules: see `special`. */
@@ -221,10 +176,10 @@ export class LaravelReader {
     this.sent = sent;
   }
 
-  step(file: PhpFile, piece: Masked, self?: PhpClass, owner = self): Step {
+  step(file: PhpFile, piece: Masked, self?: PhpClass, owner = self, name?: string): Step {
     const known = this.steps.get(piece) ?? new Map<PhpClass | undefined, Step>();
     this.steps.set(piece, known);
-    const step = known.get(self) ?? { file, piece, self, owner };
+    const step = known.get(self) ?? { file, piece, self, owner, name };
     known.set(self, step);
     return step;
   }
@@ -245,7 +200,7 @@ export class LaravelReader {
     return found.map(({ one: self, own: { owner, method } }) => {
       const piece = this.starts.get(method) ?? this.whole(method);
       this.starts.set(method, piece);
-      return this.step(owner.file, piece, self, owner);
+      return this.step(owner.file, piece, self, owner, `${owner.name.split("\\").at(-1) ?? owner.name}::${name}`);
     });
   }
 
@@ -322,9 +277,14 @@ export class LaravelReader {
     return [...this.index.classes.values()].filter((one) => /\\User$/.test(`\\${one.name}`) && one.kind === "class").map((one) => one.name);
   }
 
-  /** The code as a GET comes to it. */
+  /**
+   * The code as a GET comes to it: without what stands behind `isMethod('post')`, `method() === 'POST'` or
+   * `$_POST`, also after `&&` and behind a gate that sends a GET away. What `$request->post()` gives does
+   * not count here: Laravel fills it from a JSON body whatever the method. A branch for `isMethod('get')`
+   * leaves its `else` in: a HEAD request is answered by the same route and comes to it.
+   */
   protected prepare(step: Step): Masked {
-    return this.sent ? step.piece : onlyGet(step.piece);
+    return this.sent ? step.piece : withoutPosts(step.piece, false, undefined, false);
   }
 
   /** What an expression is, where the framework knows more than the code says. */
@@ -355,17 +315,30 @@ export class LaravelReader {
     const [writes, passed] = [new Set<string>(), new Set<string>()];
     let cutShort = false;
     const steps = new Set(first);
+    const from = new Map<Step, Step>();
+    const trails: Trails = {};
+    const label = (one: Step) => {
+      const pkg = phpPackageOf(one.file.path);
+      const place = pkg === null ? one.file.path : `the package ${pkg}`;
+      return one.name ? `${one.name} in ${place}` : place;
+    };
     for (const step of steps) {
       const read = this.read(step, mode);
-      for (const one of read.writes) writes.add(one);
+      for (const one of read.writes) {
+        if (!writes.has(one) && !first.includes(step)) trails[one] = wayTo(step, from, label);
+        writes.add(one);
+      }
       for (const one of read.passed) passed.add(one);
       for (const next of read.next) {
         if (steps.has(next)) continue;
         if (steps.size >= this.most) cutShort = true;
-        else steps.add(next);
+        else {
+          from.set(next, step);
+          steps.add(next);
+        }
       }
     }
-    return { writes: [...writes], passed: [...passed], cut: cutShort };
+    return { writes: [...writes], passed: [...passed], cut: cutShort, ...joinTrails(trails) };
   }
 
   private read(step: Step, mode: Mode): Own & { next: Step[] } {
@@ -433,7 +406,7 @@ export class LaravelReader {
       const lower = name.toLowerCase();
       if (on === "") {
         const helper = this.index.functions.get(lower);
-        if (helper) follow([this.step(helper.file, this.helper(helper.method))]);
+        if (helper) follow([this.step(helper.file, this.helper(helper.method), undefined, undefined, name)]);
         else if (lower === "view") follow([...args.text.matchAll(/^\s*['"]([\w.\-:/]+)['"]/g)].flatMap((match) => this.view(match[1] ?? "")));
         // A library writes and removes files of its own, mostly temporary ones.
         else if ((outside ? /^mail$/i : FUNCTIONS).test(name) && !/^\s*['"]php:/.test(args.text)) own.writes.push(name);
@@ -489,8 +462,9 @@ export class LaravelReader {
         if (/^(?:login|loginUsingId|logout|logoutOtherDevices|logoutCurrentDevice)$/i.test(name) && mode === "route") own.writes.push(`Auth::${name}`);
         if (parts.every((one) => !/^user\(\)$/i.test(one))) continue;
       }
+      // The session is the caller's own: what is cleared from it changes nothing for anybody else. It is listed as let through.
       if (/^(?:invalidate|flush)$/i.test(name) && /session/i.test(on)) {
-        if (mode === "route") own.writes.push(`session->${name}`);
+        own.passed.push(`session->${name}`);
         continue;
       }
 
@@ -638,22 +612,7 @@ export interface LaravelSource {
   guarded: GuardedRoute[];
 }
 
-/** A write that more routes than this come to is listed once. */
-const MOST_APART = 10;
-
-/** One function that many routes come to is one decision, and not one for each route: it is listed by its file. */
-export function shareCommon(places: Map<string, Place>, add: (place: string, file: string, visit: Visit, route: SourceRoute) => unknown): void {
-  const common = new Map<string, Place[]>();
-  for (const place of places.values()) if (place.place !== place.file) for (const write of place.writes) common.set(write, [...(common.get(write) ?? []), place]);
-  for (const [write, at] of common) {
-    if (at.length <= MOST_APART) continue;
-    const file = write.slice(write.lastIndexOf(" in ") + 4);
-    for (const place of at) {
-      for (const route of place.routes) add(file, file, { writes: [write], passed: [], cut: false }, route);
-      place.writes = place.writes.filter((one) => one !== write);
-    }
-  }
-}
+export { shareCommon };
 
 /** Can one address fit both? */
 export function meet(a: SourceRoute, b: SourceRoute): boolean {
@@ -751,12 +710,13 @@ export function readLaravel(php: SourceFile[], views: Map<string, SourceFile>, i
 
   const places = new Map<string, Place>();
   const add = (place: string, file: string, visit: Visit, route: SourceRoute | null): Place => {
-    const one = places.get(place) ?? { place, file, routes: [], writes: [], passed: [], cut: false };
+    const one: Place = places.get(place) ?? { place, file, routes: [], writes: [], passed: [], cut: false };
     places.set(place, one);
     if (route && !one.routes.includes(route)) one.routes.push(route);
     one.writes = [...new Set([...one.writes, ...visit.writes])];
     one.passed = [...new Set([...one.passed, ...visit.passed])];
     one.cut ||= visit.cut;
+    Object.assign(one, joinTrails(one.trails, visit.trails));
     return one;
   };
   const gates = new Map<PhpClass, Visit>();

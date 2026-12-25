@@ -235,8 +235,22 @@ export function addSql(piece: Masked, own: Own): Set<number> {
   return sql;
 }
 
-/** The writes in this piece of code itself. */
-function direct(piece: Masked, patterns = DIRECT): Own {
+/** The names that a file takes from iron-session. */
+const fromIronSession = (mod: Module): boolean => [...mod.imports.values()].some((one) => /^iron-session(?:\/|$)/.test(one.from));
+
+/**
+ * `session.save()` of iron-session writes the cookie of the caller, and nothing that anybody else reads. It is known
+ * by where the session comes from: `req.session`, what `getIronSession()` gave in this piece of code, or a name with
+ * "session" in it in a file that imports iron-session. Any other `save()` is a write.
+ */
+function ownSession(piece: Masked, mod: Module | undefined, at: number, object: string): boolean {
+  if (object === "session" && /\b(?:req|request)\s*[?!]?\.\s*$/.test(piece.code.slice(Math.max(0, at - 20), at))) return true;
+  if (new RegExp(String.raw`(?:const|let|var)\s+${object.replace(/\$/g, "\\$")}\s*=\s*(?:await\s+)?getIronSession\b`).test(piece.code)) return true;
+  return mod !== undefined && /session/i.test(object) && fromIronSession(mod);
+}
+
+/** The writes in this piece of code itself. `mod`: the file it stands in, where that is known. */
+function direct(piece: Masked, patterns = DIRECT, mod?: Module): Own {
   const own: Own = { writes: [], passed: [] };
   const sql = addSql(piece, own);
   // Two patterns can see the same call.
@@ -249,6 +263,10 @@ function direct(piece: Masked, patterns = DIRECT): Own {
       const given = /^\s*["'`]?([\w$.]+)["'`]?\s*[,)]/.exec(piece.text.slice(end, end + 200))?.[1];
       const parts = match[0].replace(/\([^()]*\)/g, "").replace(/[\s(`?!]/g, "").split(".");
       const verb = parts.at(-1) ?? "";
+      if (verb === "save" && parts.length === 2 && ownSession(piece, mod, match.index, parts[0] ?? "")) {
+        own.passed.push(`${parts[0]}.save`);
+        continue;
+      }
       // The SQL in it was read above, and says more than this does.
       if (verb.startsWith("$executeRaw") && [...sql].some((at) => at >= end && /^[\s"'`]*$/.test(piece.text.slice(end, at)))) continue;
       // `db.insert(auditLogs)` and `prisma.auditLog.create(...)`.
@@ -308,7 +326,40 @@ function withoutSignIn(piece: Masked): Masked {
   return { code, text };
 }
 
-/** In a `pages/api` handler one function takes every method. What is left is what a GET comes to. */
+/** The methods of a request that send something. Only these count: `order.method === "card"` asks for no request at all. */
+const SENDS = "POST|PUT|PATCH|DELETE";
+/** `req.method === "POST"`, also the other way round, and nothing else in it. */
+const ASKS_SENT = new RegExp(String.raw`^\s*(?:[\w$.?]*\bmethod\s*===?\s*["'](?:${SENDS})["']|["'](?:${SENDS})["']\s*===?\s*[\w$.?]*\bmethod)\s*$`);
+
+/** The parts of a condition between one operator, at its own depth. */
+function partsOf(code: string, operator: "&&" | "||"): { at: number; end: number }[] {
+  const out: { at: number; end: number }[] = [];
+  let [depth, from] = [0, 0];
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i] ?? "";
+    if ("({[".includes(c)) depth++;
+    else if (")}]".includes(c)) depth--;
+    else if (depth === 0 && code.startsWith(operator, i)) {
+      out.push({ at: from, end: i });
+      from = i + 2;
+      i++;
+    }
+  }
+  return [...out, { at: from, end: code.length }];
+}
+
+/** Is this condition never true for a request that only reads? Every way to make it true asks for a method that sends something. */
+function onlySent(code: string, text: string): boolean {
+  if (/\?(?!\.)/.test(code)) return false;
+  return partsOf(code, "||").every(({ at, end }) => partsOf(code.slice(at, end), "&&").some((part) => ASKS_SENT.test(text.slice(at + part.at, at + part.end))));
+}
+
+/**
+ * Where one function takes every method, as a `pages/api` handler, `getServerSideProps` of a page that shows
+ * and saves its form, and the middleware: what is left is what a request that only reads comes to. A branch
+ * is left out only where the code asks for a method that sends something. A branch for GET leaves its
+ * `else` in: a HEAD and an OPTIONS request are let through by the proxy too, and reach it.
+ */
 function onlyGet(piece: Masked): Masked {
   let { code, text } = piece;
   const drop = (from: number, to: number) => {
@@ -317,22 +368,52 @@ function onlyGet(piece: Masked): Masked {
     text = text.slice(0, from) + spaces + text.slice(to);
   };
   // `if (req.method !== "POST") return ...` at the start: a GET goes no further.
-  const gate = /\bif\s*\(\s*[\w.]*method\s*!==?\s*["'](\w+)["']\s*\)\s*(?:\{[^{}]{0,300}\breturn\b|return\b|throw\b)/.exec(text);
-  if (gate && !/^(GET|HEAD)$/i.test(gate[1] ?? "")) drop(gate.index, code.length);
-  // `if (req.method === "GET") { ... } else { ... }`
-  for (const match of text.matchAll(/\bif\s*\(\s*[\w.]*method\s*===?\s*["'](?:GET|HEAD)["']\s*\)\s*\{/g)) {
-    const end = closing(code, match.index + match[0].length - 1);
-    const other = /^\s*else\s*\{/.exec(code.slice(end));
-    if (other) drop(end, closing(code, end + other[0].length - 1));
+  const gate = new RegExp(String.raw`\bif\s*\(\s*[\w$.?]*\bmethod\s*!==?\s*["'](?:${SENDS})["']\s*\)\s*(?:\{[^{}]{0,300}\breturn\b|return\b|throw\b)`).exec(piece.text);
+  // Only at the top of the function: inside another branch it would not stop every GET.
+  const above = gate ? piece.code.slice(0, gate.index) : "";
+  if (gate && piece.code.startsWith("if", gate.index) && above.split("{").length - above.split("}").length === 1) drop(gate.index, code.length);
+  for (const match of piece.code.matchAll(/(?<![\w$.])if\s*\(/g)) {
+    const open = match.index + match[0].length - 1;
+    const end = closing(piece.code, open);
+    if (!onlySent(piece.code.slice(open + 1, end - 1), piece.text.slice(open + 1, end - 1))) continue;
+    const at = end + (/^\s*/.exec(piece.code.slice(end))?.[0].length ?? 0);
+    drop(at, piece.code[at] === "{" ? closing(piece.code, at) : at + (/^[^;\n]*/.exec(piece.code.slice(at))?.[0].length ?? 0));
   }
-  for (const match of text.matchAll(/\bif\s*\(\s*[\w.]*method\s*===?\s*["'](\w+)["']\s*\)\s*/g)) {
-    if (/^(GET|HEAD)$/i.test(match[1] ?? "")) continue;
-    const at = match.index + match[0].length;
-    drop(at, code[at] === "{" ? closing(code, at) : at + (/^[^;\n]*/.exec(code.slice(at))?.[0].length ?? 0));
+  // `req.method === "POST" && (await save())`
+  for (const match of piece.text.matchAll(new RegExp(String.raw`(?<![\w$.?])[\w$.?]*\bmethod\s*===?\s*["'](?:${SENDS})["']\s*&&`, "g"))) {
+    if (!/^[\w$.?]*method/.test(piece.code.slice(match.index))) continue;
+    let to = match.index + match[0].length;
+    for (let depth = 0; to < piece.code.length; to++) {
+      const c = piece.code[to] ?? "";
+      if ("({[".includes(c)) depth++;
+      else if ((")}]".includes(c) && --depth < 0) || (depth === 0 && (",;:\n".includes(c) || piece.code.startsWith("||", to) || (c === "?" && piece.code[to + 1] !== ".")))) break;
+    }
+    drop(match.index + match[0].length, to);
   }
-  for (const match of text.matchAll(/\bcase\s*["'](POST|PUT|PATCH|DELETE)["']\s*:/g)) {
-    const end = /\b(?:case\s*["']|default\s*:)/.exec(text.slice(match.index + match[0].length));
-    drop(match.index, end ? match.index + match[0].length + end.index : code.length);
+  // `switch (req.method) { case "POST": ... }`, where nothing before the case falls into it.
+  for (const match of piece.text.matchAll(new RegExp(String.raw`\bcase\s*["'](?:${SENDS})["']\s*:`, "g"))) {
+    if (!piece.code.startsWith("case", match.index)) continue;
+    const before = piece.code.slice(0, match.index);
+    const asked = before.lastIndexOf("switch");
+    const open = asked < 0 ? -1 : before.indexOf("(", asked);
+    const shut = open < 0 ? -1 : closing(before, open);
+    if (open < 0 || !/(?:^|[\s.(])method\s*(?:\??\.\s*toUpperCase\s*\(\s*\)\s*)?$/.test(before.slice(open + 1, shut - 1).trimEnd())) continue;
+    const trimmed = before.trimEnd();
+    const first = /^\s*\{\s*$/.test(before.slice(shut));
+    const last = trimmed.replace(/;$/, "");
+    let from = last.length;
+    for (let depth = 0; from > 0; from--) {
+      const c = last[from - 1] ?? "";
+      if (")}]".includes(c)) depth++;
+      else if ("({[".includes(c) && --depth < 0) break;
+      else if (depth === 0 && ";:".includes(c)) break;
+    }
+    if (!first && !(trimmed.endsWith(";") && /^\s*(?:return|break|throw|continue)\b/.test(last.slice(from)))) continue;
+    const next = /\b(?:case\b|default\s*:)/.exec(piece.code.slice(match.index + match[0].length));
+    // No further than the end of the switch: what comes after it runs for a HEAD request too.
+    const body = piece.code.indexOf("{", shut);
+    const until = closing(piece.code, body) - 1;
+    drop(match.index, Math.min(next ? match.index + match[0].length + next.index : until, until));
   }
   return { code, text };
 }
@@ -346,6 +427,8 @@ const made = (piece: Masked) => !/=>|\bfunction\b|\bclass\b/.test(piece.code);
 interface Step {
   mod: Module;
   piece: Masked;
+  /** What it is called by where it was first come to. For the way to a write only. */
+  name: string;
   /** Every name in it counts, and not only what it calls. */
   mentions: boolean;
   /** The class or object that it is a method of. */
@@ -364,6 +447,33 @@ export interface Visit {
   writes: string[];
   passed: string[];
   cut: boolean;
+  /** For a write that is not in the first piece of code: the way there, one function after the other. Absent: there is none. */
+  trails?: Trails;
+}
+
+/** By the write, as it is in `writes`. */
+export type Trails = Record<string, string[]>;
+
+/** No way is told with more steps than this: the first and the last of it are kept. */
+export const MOST_STEPS = 10;
+
+/** The way to a piece of code, from where the route starts. `from`: for each piece, the one that led to it first. */
+export function wayTo<T>(last: T, from: ReadonlyMap<T, T>, label: (one: T) => string): string[] {
+  const way: string[] = [];
+  const seen = new Set<T>();
+  for (let one: T | undefined = last; one !== undefined && !seen.has(one); one = from.get(one)) {
+    seen.add(one);
+    const said = label(one);
+    if (way[0] !== said) way.unshift(said);
+  }
+  return way.length <= MOST_STEPS ? way : [...way.slice(0, MOST_STEPS / 2), `${way.length - MOST_STEPS} more`, ...way.slice(-MOST_STEPS / 2)];
+}
+
+/** The ways of two readings together. The first that was found stays. */
+export function joinTrails(...all: (Trails | undefined)[]): { trails?: Trails } {
+  const trails: Trails = {};
+  for (const one of all) for (const [write, way] of Object.entries(one ?? {})) trails[write] ??= way;
+  return Object.keys(trails).length > 0 ? { trails } : {};
 }
 
 export const NOTHING: Visit = { writes: [], passed: [], cut: false };
@@ -388,14 +498,14 @@ export class Reader {
     return known;
   }
 
-  private step(mod: Module, piece: Masked, method = ""): Step | null {
+  private step(mod: Module, piece: Masked, method = "", name = method): Step | null {
     const known = this.steps.get(piece) ?? new Map<string, Step>();
     this.steps.set(piece, known);
     const before = known.get(method);
     if (before) return before;
     const inside = method === "" ? piece : methodOf(piece, method);
     if (!inside) return null;
-    const step: Step = { mod, piece: inside, mentions: method === "" && made(piece), self: method === "" ? null : piece, read: new Map() };
+    const step: Step = { mod, piece: inside, name, mentions: method === "" && made(piece), self: method === "" ? null : piece, read: new Map() };
     known.set(method, step);
     return step;
   }
@@ -446,16 +556,25 @@ export class Reader {
   /** Everything that runs from one function of a file. `method`: from that method of it. */
   async visit(mod: Module, root: string, mode: Mode = {}, method = ""): Promise<Visit> {
     const start = await this.find(mod, root, true);
-    const first = start && this.step(start.mod, start.piece, method);
+    const first = start && this.step(start.mod, start.piece, method, method || root);
     if (!first) return NOTHING;
     const [writes, passed] = [new Set<string>(), new Set<string>()];
     let cut = false;
+    const from = new Map<Step, Step>();
+    const trails: Trails = {};
+    const label = (one: Step) => {
+      const place = one.mod.pkg === null ? one.mod.file : `the package ${one.mod.pkg}`;
+      return one.name === "" || one.name === "default" ? place : `${one.name} in ${place}`;
+    };
     // The nearest code first. A set takes what is added while it is gone through.
     const steps = new Set([first]);
     let inPackages = 0;
     for (const step of steps) {
       const read = await this.read(step, mode);
-      for (const one of read.writes) writes.add(one);
+      for (const one of read.writes) {
+        if (!writes.has(one) && step !== first) trails[one] = wayTo(step, from, label);
+        writes.add(one);
+      }
       for (const one of read.passed) passed.add(one);
       for (const next of read.next) {
         if (steps.has(next)) continue;
@@ -464,9 +583,10 @@ export class Reader {
           else if (steps.add(next)) inPackages++;
         } else if (steps.size - inPackages >= this.most) cut = true;
         else steps.add(next);
+        if (steps.has(next)) from.set(next, step);
       }
     }
-    return { writes: [...writes], passed: [...passed], cut };
+    return { writes: [...writes], passed: [...passed], cut, ...joinTrails(trails) };
   }
 
   /** Each piece is read once, however many routes come to it. */
@@ -482,7 +602,7 @@ export class Reader {
     if (mod.client) return { writes: [], passed: [], next: [] };
     const signing = mode.signIn ? whole : withoutSignIn(whole);
     const piece = mode.byMethod ? onlyGet(signing) : signing;
-    const own = direct(piece, mod.pkg === null ? DIRECT : IN_PACKAGE);
+    const own = direct(piece, mod.pkg === null ? DIRECT : IN_PACKAGE, mod);
     const place = mod.pkg === null ? mod.file : `the package ${mod.pkg}`;
     const writes = own.writes.map((one) => `${one} in ${place}`);
     /** Something in a package that is called and was not found, although the package could be opened. */
@@ -507,7 +627,7 @@ export class Reader {
       called.add(name);
       const found = await this.find(mod, name);
       // Making an object of a package's class runs its constructor, and not all of its methods.
-      if (found) follow(this.step(found.mod, found.piece, found.mod.pkg !== null && /^(?:export\s+)?(?:default\s+)?(?:(?:const|let|var)\s+[\w$]+\s*=\s*)?class\b/.test(found.piece.code) ? "constructor" : ""));
+      if (found) follow(this.step(found.mod, found.piece, found.mod.pkg !== null && /^(?:export\s+)?(?:default\s+)?(?:(?:const|let|var)\s+[\w$]+\s*=\s*)?class\b/.test(found.piece.code) ? "constructor" : "", name));
       // `z` in `z.object()` is a whole module, and what is called of it is looked at below.
       else if (!(mentions && (await this.whole(mod, name)))) await missed(name);
       if (byName(name, found !== null, (found?.mod.pkg ?? null) !== null)) writes.push(`${name} in ${place}`);
@@ -523,7 +643,7 @@ export class Reader {
       const ofModule = async (home: Module | null) => {
         const found = home && (await this.find(home, method, true));
         outside = (found?.mod.pkg ?? null) !== null;
-        return found !== null && follow(this.step(found.mod, found.piece));
+        return found !== null && follow(this.step(found.mod, found.piece, "", method));
       };
       const space = imported ? await this.whole(mod, object) : null;
       if (imported?.name === "*" || space) known = await ofModule(space);
@@ -532,7 +652,7 @@ export class Reader {
         // `const orders = new OrderService()`: the method is in the class.
         const kind = found && object !== "this" ? /=\s*new\s+([\w$]+)/.exec(found.piece.code)?.[1] : undefined;
         const home = (kind && found ? await this.find(found.mod, kind) : null) ?? found;
-        known = home !== null && follow(this.step(home.mod, home.piece, method));
+        known = home !== null && follow(this.step(home.mod, home.piece, method, `${kind ?? object}.${method}`));
         outside = (home?.mod.pkg ?? null) !== null;
         // `import orders from "orders"` is the whole of a package that has no default.
         const file = !known && imported?.name === "default" ? await this.load(imported.from, mod.file) : null;
@@ -578,18 +698,20 @@ const PAGES = /^(?:src\/)?pages\//;
 export async function readPlaces(routes: SourceRoute[], files: Map<string, SourceFile>, load: LoadImport, basePath = "", reader = new Reader(load)): Promise<Place[]> {
   const found = new Map<string, Place>();
   const add = (place: string, file: string, route: SourceRoute | null, ...visits: Visit[]) => {
-    const one = found.get(place) ?? { place, file, routes: [], writes: [], passed: [], cut: false };
+    const one: Place = found.get(place) ?? { place, file, routes: [], writes: [], passed: [], cut: false };
     found.set(place, one);
     if (route && !one.routes.includes(route)) one.routes.push(route);
     for (const visit of visits) {
       one.writes = [...new Set([...one.writes, ...visit.writes])];
       one.passed = [...new Set([...one.passed, ...visit.passed])];
       one.cut ||= visit.cut;
+      Object.assign(one, joinTrails(one.trails, visit.trails));
     }
     return one;
   };
   /** A page of `pages/` runs in the browser too, so only what the server alone runs counts. */
-  const onServer = async (mod: Module) => [await reader.visit(mod, "getServerSideProps"), await reader.visit(mod, "default", {}, "getInitialProps")];
+  // `getServerSideProps` takes every method: a page that shows and saves its form asks there which one it is.
+  const onServer = async (mod: Module) => [await reader.visit(mod, "getServerSideProps", { byMethod: true }), await reader.visit(mod, "default", { byMethod: true }, "getInitialProps")];
   const drawn = async (mod: Module) => [await reader.visit(mod, "default"), await reader.visit(mod, "generateMetadata")];
   const shared = new Map<string, Promise<Visit[] | null>>();
   /** Null: there is no such file. */
@@ -636,7 +758,30 @@ export async function readPlaces(routes: SourceRoute[], files: Map<string, Sourc
     const covers = patterns.map((one) => ({ ...one, why: "" }));
     place.routes = routes.filter((route) => sourceReason(covers, route.template) !== null);
   }
+  shareCommon(found, (place, file, visit, route) => add(place, file, route, visit));
   return [...found.values()];
+}
+
+/** A write that more routes than this come to is listed once. */
+const MOST_APART = 10;
+
+/**
+ * One function that many routes come to is one decision, and not one for each route: it is listed by its file,
+ * with the number of routes, and a person allows it there once. The way to it is told from the first of them.
+ */
+export function shareCommon(places: Map<string, Place>, add: (place: string, file: string, visit: Visit, route: SourceRoute) => unknown): void {
+  const common = new Map<string, Place[]>();
+  for (const place of places.values()) if (place.place !== place.file) for (const write of place.writes) common.set(write, [...(common.get(write) ?? []), place]);
+  for (const [write, at] of common) {
+    if (at.length <= MOST_APART) continue;
+    const file = write.slice(write.lastIndexOf(" in ") + 4);
+    for (const place of at) {
+      const way = place.trails?.[write];
+      for (const route of place.routes) add(file, file, { writes: [write], passed: [], cut: false, ...(way ? { trails: { [write]: way } } : {}) }, route);
+      place.writes = place.writes.filter((one) => one !== write);
+      if (place.trails) delete place.trails[write];
+    }
+  }
 }
 
 /** What a person allowed on a visit: these writes at this place, and no others. */

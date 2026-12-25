@@ -39,14 +39,15 @@ import { linkPaths } from "./paths";
 import { linkSourceToRunning } from "./correlate";
 import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
-import { readSource, type SourceReading } from "./source-routes";
+import { readSourceKept, sayKept } from "./source-kept";
+import type { SourceReading } from "./source-routes";
 import { routeCoverage } from "@/lib/engine/route-coverage";
 import type { SourceRoute } from "@/lib/engine/routes";
 import { ensureEpss, loadKev, readEpss } from "./vuln-db";
 import { markExploited } from "@/lib/engine/kev";
 import { markEpss } from "@/lib/engine/epss";
 import { allowancesOf } from "./allowances";
-import { sayPlace, sayPlaces, sourceSentences } from "./source-sentences";
+import { sayPlace, sayPlaces, sayWay, sourceSentences } from "./source-sentences";
 import { type Allowance, mayAllow, sayWrites } from "@/lib/engine/source-changes";
 import { createStepLogger, planSteps, runStep, type ScanContext, skipRemainingSteps, StepError, type StepLogger, StepSkip } from "./steps";
 import { linkedKey } from "./tools/katana";
@@ -230,6 +231,8 @@ export function summariseEgress(entries: ProxyLogEntry[], turns: { from: number;
 }
 
 const MOST_LISTED = 50;
+/** The ways to a write that are kept for one place. */
+const MOST_WAYS = 3;
 
 /** For the scan page: what the guard knew from the source, and what it did not. */
 export function summariseSource(reading: SourceReading | undefined): SourceSummary {
@@ -246,7 +249,11 @@ export function summariseSource(reading: SourceReading | undefined): SourceSumma
     state: routes.length === 0 ? "no-routes" : "read",
     routes: routes.length,
     changing: routes.filter((one) => one.changes).length,
-    changingRoutes: listed.slice(0, MOST_LISTED).map((one) => ({ route: one.place, file: one.file, why: sayWrites(one.writes), covers: one.routes.length, writes: one.writes, allowable: one.writes.every(mayAllow) })),
+    changingRoutes: listed.slice(0, MOST_LISTED).map((one) => {
+      // The way to a write, for the writes that are told first, so that a person can judge why the route is refused.
+      const ways = one.writes.flatMap((write) => (one.trails?.[write] ? [{ write, by: one.trails[write] ?? [] }] : [])).slice(0, MOST_WAYS);
+      return { route: one.place, file: one.file, why: sayWrites(one.writes), covers: one.routes.length, writes: one.writes, allowable: one.writes.every(mayAllow), ...(ways.length > 0 ? { ways } : {}) };
+    }),
     places: refused.length,
     letThrough: [...through].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).slice(0, MOST_LISTED).map(([write, at]) => ({ write, covers: at.length, places: at.slice(0, 5) })),
     letThroughTotal: through.size,
@@ -483,10 +490,15 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
       // Read now and not when the scan was queued: what a person took back meanwhile no longer counts.
       if (project?.repoPath) state.repoPath = project.repoPath;
-      if (project?.repoPath) state.source = await readSource(project.repoPath, await allowancesOf(db, targetId), new URL(baseUrl).pathname, { sends: activeSignedIn });
+      if (project?.repoPath) {
+        // A reading that was kept is used again only while every file and folder it asked about answers as it did (`source-kept.ts`).
+        const read = await readSourceKept(clock, project.repoPath, await allowancesOf(db, targetId), new URL(baseUrl).pathname, { sends: activeSignedIn });
+        state.source = read.reading;
+        proxyStep.logger.system(sayKept(read.kept));
+      }
       source = summariseSource(state.source);
       for (const sentence of sourceSentences(source)) proxyStep.logger.system(sentence);
-      for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).`);
+      for (const one of source.changingRoutes) proxyStep.logger.system(`Will not be opened: ${sayPlace(one)} (${one.why}).${(one.ways ?? []).map((way) => ` ${sayWay(way)}`).join("")}`);
       for (const one of source.letThrough ?? []) proxyStep.logger.system(`Let through: ${one.write} (${sayPlaces(one)}).`);
       if (state.source?.sends) proxyStep.logger.system(state.source.sends.length === 0 ? "Signed-in attack requests: the source names no route that sends a message or asks another system when something is sent to it." : `Signed-in attack requests: ${new Set(state.source.sends.map((one) => one.route.replace(/^(.*)\/index\.php(?=\/)/, "$1"))).size} routes stay shut for them, because their source sends a message or asks another system when something is sent there. A path can be opened by name on the page of the target.`);
       for (const one of source.allowed ?? []) proxyStep.logger.system(`Allowed by a person: ${one.place}. Reason: ${one.reason}`);

@@ -358,6 +358,40 @@ login screen until Phase 11.
   of the source that no page links to and that opens for a visitor, where another route of its section turns
   the visitor away. Medium, confidence low, for a person to decide. A route that another system calls and an
   answer that is no page are left out. Silent on the agent portal; proven to find by unit tests only.
+  Built 2026-12-25 in one stretch of work, approved 2026-12-25:
+  - **6C.** The same for Laravel and Next.js as for Yii (a form that one handler shows and saves, the caller's
+    own session, a write that many routes share, and the way from a route to its write, shown where a route is
+    refused); the three things seen on 2026-12-22 (the sign-in test, the answer of the proxy that named files
+    of the source, the reading of a source kept while nothing that was read has changed,
+    `lib/scan/source-kept.ts`); and `payment-pages:script-not-pinned-elsewhere`, a script of another party
+    without a hash on a page that is no payment page, one finding for each party. Open in 6C: the second
+    reading for Laravel and Next.js, a measurement on a real source of those two, and level 3 of the attack
+    requests (changes on a test system that is not in Docker), which waits for the owner's word because it
+    loosens Rule 7 against the decision of 2026-12-18.
+  - **Phase 9, first part.** The report of a scan at `/scans/<id>/report`, with a print view, and the exports
+    JSON, SARIF 2.1.0, CSV and the list of what was not tested at `/api/scans/<id>/export`. One object
+    (`ScanReport`, `lib/report/`) is what all of them are written from, so they cannot disagree. **What was not
+    tested stands before the findings** and is made only from what the scan kept (`lib/report/not-tested.ts`).
+    A line leaves its list `NEVER` in the commit that builds the check for it. Not built: the stored PDF, the
+    report of a target over time, the compliance mapping, the incident record.
+  - **Phase 7, first part.** The AI layer for one finding: explain, how to see it again, a draft of a fix and
+    a suggested severity (`lib/ai/`). Off until a person saves a key and switches it on. The model gets the
+    stored words of one finding and its evidence, cleaned a second time, and no tool. Every sentence has to
+    name the evidence it rests on, or the whole answer is refused. It is stored in `findings.ai` only and
+    changes nothing of the finding. Claude only, by the official SDK; the default model is `claude-opus-5-5`.
+    **No request was ever sent to a provider: it is proven with a stand-in model.** Not built: grouping, the
+    judgement of a SAST finding, proposing a test, OpenAI.
+  - **Phase 8, first part.** The step `network` on Standard and Deep: the proxy itself opens one connection to
+    each port of a list on the host of the target (`scanner-images/egress-proxy/ports.ts`, image `0.36.0`),
+    reads what the service says and sends one line that only reads to Redis, Memcached, Elasticsearch and the
+    Docker API on their usual ports. Findings of category `network` (`lib/engine/normalisers/network.ts`).
+    naabu was not used: its version detection uses the probe file of nmap, whose licence is why nmap is on
+    hold. Proven in the real image against planted services, not yet by a whole scan. Not built: nuclei network
+    templates, a service with a known CVE, `trivy image`, the traffic of a disposable target, UDP, and 8B.
+  To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
+  `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
+  would be a true finding about this computer and not about the target's code. `next dev` writes an `AGENTS.md` with long dashes into
+  the folder, which fails `tests/unit/no-em-dash.test.ts`: delete it, do not commit it.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own
   op, the return page (a GET) included. A change to `scanner-images/egress-proxy` needs a new tag in

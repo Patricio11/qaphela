@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { redactSecrets } from "@/lib/engine/redact";
+import { maskSensitive } from "@/lib/engine/sensitive";
+import { type AiNote, type AiSentence, SEVERITIES } from "@/lib/engine/types";
+import { type Brief, idsOf } from "./brief";
+
+/**
+ * What the AI layer may answer about one finding, and the check that every answer goes through before
+ * anything is stored (ROADMAP.md, Phase 7; Rule 5). Pure.
+ *
+ * The form is closed: there is no field for a finding, an address to scan or an action, so an answer
+ * cannot make a finding, name another one or ask for anything to be done. A sentence that names no
+ * evidence, or evidence that the model was not given, refuses the whole answer: half an answer whose
+ * weak sentences were dropped would read as if the rest had been checked.
+ */
+
+const Sentence = z.strictObject({ text: z.string().min(1).max(600), evidence: z.array(z.string().max(8)).min(1).max(8) });
+const Sentences = z.array(Sentence).max(12);
+
+export const Answer = z.strictObject({
+  explained: Sentences,
+  reproduce: Sentences,
+  fix: Sentences,
+  severity: z.strictObject({ suggested: z.enum(SEVERITIES), why: z.array(Sentence).min(1).max(4) }).nullable(),
+});
+export type Answer = z.infer<typeof Answer>;
+
+export type Accepted = { ok: true; note: Pick<AiNote, "explained" | "reproduce" | "fix" | "severity" | "evidence"> } | { ok: false; why: string };
+
+/** A long dash never reaches a page (the house rule holds for what a model writes too). */
+const tidy = (text: string) => maskSensitive(redactSecrets(text)).replace(/\s*[\u2013\u2014]\s*/g, ", ").trim();
+
+export function acceptAnswer(raw: unknown, brief: Brief): Accepted {
+  const parsed = Answer.safeParse(raw);
+  if (!parsed.success) return { ok: false, why: "The answer does not have the form that was asked for, so nothing of it was kept." };
+  const known = new Set(idsOf(brief));
+  const answer = parsed.data;
+  const all: AiSentence[] = [...answer.explained, ...answer.reproduce, ...answer.fix, ...(answer.severity?.why ?? [])];
+  const loose = all.find((one) => one.evidence.some((id) => !known.has(id)));
+  if (loose) return { ok: false, why: "A sentence of the answer names evidence that the model was not given, so nothing of it was kept." };
+  if (answer.explained.length === 0) return { ok: false, why: "The answer explains nothing, so nothing of it was kept." };
+  const kept = (list: AiSentence[]): AiSentence[] => list.map((one) => ({ text: tidy(one.text), evidence: [...new Set(one.evidence)] }));
+  // The same severity as the stored one is no suggestion.
+  const severity = answer.severity && answer.severity.suggested !== brief.finding.severity ? { suggested: answer.severity.suggested, why: kept(answer.severity.why) } : null;
+  return { ok: true, note: { explained: kept(answer.explained), reproduce: kept(answer.reproduce), fix: kept(answer.fix), severity, evidence: brief.evidence.map(({ id, tool, ruleId }) => ({ id, tool, ruleId })) } };
+}

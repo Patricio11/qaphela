@@ -10,7 +10,10 @@ import http from "node:http";
  *   /checkout-safe   the card is typed in a frame of the provider. The script of another party has
  *                    a hash. Nothing to report but that this copy runs without encryption.
  *   /pay/1001, /pay/1002   one route. Only the address says that it is a payment page.
- *   /about           no payment page, with the same loose script: nothing to report.
+ *   /about           no payment page, with the same loose script: one finding for the whole site and
+ *                    that party, rated lower than on a payment page.
+ *   /contact         no payment page. Its script of another party has a hash, and it loads one from
+ *                    a host under the shop's own name: nothing to report.
  *
  * `set("released")`: the same shop after a release. The script of the checkout says something else,
  * and a new script of another party stands on the page.
@@ -27,7 +30,8 @@ export function pagesOf(mode = "first") {
   const released = mode === "released";
   loads++;
   return {
-    "/": ["text/html", page("Kestrel shop", '<a href="/checkout">Checkout</a> <a href="/checkout-safe">Checkout in a frame</a> <a href="/pay/1001">Invoice 1001</a> <a href="/pay/1002">Invoice 1002</a> <a href="/about">About</a><script src="/static/app.js"></script>')],
+    "/": ["text/html", page("Kestrel shop", '<a href="/checkout">Checkout</a> <a href="/checkout-safe">Checkout in a frame</a> <a href="/pay/1001">Invoice 1001</a> <a href="/pay/1002">Invoice 1002</a> <a href="/about">About</a> <a href="/contact">Contact</a><script src="/static/app.js"></script>')],
+    "/contact": ["text/html", page("Contact", `<p>Write to us.</p><script src="https://${OTHER_HOST}/tag.js" integrity="sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC" crossorigin="anonymous"></script><script src="/static/app.js"></script>`)],
     "/about": ["text/html", page("About", `<p>A shop.</p><script src="https://${OTHER_HOST}/tag.js"></script>`)],
     "/checkout": [
       "text/html",
@@ -74,6 +78,8 @@ export const PLANTED_PAYMENT = [
   { rule: "payment-pages:plain-http", path: "/checkout-safe", severity: "info", confidence: "high" },
   { rule: "payment-pages:plain-http", path: "/pay/1001", severity: "info", confidence: "low" },
   { rule: "payment-pages:script-not-pinned", path: "/pay/1001", severity: "low", confidence: "low" },
+  // For the whole site: the script of the other party on /about, which is no payment page.
+  { rule: "payment-pages:script-not-pinned-elsewhere", path: "/", severity: "low", confidence: "high" },
 ];
 
 /** @param {{ mode?: "first" | "released" }} [options] */

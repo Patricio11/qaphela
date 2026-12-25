@@ -244,7 +244,7 @@ const shownFirst = [
  * Findings as the list shows them. With `scanId`: the findings that scan observed, each with that
  * scan's evidence. Without: every finding of the project, each with its most recent evidence.
  */
-export async function findingViews(db: Db, filter: { projectId: string; scanId?: string; filters?: FindingFilters }): Promise<FindingView[]> {
+export async function findingViews(db: Db, filter: { projectId: string; scanId?: string; filters?: FindingFilters; /** A report holds every finding of its scan. A list on a page holds 500. */ limit?: number }): Promise<FindingView[]> {
   const seenInScan = filter.scanId
     ? inArray(findings.id, db.select({ id: observations.findingId }).from(observations).where(eq(observations.scanId, filter.scanId)))
     : undefined;
@@ -255,7 +255,7 @@ export async function findingViews(db: Db, filter: { projectId: string; scanId?:
     .innerJoin(targets, eq(targets.id, findings.targetId))
     .where(and(eq(findings.projectId, filter.projectId), seenInScan, not(standsBehind(filter.scanId)), ...filterConditions(filter.filters)))
     .orderBy(...sort)
-    .limit(500);
+    .limit(filter.limit ?? 500);
   if (rows.length === 0) return [];
   const behind = await sameWeaknessBehind(db, rows.map((r) => r.finding.id), filter.scanId);
 

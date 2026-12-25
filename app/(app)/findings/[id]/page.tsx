@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { AiNotePanel, type AiNoteView } from "@/components/ai/ai-note";
 import { STATE_WORD } from "@/components/findings/attack-path";
 import { EvidenceBlock } from "@/components/findings/evidence-block";
 import { SeverityMark } from "@/components/findings/severity";
 import { StatusControl } from "@/components/findings/status-control";
 import { RetestControl } from "@/components/findings/retest-control";
 import { Page, TopBar } from "@/components/shell/top-bar";
+import { aiSettings } from "@/lib/ai/settings";
 import { systemClock } from "@/lib/clock";
 import { retestPlanOf, retestsOf } from "@/lib/scan/retest";
 import { sayRetest } from "@/lib/engine/retest";
@@ -58,6 +60,21 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
   const abuse = abuseLines(finding, sightings, reach.length);
   const again = reproduce(finding, detail.evidence);
   const checkFix = checkFixLines(retestPlan ?? null, finding);
+  // What a model wrote beside the finding, if a person asked it (lib/ai/explain.ts). Never a part of the finding.
+  const ai = await aiSettings(getDb());
+  const aiNote: AiNoteView | null =
+    finding.ai && finding.ai.explained
+      ? {
+          explained: finding.ai.explained,
+          reproduce: finding.ai.reproduce ?? [],
+          fix: finding.ai.fix ?? [],
+          severity: finding.ai.severity ?? null,
+          evidence: (finding.ai.evidence ?? []).map((item) => ({ id: item.id, word: `${item.tool}, rule ${item.ruleId}` })),
+          model: finding.ai.model,
+          generatedAt: finding.ai.generatedAt,
+          readAt: finding.ai.readAt ?? null,
+        }
+      : null;
   const inSource = detail.sameWeakness.find((other) => other.kind === "correlates");
   const inSourceToo = inSource !== undefined;
   // A pair is the code of a route, or a setting of the whole application (lib/engine/correlate.ts).
@@ -305,6 +322,8 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                 <Prose text={finding.remediation} />
               </div>
             </Panel>
+
+            <AiNotePanel findingId={finding.id} on={ai.enabled} note={aiNote} />
 
             <Panel aria-label="How to check the fix">
               <PanelHeader title="How to check the fix" />

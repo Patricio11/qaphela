@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { findBrowser, signInByHand, signInHeaders } from "@/lib/identities/browser";
+import { findBrowser, openSignIn, type SignInWindow, signInHeaders } from "@/lib/identities/browser";
 import { actionLinks, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest } from "@/scanner-images/egress-proxy/identity";
 import { createEgressProxy, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 import { otpCode, type OtpSettings, otpStep, readOtpKey } from "@/scanner-images/egress-proxy/otp";
@@ -239,15 +239,27 @@ describe("a sign-in by hand", () => {
       });
       app = `http://127.0.0.1:${port}`;
     });
-    afterAll(() => servers.forEach((server) => server.close()));
+    // What is kept does not wait for the browser to end: on a busy computer that end was measured at up to a
+    // minute after the session had been read, and with it inside the test, the test ran out of its time now and then.
+    // Each test asks only for the session. The windows are waited for here, with time of their own.
+    const windows: SignInWindow[] = [];
+    const open = (done: () => Promise<void>) => {
+      const window = openSignIn({ browser: browser ?? "", origin: app, startUrl: `${app}/login`, checkUrl: `${app}/me`, done, headless: true });
+      windows.push(window);
+      return window.session;
+    };
+    afterAll(async () => {
+      await Promise.all(windows.map((window) => window.tidied));
+      servers.forEach((server) => server.close());
+    }, 240_000);
 
     it("keeps what the target is sent after single sign-on, HttpOnly cookies included, and nothing of the provider's", async () => {
       const signedIn = new Promise<void>((resolve) => (arrived = resolve));
-      const session = await signInByHand({ browser: browser ?? "", origin: app, startUrl: `${app}/login`, checkUrl: `${app}/me`, done: () => signedIn, headless: true });
+      const session = await open(() => signedIn);
       expect(session).toEqual({ cookies: "sid=from-sso", headers: { authorization: "Bearer page-token" }, userAgent: expect.stringMatching(/^Mozilla\/5\.0 /) });
     }, 60_000);
     it("keeps nothing when the person cancels", async () => {
-      await expect(signInByHand({ browser: browser ?? "", origin: app, startUrl: `${app}/login`, checkUrl: `${app}/me`, done: () => Promise.reject(new Error("cancelled")), headless: true })).rejects.toThrow("cancelled");
+      await expect(open(() => Promise.reject(new Error("cancelled")))).rejects.toThrow("cancelled");
     }, 60_000);
   });
 });

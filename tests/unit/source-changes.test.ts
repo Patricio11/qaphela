@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { mayAllow, Reader } from "@/lib/engine/source-changes";
 import { patternOf } from "@/lib/engine/source-paths";
 import { maskSource } from "@/lib/engine/source-text";
+import { summariseSource } from "@/lib/scan/run-scan";
 import { readSource } from "@/lib/scan/source-routes";
 import type { SourceChange } from "@/scanner-images/egress-proxy/guard";
 
@@ -124,7 +125,11 @@ describe("a handler of every method, in pages/api", () => {
     for (const text of [
       'export default async function handler(req, res) {\n  if (req.method !== "POST") return res.status(405).end();\n  await db.delete(orders);\n}',
       'export default async function handler(req, res) {\n  if (req.method === "DELETE") {\n    await db.delete(orders);\n  }\n  res.json({});\n}',
-      'export default async function handler(req, res) {\n  if (req.method === "GET") {\n    return res.json({});\n  } else {\n    await db.delete(orders);\n  }\n}',
+      'export default async function handler(req, res) {\n  if (req.method === "POST" && req.body.name) {\n    await db.insert(orders).values(x);\n  }\n  res.json({});\n}',
+      'export default async function handler(req, res) {\n  if (req.method === "PUT" || req.method === "PATCH") {\n    await db.update(orders).set(x);\n  }\n  res.json({});\n}',
+      'export default async function handler(req, res) {\n  req.method === "POST" && (await db.insert(orders).values(x));\n  res.json({});\n}',
+      'export default async function handler(req, res) {\n  const { method } = req;\n  if ("DELETE" === method) await db.delete(orders);\n  res.json({});\n}',
+      'export default async function handler(req, res) {\n  switch (req.method) {\n    case "POST": await db.insert(orders).values(x); break;\n    case "DELETE": await db.delete(orders); break;\n    default: res.json({});\n  }\n}',
       'export default async function handler(req, res) {\n  switch (req.method) {\n    case "GET": return res.json({});\n    case "DELETE": await db.delete(orders); return res.end();\n    default: return res.status(405).end();\n  }\n}',
       'async function handler(req, res) {\n  if (req.method === "POST") await db.insert(orders).values(x);\n  res.json({});\n}\nexport default withAuth(handler);',
     ]) expect(await api(text), text).toBeUndefined();
@@ -135,7 +140,48 @@ describe("a handler of every method, in pages/api", () => {
       'export default async function handler(req, res) {\n  if (req.method !== "GET") return res.status(405).end();\n  await db.delete(orders);\n}',
       'export default async function handler(req, res) {\n  if (req.method === "POST") { res.end(); }\n  await db.delete(orders);\n}',
       "async function handler(req, res) { await db.delete(orders); }\nexport default withAuth(handler);",
+      // The branch beside the one for GET: a HEAD and an OPTIONS request are let through too, and come there.
+      'export default async function handler(req, res) {\n  if (req.method === "GET") {\n    return res.json({});\n  } else {\n    await db.delete(orders);\n  }\n}',
+      // A way of paying is no method of a request.
+      'export default async function handler(req, res) {\n  if (req.body.method !== "card") return res.end();\n  await db.delete(orders);\n}',
+      'export default async function handler(req, res) {\n  if (order.method === "transfer") { await db.delete(orders); }\n  res.end();\n}',
+      'export default async function handler(req, res) {\n  if (req.method === "POST" || req.query.force) { await db.delete(orders); }\n  res.end();\n}',
+      // A gate inside another branch does not stop every GET.
+      'export default async function handler(req, res) {\n  if (req.query.dry) { if (req.method !== "POST") return res.end(); }\n  await db.delete(orders);\n}',
+      // Not the method of the request, a case that another one falls into, and what comes after the switch.
+      'export default async function handler(req, res) {\n  switch (req.query.op) {\n    case "DELETE": await db.delete(orders); break;\n  }\n  res.end();\n}',
+      'export default async function handler(req, res) {\n  switch (req.method) {\n    case "GET":\n    case "POST": await db.delete(orders); break;\n  }\n  res.end();\n}',
+      'export default async function handler(req, res) {\n  switch (req.method) {\n    case "GET": return res.json({});\n    case "POST": return res.end();\n  }\n  await db.delete(orders);\n}',
     ]) expect(await api(text), text).toBe("db.delete(orders) in pages/api/x.ts");
+  });
+  it("so does a page of pages/ that shows and saves its form in getServerSideProps", async () => {
+    const page = (body: string) => changesOf({ "pages/x.tsx": `export async function getServerSideProps({ req }) {\n  ${body}\n  return { props: {} };\n}\nexport default function Page() { return null; }` });
+    expect(await page('if (req.method === "POST") {\n    await db.insert(orders).values(await read(req));\n  }')).toEqual({});
+    expect(await page('if (req.method !== "POST") return { props: {} };\n  await db.insert(orders).values(await read(req));')).toEqual({});
+    expect((await page('if (req.method === "GET") { } else { await db.insert(orders).values(x); }'))["/x"]).toBe("db.insert(orders) in pages/x.tsx");
+    expect((await page("await db.insert(orders).values(x);"))["/x"]).toBe("db.insert(orders) in pages/x.tsx");
+  });
+});
+
+describe("the caller's own session in Next.js", () => {
+  const SAVE = "session.seen = true;\n  await session.save();";
+  it("is let through where it is iron-session's, and listed", async () => {
+    const v8 = `import { getIronSession } from "iron-session";\n${get(`const session = await getIronSession(await cookies(), options);\n  ${SAVE}`)}`;
+    expect(await handler(v8)).toBeUndefined();
+    expect((await readSource(repo({ "app/x/route.ts": v8 }))).places[0]?.passed).toEqual(["session.save in app/x/route.ts"]);
+    expect(await handler(`import { sessionOptions } from "@/lib/session";\n${get(`const visit = await getIronSession(await cookies(), sessionOptions);\n  await visit.save();`)}`)).toBeUndefined();
+    expect(await api("export default withIronSessionApiRoute(async function handler(req, res) {\n  req.session.views = 1;\n  await req.session.save();\n  res.end();\n}, options);")).toBeUndefined();
+    expect(await handler(get("const session = await getIronSession(await cookies(), options);\n  session.destroy();"))).toBeUndefined();
+  });
+  it("and Auth.js reads and renews its own cookie without a word", async () => {
+    const auth = { "auth.ts": 'import NextAuth from "next-auth";\nexport const { handlers, auth, signOut, unstable_update } = NextAuth({ session: { strategy: "jwt" }, callbacks: { jwt: ({ token }) => token, session: ({ session }) => session } });' };
+    expect(await handler(`import { auth, unstable_update } from "@/auth";\n${get('const session = await auth();\n  await unstable_update({ user: { seen: true } });\n  (await cookies()).set("seen", "1");')}`, auth)).toBeUndefined();
+    expect(await handler(`import { getServerSession } from "next-auth";\n${get("const session = await getServerSession(authOptions);")}`)).toBeUndefined();
+  });
+  it("but a record that is saved is a write, whatever it is called", async () => {
+    expect(await handler(get(`const session = await Session.findById(id);\n  ${SAVE}`))).toBe("session.save in app/x/route.ts");
+    expect(await handler(`import { getIronSession } from "iron-session";\n${get("const session = await getIronSession(await cookies(), options);\n  order.seen = true;\n  await order.save();")}`)).toBe("order.save in app/x/route.ts");
+    expect(await handler(get("await db.delete(sessions);"))).toBeDefined();
   });
 });
 
@@ -283,6 +329,29 @@ describe("how far the code is followed", () => {
     expect((await changesOf({ ...files, "pnpm-workspace.yaml": 'packages:\n  # ours\n  - "packages/*"\n' }))["/a"]).toBe(both);
     expect(await changesOf(files)).toEqual({});
     expect(await changesOf({ ...files, "package.json": '{ "workspaces": ["../*", "/etc/*", "*/x/*"] }' })).toEqual({});
+  });
+});
+
+describe("a write that many routes share", () => {
+  const lib = { "lib/count.ts": `import { db } from "./db";\nexport async function count() { await bump(); }\nasync function bump() { ${WRITE} }` };
+  const routes = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`app/r${i}/route.ts`, `import { count } from "@/lib/count";\n${get("await count();")}`]));
+  const seen = "db.update(stats) in lib/count.ts";
+  it("is listed once, with the number of routes and the way to it, and is allowed once", async () => {
+    const reading = await readSource(repo({ ...lib, ...routes(12), "app/gone/route.ts": `import { count } from "@/lib/count";\n${get("await count(); await db.delete(orders);")}` }));
+    expect(reading.places.filter((one) => one.writes.length > 0).map((one) => [one.place, one.routes.length]).sort()).toEqual([["/gone", 1], ["lib/count.ts", 13]]);
+    const [shared] = summariseSource(reading).changingRoutes;
+    expect(shared).toMatchObject({ route: "lib/count.ts", file: "lib/count.ts", covers: 13, allowable: true, writes: [seen] });
+    // The way of the first route that comes to it, by the order of the files.
+    expect(shared?.ways).toEqual([{ write: seen, by: ["GET in app/gone/route.ts", "count in lib/count.ts", "bump in lib/count.ts"] }]);
+    const allowed = await readSource(repo({ ...lib, ...routes(12), "app/gone/route.ts": `import { count } from "@/lib/count";\n${get("await count(); await db.delete(orders);")}` }), [{ place: "lib/count.ts", writes: [seen], reason: "Only counts." }]);
+    expect(allowed.changes.map((one) => one.route)).toEqual(["/gone"]);
+  });
+  it("stays with each route where only a few come to it", async () => {
+    const reading = await readSource(repo({ ...lib, ...routes(3) }));
+    expect(reading.places.filter((one) => one.writes.length > 0).map((one) => one.place)).toEqual(["/r0", "/r1", "/r2"]);
+    expect(summariseSource(reading).changingRoutes[0]?.ways).toEqual([{ write: seen, by: ["GET in app/r0/route.ts", "count in lib/count.ts", "bump in lib/count.ts"] }]);
+    // Written in the code of the route itself: there is no way to tell.
+    expect(summariseSource(await readSource(repo({ "app/a/route.ts": get(WRITE) }))).changingRoutes[0]?.ways).toBeUndefined();
   });
 });
 

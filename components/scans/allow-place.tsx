@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 
 /** Allow a route, or a file that routes share, although its source changes something. */
-export function AllowPlaceDialog({ scanId, place, covers, writes }: { scanId: string; place: string; covers: number; writes: string[] }) {
+export function AllowPlaceDialog({ scanId, place, covers, writes, ways = [] }: { scanId: string; place: string; covers: number; writes: string[]; /** How the code of the route comes to its writes, in sentences. */ ways?: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -50,6 +50,13 @@ export function AllowPlaceDialog({ scanId, place, covers, writes }: { scanId: st
               <li key={write}>{write}</li>
             ))}
           </ul>
+          {ways.length > 0 ? (
+            <ul aria-label="How the route comes to it" className="max-h-32 overflow-y-auto text-[13px] break-words text-ink-2">
+              {ways.map((way) => (
+                <li key={way}>{way}</li>
+              ))}
+            </ul>
+          ) : null}
           <Textarea label="Reason" name="reason" maxLength={500} required error={error} hint="Kept in the audit log. If the source does anything else there later, it is refused again." />
           <div className="flex justify-end gap-2">
             <Button onClick={() => setOpen(false)}>Cancel</Button>

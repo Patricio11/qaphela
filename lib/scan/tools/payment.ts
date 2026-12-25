@@ -43,17 +43,19 @@ export const paymentPagesStep: ToolStep = async (env) => {
   if (env.signal.aborted) throw new StepError("Cancelled.");
   for (const note of result.notes) env.log.system(note);
   for (const page of result.pages) env.log.system(`A payment page: ${page.url}. ${page.why.join(" ")} ${plural(page.scripts.length, "script")}.`);
+  for (const one of result.loose) env.log.system(`Scripts of ${one.host} without a hash, on pages that are no payment pages: ${plural(one.scripts.length, "script")} on ${plural(one.pages.length, "page")}.`);
   const written = (await egressSince(env, mark)).filter((entry) => entry.decision === "allow" && entry.kind === "http" && entry.method !== "GET");
   if (written.length > 0) throw new StepError(`This step sent ${written.length} request(s) that were not reads. That is a fault in Qaphela. Please do not use this scan.`);
 
   env.state.payment = { pages: result.pages, read: result.read, compared: previous !== null };
   const stored = await env.store(result.drafts.map(cleanDraft));
   const scripts = result.pages.reduce((sum, page) => sum + page.scripts.length, 0);
+  const elsewhere = result.loose.length === 0 ? "" : ` On the pages that are no payment pages, ${result.loose.length === 1 ? "one other party serves" : `${result.loose.length} other parties serve`} scripts that the page names no hash of.`;
   return {
     summary:
       result.pages.length === 0
-        ? `Read ${plural(result.read, "page")} that the crawl reached for the signs of a payment page: a card field, or a script, frame or form of a payment provider. None has them.${result.notes.length > 0 ? " More is in the log." : ""}`
-        : `Read ${plural(result.read, "page")} that the crawl reached. ${plural(result.pages.length, "payment page")} found, with ${plural(scripts, "script")}, listed on the page of this scan. ${previous === null ? "No scan before this one kept such a list, so nothing was compared." : "The list was compared with the one of the scan before."} ${storedSentence(stored)}${result.notes.length > 0 ? " More is in the log." : ""}`,
+        ? `Read ${plural(result.read, "page")} that the crawl reached for the signs of a payment page: a card field, or a script, frame or form of a payment provider. None has them.${elsewhere}${result.notes.length > 0 ? " More is in the log." : ""}`
+        : `Read ${plural(result.read, "page")} that the crawl reached. ${plural(result.pages.length, "payment page")} found, with ${plural(scripts, "script")}, listed on the page of this scan. ${previous === null ? "No scan before this one kept such a list, so nothing was compared." : "The list was compared with the one of the scan before."}${elsewhere} ${storedSentence(stored)}${result.notes.length > 0 ? " More is in the log." : ""}`,
     value: undefined,
   };
 };

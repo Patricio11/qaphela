@@ -227,7 +227,7 @@ export type SourceSummary = {
   /** Routes that were refused. */
   changing: number;
   /** Where that comes from: a route, or a file that routes share. `covers`: how many routes it runs for. `writes`: everything it changes. `allowable`: a person may allow it. The last three are absent on scans from before they were read. */
-  changingRoutes: { route: string; file: string; why: string; covers?: number; writes?: string[]; allowable?: boolean }[];
+  changingRoutes: { route: string; file: string; why: string; covers?: number; writes?: string[]; allowable?: boolean; /** For the first few writes that are not in the code of the route itself: the functions that lead there, in order. Absent on scans from before it was kept, and where every write is in the route's own code. */ ways?: { write: string; by: string[] }[] }[];
   /** How many of those places there are. */
   places?: number;
   /** Writes that the guard lets through, because applications do them on every visit. */

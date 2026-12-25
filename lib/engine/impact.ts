@@ -220,7 +220,10 @@ const HOW: Record<string, (rule: string) => string> = {
   "payment-return": () => `${OWN} payment checks made a test order, opened the page that the provider sends a payer back to, without paying, and read the order back.`,
   "payment-race": () => `${OWN} payment checks sent the same request four times at once and compared the balance before and after. Never more than a handful.`,
   "payment-whose": () => `${OWN} payment checks asked for an order of the buyer as a second identity, and judged by what the buyer then read back of that order.`,
-  "payment-pages": () => `${OWN} check read the HTML of the payment pages that the crawl reached, twice, and the scripts that the target serves for them. The pages were not run, and only reads were sent.`,
+  "payment-pages": (rule) =>
+    rule.includes("script-not-pinned-elsewhere")
+      ? `${OWN} check read the HTML of pages that the crawl reached, once each, and listed the scripts of other parties that a page names no hash of. The pages were not run, the scripts were not asked for, and only reads were sent.`
+      : `${OWN} check read the HTML of the payment pages that the crawl reached, twice, and the scripts that the target serves for them. The pages were not run, and only reads were sent.`,
   routes: () => `${OWN} check compared the routes of the project's source with the middleware that runs before them, or with the filters of a Yii application, and read the code of the routes as text. ${NOTHING_SENT}`,
   opengrep: (rule) =>
     /^(next|laravel)-/.test(rule)
@@ -228,6 +231,8 @@ const HOW: Record<string, (rule: string) => string> = {
       : `Opengrep read the project's source as text with Qaphela's own rule ${rule}, which follows a value from a request inside one file. ${NOTHING_SENT}`,
   schemathesis: () => "Schemathesis sent read-only requests made from the OpenAPI specification of the target and compared each answer with what the specification promises.",
   testssl: () => "testssl.sh opened TLS connections to the port and read what the server offers: protocols, ciphers and its certificate.",
+  network: (rule) =>
+    `${OWN} proxy opened one TCP connection to the port, on the host of the target, and read what the service said by itself.${rule.includes("no-password") ? " It then sent one line that only reads, and the service answered it without asking for a password." : ""} Nothing was sent that signs in, guesses a password or changes anything.`,
   oob: () => "The out-of-band probe gave the target the address of a listener of Qaphela's own, inside the scan, and the listener was called.",
 };
 

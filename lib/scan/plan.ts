@@ -16,6 +16,7 @@ import { headersStep } from "./tools/headers";
 import { httpxStep } from "./tools/httpx";
 import { signInStep } from "./tools/identity";
 import { katanaStep } from "./tools/katana";
+import { networkStep } from "./tools/network";
 import { nucleiStep } from "./tools/nuclei";
 import { oobStep } from "./tools/oob";
 import { paymentFlowStep } from "./tools/payment-flow";
@@ -55,6 +56,8 @@ export const TOOLS: PlannedTool[] = [
   { tool: "httpx", title: () => "Probe the target and fingerprint its stack", image: IMAGES.httpx, profiles: ALL, critical: true, intrusive: false, run: httpxStep },
   { tool: "katana", title: () => "Crawl the target and map what is there", image: IMAGES.katana, profiles: ALL, critical: false, intrusive: false, run: katanaStep },
   { tool: "testssl", title: () => "Test the TLS configuration and certificate", image: IMAGES.testssl, profiles: ALL, critical: false, intrusive: false, run: testsslStep },
+  // No container: the proxy opens the connections itself, to the host of the target and to no other.
+  { tool: "network", title: (profile) => (profile === "deep" ? "Look what listens beside the application: every port up to 1024 and the usual ports of services" : "Look what listens beside the application, on the usual ports of services"), image: IMAGES.egressProxy, profiles: SCANNING, critical: false, intrusive: false, run: networkStep },
   // These read the source folder and send nothing to the target, down to the source rules.
   { tool: "syft", title: () => "List the packages of the source (SBOM)", image: IMAGES.syft, profiles: SCANNING, critical: false, intrusive: false, run: syftStep },
   { tool: "trivy", title: () => "Check the packages and the configuration files of the source with Trivy", image: IMAGES.trivy, profiles: SCANNING, critical: false, intrusive: false, run: trivyStep },

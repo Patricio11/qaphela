@@ -24,7 +24,7 @@ import { scanComparison } from "@/lib/scan/diff";
 import { isLive, toScanProgress } from "@/lib/scan/progress";
 import { allowancesOf } from "@/lib/scan/allowances";
 import { marksOfProject } from "@/lib/targets/labels";
-import { packSentences, sayPlace, sayPlaces, sourceSentences } from "@/lib/scan/source-sentences";
+import { packSentences, sayPlace, sayPlaces, sayWay, sourceSentences } from "@/lib/scan/source-sentences";
 import { sayScript } from "@/lib/engine/payment-page";
 import { describeScope, PROFILE_INFO } from "@/lib/targets/validate";
 import { canariesOf } from "@/lib/writes/canaries";
@@ -77,9 +77,16 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
             The finding
           </Link>
         ) : (
-          <Link href="/scans" className="font-medium whitespace-nowrap">
-            All scans
-          </Link>
+          <>
+            {ended ? (
+              <Link href={`/scans/${id}/report`} prefetch={false} className="font-medium whitespace-nowrap">
+                Report
+              </Link>
+            ) : null}
+            <Link href="/scans" className="font-medium whitespace-nowrap">
+              All scans
+            </Link>
+          </>
         )}
       </TopBar>
       <Page>
@@ -322,8 +329,13 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
                               {allowedNow.has(one.route) ? (
                                 <span className="font-sans text-ink">Allowed for the next scan.</span>
                               ) : one.allowable && one.writes && scan.targetId ? (
-                                <AllowPlaceDialog scanId={id} place={one.route} covers={one.covers ?? 1} writes={one.writes} />
+                                <AllowPlaceDialog scanId={id} place={one.route} covers={one.covers ?? 1} writes={one.writes} ways={(one.ways ?? []).map(sayWay)} />
                               ) : null}
+                              {(one.ways ?? []).map((way) => (
+                                <span key={way.write} className="block pl-4 font-sans text-ink-3">
+                                  {sayWay(way)}
+                                </span>
+                              ))}
                             </li>
                           ))}
                         </ul>

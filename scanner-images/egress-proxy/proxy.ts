@@ -27,6 +27,7 @@ import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CHANGES_REASON, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
 import { activeMay, activeRefusal, type ActiveRules, openableChange, PREFERENCE_REASON, sendReason, setsPreference, type SourceChange, sourceReason, SUSPECT_REASON, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
+import { checkPorts, portList, type PortsFacts } from "./ports.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { type CallbackSend, checkPayment, type StandInRecord } from "./payment-check.ts";
@@ -131,8 +132,8 @@ export interface ProxyConfig {
 export interface ProxyLogEntry {
   event: "request";
   at: string;
-  /** `login`: sent by the proxy itself to sign an identity in, or to check that it still is. `write`: a change to one of the scan's own records, or a read of one by POST, let through by the ledger. `recovery`: sent by the recovery check, for the throwaway account. `mailbox`: a read of the local test mailbox, which is not the target. `payment`: sent by the payment checks to the target, as the buyer. `provider`: a call of the payment checks to the stand-in provider, which is not the target. */
-  kind: "http" | "connect" | "relay" | "login" | "write" | "recovery" | "mailbox" | "payment" | "provider";
+  /** `port`: one connection of the port check to a registered host, on a port that is not the application's own. `login`: sent by the proxy itself to sign an identity in, or to check that it still is. `write`: a change to one of the scan's own records, or a read of one by POST, let through by the ledger. `recovery`: sent by the recovery check, for the throwaway account. `mailbox`: a read of the local test mailbox, which is not the target. `payment`: sent by the payment checks to the target, as the buyer. `provider`: a call of the payment checks to the stand-in provider, which is not the target. */
+  kind: "http" | "connect" | "relay" | "port" | "login" | "write" | "recovery" | "mailbox" | "payment" | "provider";
   method: string;
   host: string;
   port: number;
@@ -178,6 +179,22 @@ export type Decision = { allow: true; upstreamHost: string } | { allow: false; r
  * target's: "denied" on a refusal, "unreachable" when the target did not answer.
  */
 export const DENIED_HEADER = "x-qaphela-egress";
+/**
+ * A reason as the answer to the tool shows it. What the source says is in brackets after it, and names
+ * files and calls of the source: a crawler reads such a name in an answer as a link and asks the target
+ * for it. So the answer keeps the reason and leaves out what stands in the brackets. The log of the proxy
+ * holds the whole, and so does a header that our own steps read (`REASON_HEADER`).
+ */
+export function shownReason(reason: string): string {
+  const at = reason.indexOf("its source ");
+  const open = at < 0 ? -1 : reason.indexOf(" (", at);
+  return open < 0 ? reason : `${reason.slice(0, open)}; the log of the scan says where`;
+}
+
+/** Beside `DENIED_HEADER` on a refusal: why, whole, for our own steps. A crawler reads a text for links, and no header of this name. */
+export const REASON_HEADER = "x-qaphela-egress-reason";
+/** A reason as a header may carry it: one line of plain characters, cut. The log holds it as it is. */
+export const headerReason = (reason: string): string => reason.replace(/[^\x20-\x7e]/g, "?").slice(0, 600);
 
 /** Spaces requests out to at most `maxRps` a second. Returns how long the caller must wait, in ms. */
 export function createPacer(maxRps: number | undefined, nowMs: () => number = () => performance.now()): () => number {
@@ -595,7 +612,7 @@ export function createEgressProxy(
     const refuse = (reason: string, shown = reason) => {
       log({ ...base, decision: "deny", reason });
       req.resume();
-      res.writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied" }).end(`Qaphela egress proxy: refused (${shown})`);
+      res.writeHead(403, { "content-type": "text/plain", [DENIED_HEADER]: "denied", [REASON_HEADER]: headerReason(shown) }).end(`Qaphela egress proxy: refused (${shownReason(shown)})`);
     };
     // The tool is told what was refused and not what it had asked for: a check that looks for its own text in the answer would find it.
     const refuseRoute = (refusal: RouteRefusal) => refuse(routeReason(refusal), `${ROUTE_REFUSED} ${refusal.reason}`);
@@ -1596,6 +1613,8 @@ export type ProxyCommand =
   | { cmd: "payment-check"; controlToken: string; webhookSecret: string }
   /** Open the raw TCP relays for the step that needs them, or close them. */
   | { cmd: "relay"; on: boolean }
+  /** Look which of these ports of one registered host take a connection, and what the service there says. */
+  | { cmd: "ports"; id: string; host: string; ports: number[] }
   /** Hold the visitor's port to fewer methods than the profile, for one step. Null: the profile's own again. It can never add one. */
   | { cmd: "methods"; only: string[] | null }
   /** Open the change port for one approved template, or close it. It is closed unless a template runs. */
@@ -1629,6 +1648,8 @@ export type ProxyReply =
   | { event: "payment-facts"; id: "payment"; ok: true; facts: PaymentFacts }
   | { event: "payment-facts"; id: "payment"; ok: false; reason: string }
   | { event: "relay"; id: "relay"; on: boolean }
+  | { event: "ports"; id: string; ok: true; facts: PortsFacts }
+  | { event: "ports"; id: string; ok: false; reason: string }
   | { event: "methods"; id: "methods" }
   | { event: "source-changes"; id: "source-changes"; count: number; sends: number }
   | { event: "change-port"; id: "change-port"; ok: true; port: number | null }
@@ -1747,7 +1768,32 @@ if (rawConfig) {
           (error: unknown) => write({ event: "change-port", id: "change-port", ok: false, reason: error instanceof Error ? error.message : "the port could not be opened" }),
         );
     } else if (command.cmd === "writes") written("writes", writer.setOpen(command.on));
-    else if (command.cmd === "write") written(command.id, writer.write(command.ask));
+    else if (command.cmd === "ports") {
+      const { id } = command;
+      const asked = typeof command.host === "string" ? normaliseHost(command.host) : "";
+      // The host is one that was registered. Nothing in the command can name another address.
+      const origin = config.allow.find((one) => normaliseHost(one.host) === asked);
+      const ports = portList(command.ports);
+      if (!origin || !ports) write({ event: "ports", id, ok: false, reason: origin ? "The list of ports is no list of ports." : "This host is not in the scope of the scan." });
+      else {
+        const base = { event: "request" as const, kind: "port" as const, method: "TCP", host: origin.host };
+        void checkPorts({
+          host: origin.host,
+          upstreamHost: config.hostMap?.[asked] ?? asked,
+          ports,
+          pace,
+          take: () => (budget ? budget.take() : true),
+          connectMs: Math.min(config.connectMs ?? 1500, 1500),
+          onOpen: (fact) => write({ ...base, at: new Date().toISOString(), port: fact.port, decision: "allow", status: 200 }),
+        }).then(
+          (facts) => {
+            if (facts.leftOut > 0) write({ ...base, at: new Date().toISOString(), port: 0, decision: "deny", reason: `${BUDGET_REFUSED} ${budget?.limit} were sent, so ${facts.leftOut} port(s) were not asked` });
+            write({ event: "ports", id, ok: true, facts });
+          },
+          (error: unknown) => write({ event: "ports", id, ok: false, reason: error instanceof Error ? error.message : "The ports could not be asked." }),
+        );
+      }
+    } else if (command.cmd === "write") written(command.id, writer.write(command.ask));
     else if (command.cmd === "canary-remove") written(command.id, writer.remove(command.marker));
     else if (command.cmd === "canary-adopt") written(command.id, writer.adopt(command.canary));
     else if (command.cmd === "recovery-check") {

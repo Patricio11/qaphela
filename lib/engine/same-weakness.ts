@@ -46,11 +46,13 @@ interface Line {
    * What must also be equal, besides the weakness and the server:
    *   site    nothing, there is one for the whole site
    *   name    the parameter, which is the name of the cookie. A finding that names none is covered by any that does.
+   *   party   the parameter, which is the party that serves a script. A finding that names none stands behind every one that
+   *           names one, and never behind another that names none: two of those are two pages, and nothing says they are one.
    *   route   the route of the address
    *   folder  the folder that holds `.git`. An address outside a `.git` folder is not compared at all.
    *   file    the file of the source. Such a line is about findings in the source, and about no server.
    */
-  same: "site" | "name" | "route" | "folder" | "file";
+  same: "site" | "name" | "party" | "route" | "folder" | "file";
 }
 
 export const LINES: readonly Line[] = [
@@ -64,6 +66,8 @@ export const LINES: readonly Line[] = [
   { weakness: "laravel-debug", label: "Laravel in debug mode", same: "site", rules: ["config:laravel-debug", "nuclei:laravel-debug-enabled"] },
   { weakness: "next-handler-open", label: "a route handler that changes something without a check of the caller", same: "file", rules: ["routes:next-middleware-gap", "opengrep:next-handler-without-check"] },
   { weakness: "script-not-pinned", label: "a script of another party that the page names no hash of", same: "route", rules: ["payment-pages:script-not-pinned", "zap:90003"] },
+  // For the whole site and by the party that serves the script, which is the parameter of our finding. ZAP names the page and no party, so its finding of any page stands behind ours.
+  { weakness: "script-not-pinned-elsewhere", label: "a script of another party that the page names no hash of", same: "party", rules: ["payment-pages:script-not-pinned-elsewhere", "zap:90003"] },
   { weakness: "directory-listing", label: "a folder lists its files", same: "route", rules: ["config:directory-listing", "zap:10033", "zap:0"] },
 ];
 
@@ -120,7 +124,7 @@ function pathOf(location: FindingLocation): string | null {
 function partOf(line: Line, location: FindingLocation): string | null {
   // A file is compared only on a line about files, and an address never on one.
   if (line.same === "file" || location.kind === "file") return line.same === "file" && location.kind === "file" ? location.value.replace(/\\/g, "/").replace(/^\.?\/+/, "") : null;
-  if (line.same === "site" || line.same === "name") return "";
+  if (line.same === "site" || line.same === "name" || line.same === "party") return "";
   const path = pathOf(location);
   if (path === null) return null;
   if (line.same === "route") return routeTemplate(path);
@@ -165,6 +169,7 @@ export function sameWeakness(findings: readonly Reported[]): SameWeakness[] {
     for (const one of members) {
       const before = leaders.filter((leader) => {
         if (leader.lastSeenAt < one.lastSeenAt) return false;
+        if (line.same === "party") return leader.name !== "" && (one.name === "" || leader.name === one.name);
         if (line.same !== "name") return true;
         // A finding that names no cookie is covered by any that names one. Two names are two cookies.
         return one.name === "" ? true : leader.name === one.name;

@@ -154,12 +154,31 @@ export interface KnownExploited {
   ransomware: boolean;
 }
 
+/** One sentence of the AI layer, and the evidence it rests on: `F` for the stored words of the finding, `E1`, `E2` for its pieces of evidence. Never without one (Rule 5). */
+export type AiSentence = { text: string; evidence: string[] };
+
+/**
+ * What the AI layer wrote about a finding (ROADMAP.md, Phase 7). A suggestion beside what the tools said: it changes
+ * no severity, no status and no word of the finding. `readAt`: when a person said that they read it. Until then it is marked "AI".
+ */
 export type AiNote = {
   explanation?: string;
   suggestedSeverity?: Severity;
   suggestedFix?: string;
+  /** What it is, in plain words. */
+  explained?: AiSentence[];
+  /** How to see it again, with a request that only reads. */
+  reproduce?: AiSentence[];
+  /** A draft of a fix, for a person to read and apply. */
+  fix?: AiSentence[];
+  /** Another severity than the rating gave, with the reasons. Null: it suggests none. */
+  severity?: { suggested: Severity; why: AiSentence[] } | null;
+  /** The evidence as it was numbered for the model: which tool rule each number is. */
+  evidence?: { id: string; tool: string; ruleId: string }[];
+  provider?: string;
   model: string;
   generatedAt: string;
+  readAt?: string | null;
 };
 
 /**

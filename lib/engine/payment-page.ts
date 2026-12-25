@@ -20,6 +20,8 @@ const TOOL = "payment-pages";
 export const UNPINNED_RULE = "payment-pages:script-not-pinned";
 export const PLAIN_RULE = "payment-pages:plain-http";
 export const CHANGED_RULE = "payment-pages:scripts-changed";
+/** The same script without a hash on a page that is no payment page: one finding for each party that serves such scripts, for the whole site. */
+export const ELSEWHERE_RULE = "payment-pages:script-not-pinned-elsewhere";
 
 /** The hosts that payment providers serve their own scripts, frames and forms from. A provider is trusted with the card anyway. */
 export const PROVIDERS: readonly { name: string; hosts: RegExp }[] = [
@@ -283,4 +285,76 @@ export function paymentDrafts({ page, html, before, local }: PaymentDraftInput):
     });
   }
   return drafts;
+}
+
+/** The scripts of one other party that pages which are no payment pages load without a hash. */
+export interface LooseHost {
+  /** Who serves them, as `host` or `host:port`. */
+  host: string;
+  /** Their addresses, without what follows a `?`. */
+  scripts: string[];
+  /** The pages that load one of them, without what follows a `?`. */
+  pages: string[];
+}
+
+/** The host is the target's own, or one under its name: `static.shop.test` for `www.shop.test`. Such a script is served by the same party. */
+export function ofTarget(host: string, target: string): boolean {
+  const [one, own] = [host, target].map((name) => name.toLowerCase().replace(/:\d+$/, "").replace(/^www\./, ""));
+  return one !== undefined && own !== undefined && own !== "" && (one === own || one.endsWith(`.${own}`));
+}
+
+/** The scripts of a page that another party serves and that the page names no hash of. A payment provider counts as another party here. */
+export function looseScripts(pageUrl: string, html: string): PageScript[] {
+  let target = "";
+  try {
+    target = new URL(pageUrl).host;
+  } catch {
+    return [];
+  }
+  return scriptsOf(pageUrl, html).filter((one) => (one.from === "other" || one.from === "provider") && !one.pinned && one.host !== undefined && !ofTarget(one.host, target));
+}
+
+/** Pages and scripts that one finding names. The numbers are never cut. */
+export const MOST_NAMED = 10;
+const first = (list: readonly string[]): string[] => [...list].sort().slice(0, MOST_NAMED);
+const andMore = (list: readonly string[]): string[] => (list.length > MOST_NAMED ? [`and ${list.length - MOST_NAMED} more`] : []);
+
+/**
+ * What the pages that are no payment pages are reported for: one finding for each other party whose
+ * scripts they load without a hash, at the origin of the target and with that party as its parameter,
+ * so that it stays the same finding when a page more or less loads the script. `read`: how many pages
+ * were read for it, payment pages or not.
+ */
+export function elsewhereDrafts(origin: string, hosts: readonly LooseHost[], read: number): ObservationDraft[] {
+  const url = `${origin}/`;
+  return [...hosts]
+    .sort((a, b) => a.host.localeCompare(b.host))
+    .map((one): ObservationDraft => {
+      const [scripts, pages] = [first(one.scripts), first(one.pages)];
+      return {
+        tool: TOOL,
+        toolSeverity: null,
+        ruleId: ELSEWHERE_RULE,
+        location: { kind: "url", value: url, method: "GET", param: one.host },
+        fingerprint: fingerprint({ kind: "url", category: "config", ruleFamily: ELSEWHERE_RULE, url, method: "GET", param: one.host }),
+        title: `${one.pages.length === 1 ? "A page loads" : `${one.pages.length} pages load`} ${one.scripts.length === 1 ? "a script" : `${one.scripts.length} scripts`} of ${one.host} that it can change unseen`,
+        category: "config",
+        cwe: "CWE-829",
+        severity: "low",
+        severityReasons: [
+          `A script runs with everything the page can do: it reads what is shown and typed there, and acts as whoever is signed in. Whoever serves it, or somebody who took over ${one.host}, can change it, and the page names no hash that a browser would hold it to. None of these pages is a payment page, and it needs the other party to do it, so it is rated Low.`,
+          NOT_RUN,
+        ],
+        confidence: "high",
+        description: [
+          `Of the ${read} page(s) that were read, ${one.pages.length} that ${one.pages.length === 1 ? "is no payment page loads" : "are no payment pages load"} ${one.scripts.length === 1 ? "a script" : "scripts"} from ${one.host} without a hash:\n${[...scripts.map((script) => `- ${script}`), ...andMore(one.scripts)].join("\n")}`,
+          `The pages:\n${[...pages.map((page) => `- ${page}`), ...andMore(one.pages)].join("\n")}`,
+          "This is one finding for the whole site and for this one party, however many pages load its scripts. A payment page that does the same is a finding of its own, rated higher.",
+          NOT_RUN,
+        ].join("\n\n"),
+        remediation: "Serve the script from the application itself, or name its hash in an `integrity` attribute with `crossorigin`, so that a browser refuses a changed copy. A script that its party changes on purpose, such as a tag manager or an analytics loader, cannot be held to a hash: decide whether the page needs it, keep it off pages where a person signs in or types something private, and name the allowed hosts in the `script-src` of a Content-Security-Policy. Where that is decided, mark this finding as accepted with the reason.",
+        references: ["https://cwe.mitre.org/data/definitions/829.html", "https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity"],
+        evidence: { kind: "text", text: [...pages.map((page) => `GET ${page}`), ...scripts.map((script) => `<script src="${script}"> without integrity`)].join("\n") },
+      };
+    });
 }

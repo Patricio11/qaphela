@@ -8,7 +8,7 @@ import { maskBlade, maskPhp, readPhp } from "@/lib/engine/php-source";
 import { mayAllow, placeChanges } from "@/lib/engine/source-changes";
 import { summariseSource } from "@/lib/scan/run-scan";
 import { readSource } from "@/lib/scan/source-routes";
-import { sourceSentences } from "@/lib/scan/source-sentences";
+import { sayWay, sourceSentences } from "@/lib/scan/source-sentences";
 import { sourceReason } from "@/scanner-images/egress-proxy/guard";
 import { createEgressProxy, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
 
@@ -187,7 +187,6 @@ describe("a Laravel route that changes something on a GET", () => {
       ["unlink($path);", "unlink"],
       ["Artisan::call('migrate');", "Artisan::call"],
       ["Auth::logout();", "Auth::logout"],
-      ["session()->invalidate();", "session->invalidate"],
       ["$order->push();", "$order->push"],
       ["$user->charge(100, $card);", "$user->charge"],
       ["$user->newSubscription('a', 'b')->create($card);", "payment: $user->newSubscription->create"],
@@ -202,6 +201,7 @@ describe("a Laravel route that changes something on a GET", () => {
       "return Order::where('a', 1)->with('lines')->paginate();",
       "Cache::increment('a'); cache()->delete('b'); Cache::put('a', 1);",
       "session()->put('a', 1); session()->save(); $request->session()->regenerate();",
+      "session()->invalidate(); session()->flush(); $request->session()->flush(); session()->forget('a');",
       "$day = \\Carbon\\Carbon::create(2020, 1, 1); $d = \\Illuminate\\Http\\Request::create('/');",
       "$list->push($one); collect([])->push(1);",
       "DB::statement('SET search_path TO a'); DB::select('select * from orders');",
@@ -214,7 +214,8 @@ describe("a Laravel route that changes something on a GET", () => {
       "if ($request->method() === 'DELETE') { $order->delete(); }",
       "if (! $request->isMethod('post')) { return view('form'); }\nOrder::create([]);",
     ]) expect(await closure(body), body).toBeUndefined();
-    expect(await closure("if ($request->isMethod('get')) { Order::create([]); } else { $order->delete(); }")).toBe("Order::create in routes/web.php");
+    // The branch beside the one for GET counts too: Laravel answers a HEAD request by the same route, and it comes there.
+    expect(await closure("if ($request->isMethod('get')) { Order::create([]); } else { $order->delete(); }")).toBe("Order::create in routes/web.php, $order->delete in routes/web.php");
   });
   it("only counts where a GET is answered", async () => {
     expect((await web("Route::post('/x', fn () => Order::create([]));")).changes).toEqual([]);
@@ -225,6 +226,59 @@ describe("a Laravel route that changes something on a GET", () => {
     expect(reading.changes).toEqual([]);
     expect(reading.places[0]?.passed).toEqual(["AuditLog::create in routes/web.php", "DB::update(sessions) in routes/web.php"]);
     expect(await closure("AuditLog::where('a', 1)->delete();")).toContain("AuditLog::delete");
+  });
+});
+
+describe("a form that one Laravel handler shows and saves", () => {
+  const FORM = "public function show(\\Illuminate\\Http\\Request $request) { if ($request->isMethod('post')) { Order::create($request->all()); return redirect('/x'); } return view('form'); }";
+  it("is opened: the save is not counted on a GET, by the method that the code asks for", async () => {
+    for (const body of [
+      "if ($request->isMethod('post') && $request->filled('name')) { Order::create([]); }",
+      "if ($request->isMethod('post')) Order::create([]);",
+      "$request->isMethod('post') && Order::create([]);",
+      "if (request()->isMethod('PUT')) { $order->save(); }",
+      "if (Request::isMethod('post')) { Order::create([]); }",
+      "if ($request->getMethod() === 'POST') { Order::create([]); }",
+      "if ($request->method() == 'PATCH') { $order->save(); } elseif ($request->method() === 'DELETE') { $order->delete(); }",
+      "if ($request->method() !== 'POST') { return view('form'); }\nOrder::create([]);",
+      "if (!$request->isMethod('post')) return view('form');\nOrder::create([]);",
+      "if (!empty($_POST)) { Order::create([]); }",
+      "if (isset($_POST['name'])) { Order::create([]); }",
+      "$sent = $_POST;\nif ($sent) { Order::create($sent); }",
+    ]) expect(await closure(body, {}, "\\Illuminate\\Http\\Request $request"), body).toBeUndefined();
+  });
+  it("also behind Route::match and Route::any, in a controller and in what it calls", async () => {
+    for (const route of ["Route::match(['get', 'post'], '/x', [OrderController::class, 'show']);", "Route::any('/x', [OrderController::class, 'show']);"]) expect((await web(route, controller(FORM))).changes, route).toEqual([]);
+    const helper = "public function show(\\Illuminate\\Http\\Request $request) { $this->keep($request); return view('form'); }\nprivate function keep($request) { if ($request->isMethod('post')) { Order::create([]); } }";
+    expect((await web("Route::any('/x', [OrderController::class, 'show']);", controller(helper))).changes).toEqual([]);
+  });
+  it("stays refused where a request that only reads can come to the save", async () => {
+    for (const [body, why] of [
+      // A way of paying is no method of a request.
+      ["if ($payment->method() === 'card') { Order::create([]); }", "Order::create"],
+      ["if ($request->isMethod('get')) { return 1; }\nOrder::create([]);", "Order::create"],
+      ["if ($request->isMethod('post') || $request->has('save')) { Order::create([]); }", "Order::create"],
+      // Laravel fills this from a JSON body, whatever the method.
+      ["if ($request->post()) { Order::create([]); }", "Order::create"],
+      ["if ($request->post('name')) { Order::create([]); }", "Order::create"],
+      ["if (! $request->isMethod('post')) { logger('seen'); }\nOrder::create([]);", "Order::create"],
+      ["if ($request->has('name')) { Order::create([]); }", "Order::create"],
+      ["$request->validate(['name' => 'required']);\nOrder::create([]);", "Order::create"],
+      ["if ($request->isMethod('post')) { logger('sent'); }\nOrder::create([]);", "Order::create"],
+    ] as const) expect(await closure(body, {}, "\\Illuminate\\Http\\Request $request"), body).toBe(`${why} in routes/web.php`);
+  });
+});
+
+describe("the caller's own session in Laravel", () => {
+  it("changes nothing for anybody else, and clearing it is listed as let through", async () => {
+    const reading = await web("Route::get('/x', function () { session()->put('seen', 1); session()->flush(); request()->session()->invalidate(); session()->regenerate(); });");
+    expect(reading.changes).toEqual([]);
+    expect(reading.places[0]?.passed).toEqual(["session->flush in routes/web.php", "session->invalidate in routes/web.php"]);
+  });
+  it("is not the sessions of others, and not the account", async () => {
+    expect(await closure("DB::table('sessions')->where('user_id', $id)->delete();")).toBe("DB::delete(sessions) in routes/web.php");
+    expect(await closure("Auth::logout();")).toBe("Auth::logout in routes/web.php");
+    expect(await closure("Auth::logoutOtherDevices($password);")).toBe("Auth::logoutOtherDevices in routes/web.php");
   });
 });
 
@@ -381,6 +435,18 @@ describe("what the proxy is told", () => {
     expect(shared.map((one) => [one.place, one.routes.length])).toEqual([["/r0/gone", 1], ["app/helpers.php", 13]]);
     const allowed = await read(files, [{ place: "app/helpers.php", writes: ["Order::increment in app/helpers.php"], reason: "Only counts." }]);
     expect(allowed.routes.filter((one) => one.changes).map((one) => one.template)).toEqual(["/r0/gone"]);
+  });
+  it("says the way from the route to the write, also for what many routes share", async () => {
+    const service = { "app/Services/Orders.php": php("App\\Services", "class Orders\n{\n  public function settle($id) { $this->inner($id); }\n  private function inner($id) { Order::where('id', $id)->update([]); }\n}") };
+    const reading = await web("Route::get('/x', [OrderController::class, 'show']);\nRoute::get('/y', fn () => Order::create([]));", { ...controller("public function show(Orders $orders) { $orders->settle(1); }", "use App\\Services\\Orders;"), ...service });
+    const told = summariseSource(reading).changingRoutes;
+    expect(told.find((one) => one.route === "/x")?.ways).toEqual([{ write: "Order::update in app/Services/Orders.php", by: ["OrderController::show in app/Http/Controllers/OrderController.php", "Orders::settle in app/Services/Orders.php", "Orders::inner in app/Services/Orders.php"] }]);
+    // A write in the code of the route itself needs no way.
+    expect(told.find((one) => one.route === "/y")?.ways).toBeUndefined();
+    expect(sayWay(told.find((one) => one.route === "/x")?.ways?.[0] ?? { write: "", by: [] })).toBe("The way to Order::update: OrderController::show in app/Http/Controllers/OrderController.php, then Orders::settle in app/Services/Orders.php, then Orders::inner in app/Services/Orders.php.");
+    const many = { "routes/web.php": `<?php\n${USES}${Array.from({ length: 12 }, (_, i) => `Route::get('/r${i}', fn () => bump());`).join("\n")}`, "app/helpers.php": "<?php\nfunction bump() { \\App\\Models\\Order::increment('n'); }" };
+    const [shared] = summariseSource(await read(many)).changingRoutes;
+    expect(shared).toMatchObject({ route: "app/helpers.php", covers: 12, allowable: true, ways: [{ write: "Order::increment in app/helpers.php", by: ["routes/web.php", "bump in app/helpers.php"] }] });
   });
   it("may only be allowed where nothing is taken away, paid or sent", () => {
     for (const write of ["Order::create", "$order->save", "Order::updateOrCreate", "DB::update(orders)", "$user->roles->attach", "$user->unreadNotifications->markAsRead", "proc_open", "shell_exec"]) expect(mayAllow(`${write} in a.php`), write).toBe(true);

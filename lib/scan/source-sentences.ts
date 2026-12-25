@@ -5,6 +5,9 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** A route by its address, and a shared file with how many routes it runs for. */
 export const sayPlace = ({ route, file, covers }: SourceSummary["changingRoutes"][number]): string => (route === file ? `${route}, on ${count(covers ?? 0, "route")}` : route);
 
+/** The way from a route to a write: the functions that are called, one after the other. */
+export const sayWay = ({ write, by }: { write: string; by: string[] }): string => `The way to ${write.replace(/ in .*$/, "")}: ${by.join(", then ")}.`;
+
 export const sayPlaces = ({ covers, places }: { covers: number; places: string[] }): string => `${places.join(", ")}${covers > places.length ? ` and ${covers - places.length} more` : ""}`;
 
 /** What the checks for one framework did in a scan: its rules over the source, and its checks of the running target. */

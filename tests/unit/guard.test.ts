@@ -8,7 +8,7 @@ import { fitChanges } from "@/lib/engine/source-changes";
 import { readSource } from "@/lib/scan/source-routes";
 import { actionLabel, type SourceChange, sourceReason, visitorLabel } from "@/scanner-images/egress-proxy/guard";
 import { guardReason, visitorGuardReason } from "@/scanner-images/egress-proxy/identity";
-import { createEgressProxy, type ProxyLogEntry } from "@/scanner-images/egress-proxy/proxy";
+import { createEgressProxy, DENIED_HEADER, headerReason, type ProxyLogEntry, REASON_HEADER, shownReason } from "@/scanner-images/egress-proxy/proxy";
 import { ACCESS_SOURCE, createAccessApp } from "../fixtures/access-app.mjs";
 
 describe("action words in other languages", () => {
@@ -113,6 +113,25 @@ describe("the guard in front of a real application, for a visitor", () => {
       http.get({ host: "127.0.0.1", port: proxy, path: `http://127.0.0.1:${port}${address}`, headers: { host: `127.0.0.1:${port}`, "accept-encoding": "gzip" }, agent: false }, (res) => res.resume().on("end", () => resolve(res.statusCode ?? 0))).on("error", reject);
     });
 
+  const answer = (proxy: number, port: number, address: string) =>
+    new Promise<{ body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+      http
+        .get({ host: "127.0.0.1", port: proxy, path: `http://127.0.0.1:${port}${address}`, headers: { host: `127.0.0.1:${port}` }, agent: false }, (res) => {
+          let body = "";
+          res.setEncoding("utf8").on("data", (chunk: string) => (body += chunk)).on("end", () => resolve({ body, headers: res.headers }));
+        })
+        .on("error", reject);
+    });
+
+  it("says a reason in an answer without what the source names, and keeps every other reason whole", () => {
+    expect(shownReason("not opened: its source changes something ($model->save in frontend/controllers/OrderController.php)")).toBe("not opened: its source changes something; the log of the scan says where");
+    expect(shownReason("not opened: its source says that what is sent there leaves the application (mail() in common/Mailer.php)")).toBe("not opened: its source says that what is sent there leaves the application; the log of the scan says where");
+    expect(shownReason('not opened: its link says "Reset (all)"')).toBe('not opened: its link says "Reset (all)"');
+    expect(shownReason("method not allowed by this profile: POST")).toBe("method not allowed by this profile: POST");
+    expect(headerReason("a\r\nb: c \u00e9\u4e2d")).toBe("a??b: c ??");
+    expect(headerReason("x".repeat(900))).toHaveLength(600);
+  });
+
   it("opens every harmless link and none of the three that change something", async () => {
     for (const [file, text] of Object.entries(ACCESS_SOURCE)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -135,6 +154,18 @@ describe("the guard in front of a real application, for a visitor", () => {
     expect(log.filter((entry) => entry.decision === "deny").map((entry) => entry.reason)).toEqual([expect.stringContaining("db.insert(trials) in lib/offers.ts"), expect.stringContaining("Delete this note"), expect.stringContaining("Notiz löschen")]);
 
     expect([...encodings]).toEqual(["identity"]);
+
+    // The answer of a refusal names no file and no call of the source: a crawler reads those out of a text as links
+    // and asks the target for them. The whole reason is in the log, and in a header for our own steps.
+    const refusal = await answer(proxy, port, "/offers/welcome");
+    expect(refusal.body).toBe("Qaphela egress proxy: refused (not opened: its source changes something; the log of the scan says where)");
+    expect(refusal.body).not.toMatch(/lib\/offers|\.ts|db\.insert/);
+    expect(refusal.headers[DENIED_HEADER]).toBe("denied");
+    expect(refusal.headers[REASON_HEADER]).toBe("not opened: its source changes something (db.insert(trials) in lib/offers.ts)");
+    // A reason that the source has no part in is said as before, and a header carries one plain line whatever a link was called.
+    const named = await answer(proxy, port, "/n/8");
+    expect(named.body).toContain("Notiz l");
+    expect(named.headers[REASON_HEADER]).toMatch(/^not opened: its link says "Notiz l\?schen"$/);
 
     // What the source says goes before the probes that are let through by their address.
     const probe = "/wp-content/plugins/disable-comments/readme.txt";

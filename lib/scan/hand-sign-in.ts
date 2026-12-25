@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { scanIdentities, targets } from "@/db/schema";
-import { findBrowser, HandSignInError, signInByHand } from "@/lib/identities/browser";
+import { findBrowser, HandSignInError, openSignIn } from "@/lib/identities/browser";
 import { byContainer } from "@/lib/containment/verify";
 import { encryptSecret, identityContext, VaultError } from "@/lib/vault";
 import { runIdentityCheck } from "./identity-check";
@@ -14,8 +14,20 @@ class Cancelled extends Error {}
 /**
  * Open a window, let a person sign in, keep the session, then check it the way a scan would use it:
  * through the proxy. The outcome is written to the identity; never throws.
+ *
+ * The session is saved as soon as it is read. The end of the browser, which can take long on a busy
+ * computer, is waited for afterwards: its profile holds the session and is deleted before this returns.
  */
 export async function runHandSignIn(deps: ScanDeps, identityId: string): Promise<void> {
+  let tidied: Promise<void> = Promise.resolve();
+  try {
+    await signInAndCheck(deps, identityId, (one) => (tidied = one));
+  } finally {
+    await tidied;
+  }
+}
+
+async function signInAndCheck(deps: ScanDeps, identityId: string, opened: (tidied: Promise<void>) => void): Promise<void> {
   const { db, clock } = deps;
   const me = eq(scanIdentities.id, identityId);
   const [identity] = await db.update(scanIdentities).set({ handSignIn: "open" }).where(and(me, eq(scanIdentities.handSignIn, "asked"))).returning();
@@ -28,7 +40,7 @@ export async function runHandSignIn(deps: ScanDeps, identityId: string): Promise
     const browser = findBrowser();
     if (!browser) throw new HandSignInError("No Chrome or Edge was found on this computer. Install one, or set QAPHELA_BROWSER in .env to another Chromium.");
 
-    const session = await signInByHand({
+    const window = openSignIn({
       browser,
       origin,
       startUrl: origin + (identity.settings.loginPath ?? "/"),
@@ -44,6 +56,8 @@ export async function runHandSignIn(deps: ScanDeps, identityId: string): Promise
         }
       },
     });
+    opened(window.tidied);
+    const session = await window.session;
     // Only if it is still the same identity for the same address: it can have been edited meanwhile.
     const [kept] = await db
       .update(scanIdentities)

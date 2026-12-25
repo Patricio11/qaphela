@@ -112,35 +112,56 @@ export interface HandSignInOptions {
 
 const exited = (child: ChildProcess) => new Promise<void>((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : child.once("exit", () => resolve())));
 
-/** Open the window, wait for the person, and return what the browser sends to the target. */
-export async function signInByHand(options: HandSignInOptions): Promise<BrowserSession> {
-  const profile = await mkdtemp(path.join(tmpdir(), PROFILE_PREFIX));
-  const child = spawn(
-    options.browser,
-    [`--user-data-dir=${profile}`, "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-sync", ...(options.headless ? ["--headless=new"] : []), "--new-window", "about:blank"],
-    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-  );
-  const closed = new AbortController();
-  child.once("error", () => closed.abort(new HandSignInError("The browser could not be started.")));
-  child.once("exit", () => closed.abort(new HandSignInError(CLOSED)));
-  const gone = new Promise<never>((_, reject) => closed.signal.addEventListener("abort", () => reject(closed.signal.reason as Error), { once: true }));
-  gone.catch(() => {});
+/** What a window gives: the session as soon as it is read, and the moment the browser has ended and its profile is deleted. */
+export interface SignInWindow {
+  /** What the browser sends to the target. It does not wait for the browser to end. */
+  session: Promise<BrowserSession>;
+  /** Resolves when the browser has ended and its profile is gone. It never rejects. Wait for it before the program ends. */
+  tidied: Promise<void>;
+}
 
-  const headers: Record<string, string> = {};
-  let userAgent = "";
-  const pages = new Set<string>();
+/** How long a browser that was told to close is given before it is ended. */
+const CLOSE_WITHIN_MS = 5_000;
+
+/**
+ * Open the window, wait for the person, and give what the browser sends to the target.
+ *
+ * The two are apart because the end of a browser can take long: on a busy Windows computer a process that
+ * was told to close, and then ended, was seen to take up to a minute until the system reported it gone.
+ * What was read is not held back for that, and the profile is still deleted before `tidied` resolves.
+ */
+export function openSignIn(options: HandSignInOptions): SignInWindow {
+  let child: ChildProcess | null = null;
   let pipe: Pipe | null = null;
-  try {
+  let profile: string | null = null;
+
+  const read = async (): Promise<BrowserSession> => {
+    profile = await mkdtemp(path.join(tmpdir(), PROFILE_PREFIX));
+    const browser = spawn(
+      options.browser,
+      [`--user-data-dir=${profile}`, "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-sync", ...(options.headless ? ["--headless=new"] : []), "--new-window", "about:blank"],
+      { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+    );
+    child = browser;
+    const closed = new AbortController();
+    browser.once("error", () => closed.abort(new HandSignInError("The browser could not be started.")));
+    browser.once("exit", () => closed.abort(new HandSignInError(CLOSED)));
+    const gone = new Promise<never>((_, reject) => closed.signal.addEventListener("abort", () => reject(closed.signal.reason as Error), { once: true }));
+    gone.catch(() => {});
+
+    const headers: Record<string, string> = {};
+    let userAgent = "";
+    const pages = new Set<string>();
     const watch = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
     let firstPage: (session: string) => void = () => {};
     const first = new Promise<string>((resolve) => (firstPage = resolve));
-    pipe = new Pipe(child.stdio[3] as Writable, child.stdio[4] as Readable, ({ method, params = {}, sessionId }) => {
+    const channel = new Pipe(browser.stdio[3] as Writable, browser.stdio[4] as Readable, ({ method, params = {}, sessionId }) => {
       if (method === "Target.attachedToTarget") {
         // Every window and frame starts paused, so its first request is seen too.
         const session = params.sessionId as string;
         const isPage = (params.targetInfo as { type: string }).type === "page";
         if (isPage) pages.add(session);
-        const quiet = (name: string, values?: Record<string, unknown>) => pipe?.send(name, values, session).catch(() => {});
+        const quiet = (name: string, values?: Record<string, unknown>) => channel.send(name, values, session).catch(() => {});
         void quiet("Network.enable");
         void quiet("Target.setAutoAttach", watch);
         void quiet("Runtime.runIfWaitingForDebugger");
@@ -157,7 +178,7 @@ export async function signInByHand(options: HandSignInOptions): Promise<BrowserS
         if (agent && url.startsWith(`${options.origin}/`) && /^[\x20-\x7e]{1,400}$/.test(agent)) userAgent = agent;
       }
     });
-    const channel = pipe;
+    pipe = channel;
     await Promise.race([channel.send("Target.setAutoAttach", watch), gone]);
     const page = await Promise.race([first, gone]);
     await Promise.race([channel.send("Page.navigate", { url: options.startUrl }, page), gone]);
@@ -169,13 +190,23 @@ export async function signInByHand(options: HandSignInOptions): Promise<BrowserS
     const session: BrowserSession = { cookies: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; "), headers, ...(userAgent ? { userAgent } : {}) };
     if (!session.cookies && Object.keys(headers).length === 0) throw new HandSignInError("The browser holds no cookie and no token for this target, so there was nothing to keep. Finish signing in first.");
     return session;
-  } finally {
-    if (child.exitCode === null && pipe) void pipe.send("Browser.close").catch(() => {});
-    const timer = setTimeout(() => child.kill(), 5_000);
-    if (child.pid !== undefined) await exited(child);
-    clearTimeout(timer);
-    await removeProfile(profile);
-  }
+  };
+
+  const tidy = async (): Promise<void> => {
+    const browser = child as ChildProcess | null;
+    if (browser) {
+      if (browser.exitCode === null && pipe) void (pipe as Pipe).send("Browser.close").catch(() => {});
+      const timer = setTimeout(() => browser.kill(), CLOSE_WITHIN_MS);
+      if (browser.pid !== undefined) await exited(browser);
+      clearTimeout(timer);
+    }
+    if (profile) await removeProfile(profile);
+  };
+
+  const session = read();
+  // Whatever came of it: the browser is ended and the profile deleted. A failure of the reading is the caller's to hear, from `session`.
+  const tidied = session.then(tidy, tidy).catch(() => console.error("[sign-in] The browser window could not be tidied up."));
+  return { session, tidied };
 }
 
 /** The profile holds a signed-in session. The browser's helpers keep files open for a moment after it has closed. */

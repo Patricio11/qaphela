@@ -6,6 +6,7 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, type ServiceHandle, startService } from "@/lib/docker/run";
 import { placeChanges } from "@/lib/engine/source-changes";
 import { egressAllowlist, type Scope } from "@/lib/scope";
+import type { PortsFacts } from "@/scanner-images/egress-proxy/ports";
 import type { ActiveRules, SourceChange } from "@/scanner-images/egress-proxy/guard";
 import type { RoleFact } from "@/scanner-images/egress-proxy/roles";
 import type { IdentityConfig } from "@/scanner-images/egress-proxy/identity";
@@ -99,6 +100,8 @@ export interface EgressProxy {
   checkRecovery(): Promise<RecoveryFacts>;
   /** Run the payment checks as the buyer. The two secrets of the stand-in (the token for its record and the secret its messages are signed with) go to the proxy on its standard input and nowhere else. Rejects where the checks may not run. */
   checkPayment(secrets: { webhookSecret: string; controlToken: string }): Promise<PaymentFacts>;
+  /** Which of these ports of one registered host take a connection, and what the service there says. The proxy opens the connections itself, to that host and no other. */
+  checkPorts(host: string, ports: number[]): Promise<PortsFacts>;
   /** Open the raw TCP relays, or close them. They are closed unless a step has opened them. */
   relay(on: boolean): Promise<void>;
   /** For one step, allow only these of the profile's methods. Null: all of the profile's again. */
@@ -223,6 +226,7 @@ export async function startEgressProxy(
           case "session-facts":
           case "second-step":
           case "relay":
+          case "ports":
           case "methods":
           case "source-changes":
           case "identity":
@@ -369,6 +373,13 @@ export async function startEgressProxy(
     async checkPayment(secrets) {
       const reply = await ask("payment-facts:payment", { cmd: "payment-check", controlToken: secrets.controlToken, webhookSecret: secrets.webhookSecret }, PAYMENT_TIMEOUT_MS);
       if (reply.event !== "payment-facts" || !reply.ok) throw new Error(reply.event === "payment-facts" && !reply.ok ? reply.reason : "No answer.");
+      return reply.facts;
+    },
+    async checkPorts(host, ports) {
+      const id = randomUUID();
+      // A closed port answers at once. One that a firewall drops takes the whole wait, a few at a time.
+      const reply = await ask(`ports:${id}`, { cmd: "ports", id, host, ports }, 60_000 + ports.length * 400);
+      if (reply.event !== "ports" || !reply.ok) throw new Error(reply.event === "ports" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },
     async relay(on) {

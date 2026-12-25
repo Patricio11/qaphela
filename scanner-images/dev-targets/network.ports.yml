@@ -1,0 +1,15 @@
+# Publishes the planted services of network.compose.yml on this machine, for a whole scan of
+# http://localhost:4388/ from the dashboard. The ports must be free here.
+#
+#   docker compose -f scanner-images/dev-targets/network.compose.yml -f scanner-images/dev-targets/network.ports.yml up -d --wait
+services:
+  planted-web:
+    ports:
+      - "127.0.0.1:4388:80"
+      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:2222:2222"
+      - "127.0.0.1:21:21"
+      - "127.0.0.1:11211:11211"
+    networks:
+      - planted
+      - default

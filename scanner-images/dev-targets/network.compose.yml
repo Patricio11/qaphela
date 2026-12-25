@@ -1,0 +1,66 @@
+# Known-answer services for the network step (ROADMAP.md, Phase 8). Deliberately weak: never expose them.
+#
+# One host with a web page and, beside it, three planted services:
+#   6379  Redis without a password              -> network:no-password:redis (high)
+#   2222  an SSH server that names an old version -> network:old-ssh (medium, low confidence)
+#   21    a server that greets as FTP           -> network:plain-protocol (medium)
+# and one safe twin:
+#   11211 a port that is open and answers `version` with an error, as a service that is no open Memcached
+#                                                -> network:open-port only
+#
+# The three share the network namespace of `planted-web`, so they are one host. Nothing is published to
+# this machine here: a check reaches them on the network `qaphela-planted`.
+#
+#   docker compose -f scanner-images/dev-targets/network.compose.yml up -d --wait
+#   docker compose -f scanner-images/dev-targets/network.compose.yml down
+#
+# For a whole scan from the dashboard, add network.ports.yml, which publishes them on 127.0.0.1. That
+# needs the ports 6379, 2222, 21 and 11211 of this machine to be free.
+name: qaphela-planted-network
+services:
+  planted-web:
+    # node:24-alpine, the digest the egress proxy is built on.
+    image: node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http"), net = require("node:net");
+        http.createServer((q, s) => s.end("<!doctype html><title>Planted</title><p>A page with services beside it.</p>")).listen(80);
+        net.createServer((c) => { c.on("error", () => {}); c.write("SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2.13\r\n"); }).listen(2222);
+        net.createServer((c) => { c.on("error", () => {}); c.write("220 ProFTPD 1.3.5 Server (FTP) ready\r\n"); }).listen(21);
+        net.createServer((c) => { c.on("error", () => {}); c.on("data", () => c.write("ERROR\r\n")); }).listen(11211);
+    user: "0:0"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    networks:
+      - planted
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  planted-redis:
+    # redis:7.4-alpine, pinned by digest. No password, and protected mode off: that is the planted mistake.
+    image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--protected-mode", "no", "--save", "", "--appendonly", "no"]
+    network_mode: "service:planted-web"
+    # Its own unprivileged user, so the start script has nothing to drop.
+    user: "redis"
+    depends_on:
+      planted-web:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+networks:
+  planted:
+    name: qaphela-planted
+    internal: true

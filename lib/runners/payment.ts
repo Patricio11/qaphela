@@ -1,6 +1,6 @@
 import type { Answer } from "@/lib/engine/access";
 import { routeTemplate } from "@/lib/engine/fingerprint";
-import { paymentDrafts, type PaymentPage, paymentSigns, scriptsOf, shortHash } from "@/lib/engine/payment-page";
+import { elsewhereDrafts, type LooseHost, looseScripts, paymentDrafts, type PaymentPage, paymentSigns, scriptsOf, shortHash } from "@/lib/engine/payment-page";
 import type { ObservationDraft } from "@/lib/engine/types";
 
 /**
@@ -9,6 +9,9 @@ import type { ObservationDraft } from "@/lib/engine/types";
  * every load is known as such, and every script that the target serves itself is asked for once, so
  * that the next scan can say whether it changed. A script that another party serves is not asked for:
  * it is outside the scope, and the scan goes nowhere else.
+ *
+ * A page that was read and is no payment page is not asked for again: the scripts of another party
+ * that its HTML names without a hash are counted by party, for one finding each for the whole site.
  */
 
 /** Pages that are read to see whether they are payment pages. */
@@ -30,6 +33,8 @@ export interface PaymentInput {
 export interface PaymentResult {
   drafts: ObservationDraft[];
   pages: PaymentPage[];
+  /** The other parties whose scripts pages that are no payment pages load without a hash. */
+  loose: (LooseHost & { origin: string })[];
   /** Pages that were read, and requests that were sent. */
   read: number;
   requests: number;
@@ -68,13 +73,25 @@ export async function checkPaymentPages(input: PaymentInput): Promise<PaymentRes
   const pages: PaymentPage[] = [];
   const drafts: ObservationDraft[] = [];
   const hashes = new Map<string, string | null>();
+  // By the origin of the page and the party: a scope can hold more than one origin, and a finding stands at one.
+  const loose = new Map<string, { origin: string; host: string; scripts: Set<string>; pages: Set<string> }>();
   for (const candidate of candidates.slice(0, MOST_PAGES)) {
     requests++;
     const first = await input.ask(candidate.by, candidate.url);
     if (!ok(first) || !isHtml(first)) continue;
     read++;
     const signs = paymentSigns(candidate.url, first.body);
-    if (signs.why.length === 0) continue;
+    if (signs.why.length === 0) {
+      for (const script of looseScripts(candidate.url, first.body)) {
+        if (script.host === undefined || script.src === null) continue;
+        const origin = new URL(candidate.url).origin;
+        const host = loose.get(`${origin} ${script.host}`) ?? { origin, host: script.host, scripts: new Set<string>(), pages: new Set<string>() };
+        host.scripts.add(script.src);
+        host.pages.add(candidate.url);
+        loose.set(`${origin} ${script.host}`, host);
+      }
+      continue;
+    }
     if (pages.length >= MOST_LISTED) {
       notes.push(`More than ${MOST_LISTED} payment pages were found. ${candidate.url} and what came after it are not listed.`);
       break;
@@ -107,5 +124,7 @@ export async function checkPaymentPages(input: PaymentInput): Promise<PaymentRes
     const before = input.previous?.find((one) => one.as === page.as && routeTemplate(one.url) === route) ?? null;
     drafts.push(...paymentDrafts({ page, html: first.body, before, local: input.local }));
   }
-  return { drafts, pages, read, requests, notes };
+  const hosts = [...loose.values()].map((one) => ({ origin: one.origin, host: one.host, scripts: [...one.scripts].sort(), pages: [...one.pages].sort() }));
+  for (const origin of [...new Set(hosts.map((one) => one.origin))].sort()) drafts.push(...elsewhereDrafts(origin, hosts.filter((one) => one.origin === origin), read));
+  return { drafts, pages, loose: hosts, read, requests, notes };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Answer } from "@/lib/engine/access";
 import { HANDED_THE_CRAWL } from "@/lib/engine/diff";
 import { foundLines } from "@/lib/engine/impact";
-import { CHANGED_RULE, type PageScript, paymentDrafts, type PaymentPage, paymentSigns, PLAIN_RULE, plainForms, providerOf, sayScript, scriptChanges, scriptsOf, shortHash, UNPINNED_RULE } from "@/lib/engine/payment-page";
+import { CHANGED_RULE, ELSEWHERE_RULE, elsewhereDrafts, looseScripts, MOST_NAMED, ofTarget, type PageScript, paymentDrafts, type PaymentPage, paymentSigns, PLAIN_RULE, plainForms, providerOf, sayScript, scriptChanges, scriptsOf, shortHash, UNPINNED_RULE } from "@/lib/engine/payment-page";
 import { RETESTED_ALONE } from "@/lib/engine/retest";
 import { type Reported, sameWeakness } from "@/lib/engine/same-weakness";
 import { checkPaymentPages, MOST_LISTED, MOST_PAGES } from "@/lib/runners/payment";
@@ -148,7 +148,7 @@ function shop(mode: "first" | "released" = "first") {
     const found = pagesOf(state.mode)[at.pathname];
     return Promise.resolve(found ? { status: 200, contentType: found[0], body: found[1] } : { status: 404, contentType: "text/html", body: "" });
   };
-  const reached = ["/", "/about", "/checkout?step=1", "/checkout", "/checkout-safe", "/pay/1001", "/pay/1002"].map((path) => ({ url: `${ORIGIN}${path}`, by: null }));
+  const reached = ["/", "/about", "/contact", "/checkout?step=1", "/checkout", "/checkout-safe", "/pay/1001", "/pay/1002"].map((path) => ({ url: `${ORIGIN}${path}`, by: null }));
   return { ask, asked, reached, set: (next: "first" | "released") => void (state.mode = next) };
 }
 
@@ -160,7 +160,22 @@ describe("on the planted shop, asked the way a scan asks", () => {
     const sort = (list: typeof said) => [...list].sort((a, b) => `${a.path} ${a.rule}`.localeCompare(`${b.path} ${b.rule}`));
     expect(sort(said)).toEqual(sort(PLANTED_PAYMENT));
     expect(result.pages.map((page) => page.url).sort()).toEqual([`${ORIGIN}/checkout`, `${ORIGIN}/checkout-safe`, `${ORIGIN}/pay/1001`]);
-    expect(result.read).toBe(5);
+    expect(result.read).toBe(6);
+  });
+
+  it("a script of another party without a hash on a page that is no payment page is one finding for the site and that party", async () => {
+    const one = shop();
+    const result = await checkPaymentPages({ reached: one.reached, ask: one.ask, previous: null, local: true });
+    const [found, ...others] = result.drafts.filter((draft) => draft.ruleId === ELSEWHERE_RULE);
+    expect(others).toEqual([]);
+    expect(found).toMatchObject({ severity: "low", confidence: "high", category: "config", cwe: "CWE-829", location: { kind: "url", value: `${ORIGIN}/`, method: "GET", param: OTHER_HOST } });
+    expect(found?.title).toBe(`A page loads a script of ${OTHER_HOST} that it can change unseen`);
+    // The page with a hash, the page with a host of the shop's own, and the payment pages are not in it.
+    expect(found?.evidence).toEqual({ kind: "text", text: `GET ${ORIGIN}/about\n<script src="https://${OTHER_HOST}/tag.js"> without integrity` });
+    expect(result.loose).toEqual([{ origin: ORIGIN, host: OTHER_HOST, scripts: [`https://${OTHER_HOST}/tag.js`], pages: [`${ORIGIN}/about`] }]);
+    // The page that is no payment page is still asked for once, and the script of the other party never.
+    expect(one.asked.filter((url) => url === `${ORIGIN}/about`)).toHaveLength(1);
+    expect(one.asked.filter((url) => url === `${ORIGIN}/contact`)).toHaveLength(1);
   });
 
   it("only the target is asked: each payment page twice, each of its own scripts once, and no other party", async () => {
@@ -213,6 +228,60 @@ describe("on the planted shop, asked the way a scan asks", () => {
     const one = shop();
     await checkPaymentPages({ reached: [{ url: `${ORIGIN}/checkout`, by: "Member" }], ask: (who, url) => (as.push(who), one.ask(who, url)), previous: null, local: true });
     expect(new Set(as)).toEqual(new Set(["Member"]));
+  });
+});
+
+describe("a script of another party on pages that are no payment pages", () => {
+  const TAG = "https://cdn.other.example/tag.js";
+  const loads = (attributes = "") => `<p>News</p><script src="${TAG}"${attributes}></script>`;
+
+  it("counts without a hash, and not with one, from the target, or from a host under the target's name", () => {
+    expect(looseScripts(`${ORIGIN}/news`, loads()).map((one) => one.src)).toEqual([TAG]);
+    expect(looseScripts(`${ORIGIN}/news`, loads(' integrity="sha384-abc" crossorigin="anonymous"'))).toEqual([]);
+    expect(looseScripts(`${ORIGIN}/news`, '<script src="/static/app.js"></script><script>var a = 1;</script>')).toEqual([]);
+    expect(looseScripts("https://www.shop.test/news", '<script src="https://static.shop.test/app.js"></script><script src="https://shop.test.evil.example/app.js"></script>').map((one) => one.host)).toEqual(["shop.test.evil.example"]);
+    expect([ofTarget("static.shop.test", "www.shop.test"), ofTarget("shop.test", "shop.test:8443"), ofTarget("notshop.test", "shop.test"), ofTarget("cdn.example", "shop.test")]).toEqual([true, true, false, false]);
+  });
+
+  it("is one finding for a party however many pages load its scripts, and it stays the same finding when they change", () => {
+    const pages = Array.from({ length: 200 }, (_, at) => `${ORIGIN}/news/${at}`);
+    const [many, ...rest] = elsewhereDrafts(ORIGIN, [{ host: "cdn.other.example", scripts: [TAG, "https://cdn.other.example/b.js"], pages }], 240);
+    expect(rest).toEqual([]);
+    expect(many?.title).toBe("200 pages load 2 scripts of cdn.other.example that it can change unseen");
+    expect(many?.description).toContain("Of the 240 page(s) that were read, 200 that are no payment pages load scripts from cdn.other.example without a hash");
+    expect(many?.description).toContain(`and ${200 - MOST_NAMED} more`);
+    expect(many?.evidence.kind === "text" ? many.evidence.text.split("\n").filter((line) => line.startsWith("GET ")) : []).toHaveLength(MOST_NAMED);
+    const [fewer] = elsewhereDrafts(ORIGIN, [{ host: "cdn.other.example", scripts: [TAG], pages: pages.slice(0, 3) }], 40);
+    expect(fewer?.fingerprint).toBe(many?.fingerprint);
+  });
+
+  it("two parties are two findings, in the same order every time", () => {
+    const hosts = [{ host: "b.example", scripts: ["https://b.example/x.js"], pages: [`${ORIGIN}/a`] }, { host: "a.example", scripts: ["https://a.example/x.js"], pages: [`${ORIGIN}/a`] }];
+    const drafts = elsewhereDrafts(ORIGIN, hosts, 1);
+    expect(drafts.map((draft) => draft.location.kind === "url" && draft.location.param)).toEqual(["a.example", "b.example"]);
+    expect(new Set(drafts.map((draft) => draft.fingerprint)).size).toBe(2);
+    expect(elsewhereDrafts(ORIGIN, [], 5)).toEqual([]);
+  });
+
+  it("a payment page is left to its own rule, also where it loads the same script", async () => {
+    const one = shop();
+    const result = await checkPaymentPages({ reached: one.reached.filter((page) => !page.url.endsWith("/about")), ask: one.ask, previous: null, local: true });
+    expect(result.drafts.filter((draft) => draft.ruleId === ELSEWHERE_RULE)).toEqual([]);
+    expect(result.drafts.filter((draft) => draft.ruleId === UNPINNED_RULE).length).toBe(2);
+  });
+
+  it("ZAP's finding of the same on any page stands behind ours, and two parties never stand behind each other", () => {
+    const ours = (id: string, host: string): Reported => ({ id, location: { kind: "url", value: `${ORIGIN}/`, method: "GET", param: host }, rules: [{ tool: "payment-pages", ruleId: ELSEWHERE_RULE }], createdAt: 1, lastSeenAt: 1 });
+    const zap: Reported = { id: "zap", location: { kind: "url", value: `${ORIGIN}/about`, method: "GET" }, rules: [{ tool: "zap", ruleId: "zap:90003" }], createdAt: 1, lastSeenAt: 1 };
+    expect(sameWeakness([ours("a", "a.example"), ours("b", "b.example"), zap]).map((one) => [one.findingId, one.leaderId, one.weakness])).toEqual([["zap", "a", "script-not-pinned-elsewhere"], ["zap", "b", "script-not-pinned-elsewhere"]]);
+    // Without a finding of ours, ZAP's findings of two pages stay two.
+    expect(sameWeakness([zap, { ...zap, id: "zap-2", location: { kind: "url", value: `${ORIGIN}/contact`, method: "GET" } }])).toEqual([]);
+  });
+
+  it("says how it was found in its own words", () => {
+    const said = foundLines([{ tool: "payment-pages", ruleId: ELSEWHERE_RULE, identity: null }] as Parameters<typeof foundLines>[0], { verification: "unverified" }).join(" ");
+    expect(said).toContain("listed the scripts of other parties that a page names no hash of");
+    expect(said).not.toContain("payment pages that the crawl reached, twice");
   });
 });
 

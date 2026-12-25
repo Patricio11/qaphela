@@ -1,0 +1,160 @@
+import net from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { COMMON_PORTS, named, normaliseNetwork, portsFor, servesAnybody } from "@/lib/engine/normalisers/network";
+import { checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, shown } from "@/scanner-images/egress-proxy/ports";
+
+const facts = (...open: PortFact[]): PortsFacts => ({ host: "shop.example", asked: 60, open, silent: 0, leftOut: 0 });
+const port = (number: number, banner = "", hello: PortFact["hello"] = null): PortFact => ({ port: number, banner, hello });
+const there = { ownPorts: [443], local: false };
+
+describe("what listens beside the application, as findings", () => {
+  it("leaves the application's own port alone", () => {
+    expect(normaliseNetwork(facts(port(443)), there)).toEqual([]);
+  });
+
+  it("reports Redis that answers PING without a password, as seen and high", () => {
+    const [draft, ...rest] = normaliseNetwork(facts(port(6379, "", { kind: "redis", answer: "+PONG" })), there);
+    expect(rest).toEqual([]);
+    expect(draft).toMatchObject({ ruleId: "network:no-password:redis", category: "network", severity: "high", confidence: "high", cwe: "CWE-306", location: { kind: "host", value: "shop.example", port: 6379, protocol: "tcp" } });
+    expect(draft?.evidence).toEqual({ kind: "text", text: expect.stringContaining("Sent: PING\nAnswer: +PONG") });
+  });
+
+  it("and the safe twin: Redis that asks for a password is an open port and no more", () => {
+    const [draft] = normaliseNetwork(facts(port(6379, "", { kind: "redis", answer: "-NOAUTH Authentication required." })), there);
+    expect(draft).toMatchObject({ ruleId: "network:open-port", severity: "medium" });
+    expect(draft?.description).toContain("so it does ask who is there");
+  });
+
+  it("rates the Docker API without a password critical", () => {
+    const [draft] = normaliseNetwork(facts(port(2375, "", { kind: "docker", answer: 'HTTP/1.0 200 OK\\nContent-Type: application/json\\n\\n{"ApiVersion":"1.51"}' })), there);
+    expect(draft).toMatchObject({ ruleId: "network:no-password:docker", severity: "critical" });
+  });
+
+  it("reads an old SSH version from the banner, and says that it rests on the number", () => {
+    const [draft] = normaliseNetwork(facts(port(2222, "SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2.13")), there);
+    expect(draft).toMatchObject({ ruleId: "network:old-ssh", severity: "medium", confidence: "low", restsOn: "version" });
+    expect(draft?.title).toContain("OpenSSH 6.6");
+  });
+
+  it("and the safe twin: a current SSH server is an open port for managing the host, low", () => {
+    const [draft] = normaliseNetwork(facts(port(22, "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5")), there);
+    expect(draft).toMatchObject({ ruleId: "network:open-port", severity: "low" });
+    expect(draft?.title).toBe("Port 22 is open beside the application (SSH)");
+  });
+
+  it("reports a protocol in the clear: FTP by its banner with high confidence, Telnet by its port with low", () => {
+    const [ftp, telnet] = normaliseNetwork(facts(port(21, "220 ProFTPD Server (FTP) ready"), port(23, "...")), there);
+    expect(ftp).toMatchObject({ ruleId: "network:plain-protocol", severity: "medium", confidence: "high" });
+    expect(telnet).toMatchObject({ ruleId: "network:plain-protocol", confidence: "low" });
+    expect(telnet?.title).toContain("usually listens");
+  });
+
+  it("reports SSH protocol 1 as high", () => {
+    expect(normaliseNetwork(facts(port(22, "SSH-1.5-OpenSSH_3.4")), there)[0]).toMatchObject({ ruleId: "network:plain-protocol", severity: "high" });
+  });
+
+  it("says usually for a port whose service did not name itself", () => {
+    const [draft] = normaliseNetwork(facts(port(5432)), there);
+    expect(draft?.title).toBe("Port 5432 is open beside the application (usually PostgreSQL)");
+    expect(draft?.severityReasons.join(" ")).toContain("rests on the port number");
+  });
+
+  it("on this machine an open port is information, and says why; a service without a password stays high", () => {
+    const [redis, postgres] = normaliseNetwork(facts(port(5432), port(6379, "", { kind: "redis", answer: "+PONG" })), { ownPorts: [80], local: true }).sort((a, b) => a.ruleId.localeCompare(b.ruleId));
+    expect(redis).toMatchObject({ severity: "high" });
+    expect(postgres).toMatchObject({ severity: "info" });
+    expect(postgres?.severityReasons.join(" ")).toContain("same machine");
+  });
+
+  it("gives each port its own finding and the same port the same finding twice", () => {
+    const one = normaliseNetwork(facts(port(5432), port(3306)), there);
+    const again = normaliseNetwork(facts(port(5432)), there);
+    expect(new Set(one.map((draft) => draft.fingerprint)).size).toBe(2);
+    expect(again[0]?.fingerprint).toBe(one.find((draft) => draft.title.includes("5432"))?.fingerprint);
+  });
+
+  it("knows a service by what it says", () => {
+    expect(named("SSH-2.0-dropbear_2022.83")).toMatchObject({ name: "SSH", version: "dropbear_2022.83" });
+    expect(named("220 mail.example ESMTP Postfix")).toMatchObject({ name: "SMTP" });
+    expect(named("hello")).toBeNull();
+    expect(servesAnybody("memcached", "VERSION 1.6.21")).toBe(true);
+    expect(servesAnybody("memcached", "ERROR")).toBe(false);
+    expect(servesAnybody("elasticsearch", "HTTP/1.0 401 Unauthorized")).toBe(false);
+  });
+
+  it("asks more ports on Deep, each once", () => {
+    expect(new Set(COMMON_PORTS).size).toBe(COMMON_PORTS.length);
+    const deep = portsFor("deep");
+    expect(deep.length).toBeGreaterThan(1024);
+    expect(deep.length).toBeLessThanOrEqual(MOST_PORTS);
+    expect(new Set(deep).size).toBe(deep.length);
+    expect(portsFor("standard")).toEqual(COMMON_PORTS);
+  });
+});
+
+describe("the port check of the proxy", () => {
+  const servers: net.Server[] = [];
+  const got: string[] = [];
+  const listen = (onClient: (socket: net.Socket) => void) =>
+    new Promise<number>((resolve) => {
+      const server = net.createServer((socket) => {
+        socket.on("error", () => {});
+        onClient(socket);
+      });
+      servers.push(server);
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as net.AddressInfo).port));
+    });
+  let ssh = 0;
+  let quiet = 0;
+  let redis = 0;
+  let closed = 0;
+
+  beforeAll(async () => {
+    ssh = await listen((socket) => socket.write("SSH-2.0-OpenSSH_6.6.1\r\n"));
+    quiet = await listen(() => {});
+    redis = await listen((socket) => socket.on("data", (chunk) => (got.push(chunk.toString()), socket.write("+PONG\r\n"))));
+    closed = await listen(() => {});
+    await new Promise<void>((resolve) => servers.pop()?.close(() => resolve()));
+  });
+  afterAll(() => Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve)))));
+
+  const run = (ports: number[], over: Partial<Parameters<typeof checkPorts>[0]> = {}) => checkPorts({ host: "shop.example", upstreamHost: "127.0.0.1", ports, pace: () => 0, take: () => true, connectMs: 500, bannerMs: 300, ...over });
+
+  it("finds what is open, reads what a service says, and sends nothing to a port it has no line for", async () => {
+    const result = await run([ssh, quiet, closed]);
+    expect(result.asked).toBe(3);
+    expect(result.open).toEqual([{ port: ssh, banner: "SSH-2.0-OpenSSH_6.6.1", hello: null }, { port: quiet, banner: "", hello: null }].sort((a, b) => a.port - b.port));
+    expect(result.host).toBe("shop.example");
+  });
+
+  it("sends its one line only to the port where that service is expected", async () => {
+    // The stand-in listens on a port of its own, so the line is sent to it through a connection that is named 6379.
+    const result = await run([6379], { connect: () => net.connect(redis, "127.0.0.1") });
+    expect(result.open).toEqual([{ port: 6379, banner: "", hello: { kind: "redis", answer: "+PONG" } }]);
+    expect(got).toEqual([HELLOS[6379]?.send]);
+  });
+
+  it("connects to the address it was given and to no other, whatever the ports are", async () => {
+    const hosts = new Set<string>();
+    await run([ssh, closed, 6379], { connect: (p, h) => (hosts.add(h), net.connect(p === 6379 ? closed : p, "127.0.0.1")) });
+    expect([...hosts]).toEqual(["127.0.0.1"]);
+  });
+
+  it("stops at the budget of the scan and counts what it left out", async () => {
+    let left = 1;
+    const result = await run([ssh, quiet, closed], { take: () => left-- > 0 });
+    expect(result.asked).toBe(1);
+    expect(result.leftOut).toBe(2);
+  });
+
+  it("takes a list of ports only when every one is a port, and each once", () => {
+    expect(portList([443, 22, 22])).toEqual([22, 443]);
+    for (const bad of [[], [0], [65536], [1.5], ["22"], "22", null, Array.from({ length: MOST_PORTS + 1 }, (_, at) => at + 1)]) expect(portList(bad)).toBeNull();
+  });
+
+  it("shows what a service said as text a person can read", () => {
+    expect(shown(Buffer.from("SSH-2.0-x\r\n"))).toBe("SSH-2.0-x");
+    expect(shown(Buffer.from([0xff, 0xfb, 0x01, 0x41]))).toBe("...A");
+    expect(shown(Buffer.from("a".repeat(900))).length).toBe(200);
+  });
+});
