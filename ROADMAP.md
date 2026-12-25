@@ -1244,16 +1244,16 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 
 - [x] **Yii 2: an action that no filter stands before.** The comparison that Next.js and Laravel have, for
       `behaviors()`, modules and the filters of the configuration.
-      *(Built 2026-12-21, not yet approved. `lib/engine/yii-gap.ts`, the step `routes`. Seven planted actions
+      *(Built 2026-12-21, approved 2026-12-25. `lib/engine/yii-gap.ts`, the step `routes`. Seven planted actions
       with safe twins, `tests/fixtures/yii-gap-repo.mjs`. Run on real source 2026-12-21, which repaired three
       mistakes of the rule.)*
 - [x] **Five small reads:** the password as HTTP Basic, a token in the address that opens a page alone, a
       redirect from https to http, an inner name in a response header, a log left behind.
-      *(Built 2026-12-21, not yet approved. `tests/e2e/pentest-report-checks.spec.ts` and, for the redirect,
+      *(Built 2026-12-21, approved 2026-12-25. `tests/e2e/pentest-report-checks.spec.ts` and, for the redirect,
       `pentest-redirect.spec.ts`. A scan of a real local copy added the empty log as a finding of its own.)*
 - [x] **Ask for what the source rules report,** as a visitor, where the route only reads, so that a finding of
       the source is confirmed on the running target.
-      *(Built 2026-12-21, not yet approved. The step `route-visitor` on Standard and Deep,
+      *(Built 2026-12-21, approved 2026-12-25. The step `route-visitor` on Standard and Deep,
       `lib/runners/route-visitor.ts`, for what the rules of Yii 2, Laravel and a Next.js middleware report. One
       GET as a visitor, then two controls: an address beside it that does not exist, and a page that a check
       does stand before. Refused there and open here is a verified finding, which stands in front of the finding
@@ -1263,7 +1263,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 - [x] **What a handler must do itself where no filter can stand:** a message of a payment provider or a bank
       that is written down without a proof of who sent it, a signature compared with an operator, and a page
       that prints what the server knows of itself.
-      *(Built 2026-12-21, not yet approved. `lib/engine/notify-gap.ts`, in the step `routes`, for Yii 2 and
+      *(Built 2026-12-21, approved 2026-12-25. `lib/engine/notify-gap.ts`, in the step `routes`, for Yii 2 and
       Laravel: `routes:notification-without-proof`, `routes:proof-compared-loosely`,
       `routes:debug-output-open`. Read from the source of a local payment system and written without a name of
       it. The same reading repaired a fourth mistake of the Yii rule and made one finding of a method that many
@@ -1272,7 +1272,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       by a command where it is too long for its settings, the first probe says when the proxy and not the
       target kept it back, and the Yii reader no longer counts a form as saved on a GET because another
       class with its own `load()` is named in the same file, nor a change of the caller's own session.
-      *(Built 2026-12-22, not yet approved. `placeChanges` in `lib/engine/source-changes.ts`, the command
+      *(Built 2026-12-22, approved 2026-12-25. `placeChanges` in `lib/engine/source-changes.ts`, the command
       `source-changes` of the proxy, `refusedSentence` in `lib/scan/tools/httpx.ts`, `prepare` and `special`
       in `lib/engine/yii-changes.ts`. On a real local source: 1,975 of 2,155 routes were refused and the
       scan stopped at its first probe; with one allowance by a person 1,008 are refused and the sign-in
@@ -1309,7 +1309,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       permission of an existing account; load tests and password guessing; everything outside the scope.
       **Order:** the proof of ownership (done, see Phase 11), then level 2 proven on a planted app, then
       level 3, then Rule 7 and the documents rewritten.
-      *(Level 2 built 2026-12-22, not yet approved. The yes: `lib/targets/active.ts` and the panel
+      *(Level 2 built 2026-12-22, approved 2026-12-25. The yes: `lib/targets/active.ts` and the panel
       "Signed-in attack requests" on the page of a target. The proxy: `activeSignedIn` in its settings
       opens the listeners of the identities for what the profile sends, and `activeRefusal` in
       `scanner-images/egress-proxy/guard.ts` holds the addresses that stay shut. ZAP sends the forms and
@@ -1326,7 +1326,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       204 signed-in POSTs to `/notes/find` and 210 to `/profile/update`, and none to `/account/delete`,
       `/payments/new`, `/messages/send`, `/account/password` or `/logout`; the session lasted the whole
       scan. Without the yes, the same scan: no signed-in POST at all, and no High finding.
-      **Three of the limits repaired, 2026-12-22, not yet approved.** (1) Two lists for one target, in
+      **Three of the limits repaired, 2026-12-22, approved 2026-12-25.** (1) Two lists for one target, in
       the same panel: paths that no attack request goes to, and paths that may be sent to although the
       list of names or the source holds them back (`activeRules` of a target,
       `lib/targets/active-rules.ts`, audited as `target.active_rules_changed`). What by its name signs
@@ -1358,7 +1358,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       `BrowserSession`), and else `Qaphela` (image `0.31.0`). An identity that was signed in by hand
       before this has to be signed in once more, so that the name is kept. **Not done:** the User-Agent
       rules of ZAP now test nothing when signed in.
-      **A GET that ends the session is a finding, built 2026-12-22, not yet approved.** On the same
+      **A GET that ends the session is a finding, built 2026-12-22, approved 2026-12-25.** On the same
       target an address that only sets the language (`/site/setlanguage`) ended the session when a
       crawler opened it, and all that Qaphela said was a line in the log. Now the session step tests
       it (`getsThatEnd` in `scanner-images/egress-proxy/session-check.ts`): with a sign-in made for
@@ -1379,7 +1379,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       check reports
       one such address; a session that Qaphela cannot make again is not tested.
       `docs/completed/PHASE_6_PROGRESS.md` has the bounds.
-      **Added after it, 2026-12-22, not yet approved:** the same name keeps a signed-in attack request
+      **Added after it, 2026-12-22, approved 2026-12-25:** the same name keeps a signed-in attack request
       away too (`activeRefusal`, reason `ACTIVE_PREFERENCE_REASON`, image `0.33.0`), unless a person
       opens the path by name. The check above only held reads, so on a target whose language is set
       by a POST the attack strings of ZAP still reached it. **Still not done:** what was seen on the
@@ -1656,7 +1656,7 @@ report, in either theme, on a laptop and a phone, with no dead end. **Part A gat
       proof for targets"**, off by default. When it is on, a target must prove ownership (a DNS TXT
       record or a token file under `/.well-known/`) before it can be scanned. When it is off,
       registering the target is the authorisation, as in Part A. Changing the switch is audited.
-      *(Built 2026-12-22, before the rest of this phase, not yet approved. `lib/ownership/proof.ts` and
+      *(Built 2026-12-22, before the rest of this phase, approved 2026-12-25. `lib/ownership/proof.ts` and
       `check.ts`, the panel "Ownership" on the page of a target, the switch on Settings, the table
       `platform_settings`. Decided with the owner on 2026-12-22: the proof is asked of a private
       address too, and only this computer itself and a named container are left out; it is asked for

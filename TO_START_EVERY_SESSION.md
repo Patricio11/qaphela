@@ -256,11 +256,11 @@ login screen until Phase 11.
   `lib/engine/payment-callbacks.ts`, `payment-amount.ts`, `payment-return.ts`, `payment-race.ts`,
   `payment-whose.ts`). One scan finds all eleven planted cases of `tests/fixtures/pay-app.mjs` and none on its
   fixed copy (`tests/e2e/phase6b-payment-checks.spec.ts`). The proxy's image is `qaphela/egress-proxy:0.28.0`.
-  Built 2026-12-22, not yet approved: a long list of the routes of the source that change something reaches the
+  Built 2026-12-22, approved 2026-12-25: a long list of the routes of the source that change something reaches the
   proxy by a command after it listens, not in its settings, which hold only about 80 KB (`placeChanges` in
   `lib/engine/source-changes.ts`, the command `source-changes` in `scanner-images/egress-proxy/proxy.ts`). Until
   the list has come the proxy opens no address, and the scan stops if the proxy counts fewer routes than were sent.
-  Built 2026-12-21, not yet approved, after a penetration test report of a payment system was read (the report
+  Built 2026-12-21, approved 2026-12-25, after a penetration test report of a payment system was read (the report
   is confidential, is ignored by git, and nothing of it may be copied into code, fixtures or documents): the
   step `routes` also compares the actions of a Yii 2 application with the filters before each
   (`lib/engine/yii-gap.ts`, the rule `routes:yii-action-without-access-check`, read through `yiiGuarded` in
@@ -271,7 +271,7 @@ login screen until Phase 11.
   for one with nothing in it). Fixtures:
   `tests/fixtures/yii-gap-repo.mjs`, and the options `pentest` of `header-app.mjs` and `log` of
   `config-app.mjs`. Proof on containers: `tests/e2e/pentest-report-checks.spec.ts`. Built 2026-12-21 after
-  that, not yet approved and with unit tests only: the step `route-visitor` asks the running target, as a
+  that, approved 2026-12-25 and with unit tests only: the step `route-visitor` asks the running target, as a
   visitor and with two controls, for the routes that the source rules report and that only read
   (`lib/runners/route-visitor.ts`, the rule `route-visitor:opens-without-sign-in`); and the step `routes` also
   reads, for the handlers that nothing stands before, what must stand in its place (`lib/engine/notify-gap.ts`:
@@ -282,14 +282,14 @@ login screen until Phase 11.
   findings of the three new rules, for a person to judge), and
   the project "Callpay (local)" was scanned by its address, signed out. It has no identity and no source folder
   yet, so nothing that needs a sign-in has run there. `docs/completed/PHASE_6_COMPLETE.md` has the bounds of each.
-  Built 2026-12-22 on the branch `pentest-limits`, not yet approved: a GET that is no sign-out and ends
+  Built 2026-12-22 on the branch `pentest-limits`, approved 2026-12-25: a GET that is no sign-out and ends
   the session is a finding of the session step (`session:get-terminates-session`,
   `getsThatEnd` in `scanner-images/egress-proxy/session-check.ts`). Signed in, a scan does not open an address
   that by its name sets a language or a preference (`setsPreference` in `guard.ts`), nor one after which
   the session was found ended: the session check opens each once, with a sign-in of its own. The proxy's
   image is `qaphela/egress-proxy:0.32.0`. "6C, a GET that ends the session" in
   `docs/completed/PHASE_6_PROGRESS.md` has the rules and the bounds.
-  Built 2026-12-23 on the branch `pentest-limits`, not yet approved: record-level ownership without a
+  Built 2026-12-23 on the branch `pentest-limits`, approved 2026-12-25: record-level ownership without a
   profile text, and sequential identifiers. A real detail endpoint (a payout, a transaction, an order)
   returns record fields without repeating the owner's email or organisation name, so a marker never
   reaches it and the record comparison ran zero checks on it. The engine now works the owner out from the
