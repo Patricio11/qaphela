@@ -14,7 +14,7 @@ import { createScan, requestCancel, ScanRequestError } from "@/lib/scan/run-scan
 
 const Id = z.uuid();
 const Digest = z.string().regex(/^[0-9a-f]{64}$/);
-const Approval = z.object({ plan: Digest, fingerprint: Digest, noRealData: z.boolean(), approved: z.boolean() });
+const Approval = z.object({ plan: Digest, fingerprint: Digest, noRealData: z.boolean(), approved: z.boolean(), uncontained: z.boolean().optional() });
 
 /** Start a scan of a registered target. `approval`: the person's yes to the changes of this one scan. Only a target id is accepted: a typed URL can never be scanned (Rule 1). */
 export async function startScanAction(targetId: string, approval?: ApprovalInput): Promise<ActionResult<{ scanId: string }>> {

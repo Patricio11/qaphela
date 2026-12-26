@@ -37,6 +37,8 @@ export interface NotTestedInput {
   /** The target was marked as holding only test data, and a person approved the changes of this scan. */
   disposable: boolean;
   approved: boolean;
+  /** Level 3: the changes were approved for a test system outside Docker, where no containment was checked. */
+  uncontained?: boolean;
   /** The tools that other profiles run and this one does not, by their titles. */
   notInProfile: string[];
   /** The access table of the scan. Empty: it made none. */
@@ -111,6 +113,8 @@ export function notTested(input: NotTestedInput): NotTestedGroup[] {
   }
 
   // Tests that change the target.
+  if (input.uncontained)
+    out.push(group("uncontained", "Whether anything left the test system", "The changes of this scan ran on a test system outside Docker, as a person declared it. Qaphela did not check its containment, so it does not know whether a test caused a message to a person or a call to another system. The recovery of a password and the templates that change a target did not run there: they run only in a checked container.", [], null));
   if (input.kind === "scan" && !(input.disposable && input.approved))
     out.push(group("changes", "No test that changes something", input.disposable ? "The target is marked as holding only test data, but nobody approved the changes of this scan. So the write tests, the recovery of a password and the payment checks did not run." : "The target is not marked as holding only test data. So no record was made, changed or deleted to test who may do that, no password was recovered and no payment was made.", [], null));
 

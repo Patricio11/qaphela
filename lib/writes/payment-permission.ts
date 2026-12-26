@@ -2,7 +2,7 @@ import type { ScanConfig, TargetSnapshot } from "@/db/schema";
 import { inScope } from "@/lib/scope";
 import { type PaymentFlowConfig, paymentPaths, paymentProblem } from "@/scanner-images/egress-proxy/payment-rules";
 import { isContainerName } from "@/scanner-images/egress-proxy/recipes";
-import { canonical, disposableProblem, targetProblem, type WriteTarget } from "./permission";
+import { canonical, disposableProblem, isOutside, targetProblem, type WriteTarget } from "./permission";
 
 /**
  * May the payment checks run on this target (ROADMAP.md, Phase 6B)? The rule comes first: no real money
@@ -16,12 +16,21 @@ import { canonical, disposableProblem, targetProblem, type WriteTarget } from ".
  *     provider cannot be a real one, whatever its settings say.
  *
  * A setting called "sandbox" or "test mode" is no part of this, and is never asked for. Pure.
+ *
+ * Level 3 (ROADMAP 6C) is the one other way: a target that a person declared a test system outside Docker.
+ * There nothing of the containment can be checked, and the page says so. What still holds: the stand-in is
+ * on this computer or on a private network address, where no real provider is, the test card is sent to the
+ * stand-in and to nothing else, and no forged message is sent before an honest payment went through the
+ * stand-in. A target that is set to a real provider therefore fails that first payment, and the checks stop.
  */
 
 export const NOT_A_CONTAINER = "The payment checks run only on a target that is a container, reached by the name of that container. Name the container of the target, and enter its address as http://, that name and a port.";
 export const ONLY_DISPOSABLE = "The payment checks run only on a disposable target.";
 
 /** Is the target reached by the name of its container, and by nothing else? */
+/** Where the payment checks may run: in a container, or on a declared test system outside Docker. Null: here. */
+export const placeProblem = (target: Pick<WriteTarget, "baseUrl" | "scope" | "containerName" | "uncontainedAt">): string | null => (isOutside(target) ? null : containerProblem(target));
+
 export function containerProblem(target: Pick<WriteTarget, "baseUrl" | "scope" | "containerName">): string | null {
   if (!target.containerName || !URL.canParse(target.baseUrl)) return NOT_A_CONTAINER;
   const hosts = [new URL(target.baseUrl).hostname, ...target.scope.origins.map((origin) => origin.host)];
@@ -38,9 +47,10 @@ export interface KnownIdentity {
 export function paymentProblemOn(target: WriteTarget, config: PaymentFlowConfig, identities: readonly KnownIdentity[]): string | null {
   const closed = disposableProblem(target);
   if (closed) return `${closed} ${ONLY_DISPOSABLE}`;
-  const shape = paymentProblem(config);
+  const outside = isOutside(target);
+  const shape = paymentProblem(config, { outside });
   if (shape) return shape;
-  const loose = containerProblem(target);
+  const loose = placeProblem(target);
   if (loose) return loose;
   const { origin, hostname } = new URL(target.baseUrl);
   const provider = new URL(config.provider);
@@ -86,5 +96,6 @@ export function paymentRefusal(
   if (!paymentFlow) return "No payment check was confirmed when the scan was queued.";
   if (!queued.config.approval) return "Nobody approved the payment checks for this scan.";
   if (!now.confirmed || canonical(now.confirmed) !== canonical(paymentFlow)) return "The settings of the payment checks were changed or removed after the scan was queued.";
-  return paymentProblemOn(now.target, paymentFlow, now.identities) ?? standInProblem(paymentFlow, now.route);
+  // Outside a container Docker knows nothing of the stand-in: where it is was checked by its address, and the proxy checks that again.
+  return paymentProblemOn(now.target, paymentFlow, now.identities) ?? (isOutside(now.target) ? null : standInProblem(paymentFlow, now.route));
 }

@@ -16,6 +16,8 @@ export interface WriteTarget {
   disposableConfirmedAt: Date | null;
   /** The container that the target is. Then its name is an address too, and Docker says where that is. */
   containerName?: string | null;
+  /** Level 3: when a person declared it a test system outside Docker. Then it need not be on this computer. */
+  uncontainedAt?: Date | null;
 }
 
 export const NOT_DISPOSABLE = "The target is not marked as disposable.";
@@ -27,8 +29,18 @@ export const isLocalTarget = (target: Pick<WriteTarget, "baseUrl" | "scope" | "c
 /** Why nothing may be changed on this target, or null. */
 export function disposableProblem(target: WriteTarget): string | null {
   if (!target.disposableConfirmedAt) return NOT_DISPOSABLE;
-  return isLocalTarget(target) ? null : NOT_LOCAL;
+  return isLocalTarget(target) || target.uncontainedAt ? null : NOT_LOCAL;
 }
+
+/**
+ * Level 3 (ROADMAP 6C): is this a target whose changes run outside a container that Qaphela can check? Yes
+ * where a person declared it a test system and it is not reached by the name of a container. A target that
+ * is a container keeps every rule of a container, whatever was declared.
+ */
+export const isOutside = (target: Pick<WriteTarget, "baseUrl" | "scope" | "containerName" | "uncontainedAt">): boolean => {
+  if (!target.uncontainedAt || !URL.canParse(target.baseUrl)) return false;
+  return !(Boolean(target.containerName) && [new URL(target.baseUrl).hostname, ...target.scope.origins.map((origin) => origin.host)].every((host) => isContainerName(host)));
+};
 
 /** What is wrong with a recipe on this target: its shape, what is never done, and the scope. */
 export function recipeProblemOn(target: Pick<WriteTarget, "baseUrl" | "scope">, recipe: WriteRecipe): string | null {
@@ -64,8 +76,9 @@ export type WritePermission = { ok: true; writes: WriteConfig & { origin: string
 export function targetProblem(snapshot: TargetSnapshot, target: WriteTarget | null): string | null {
   if (!snapshot.disposable) return "The target was not marked as disposable when the scan was queued.";
   if (!target) return "The target has been removed.";
-  const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt) });
+  const problem = disposableProblem(target) ?? disposableProblem({ ...snapshot, disposableConfirmedAt: new Date(snapshot.disposable.confirmedAt), uncontainedAt: snapshot.uncontained ? new Date(snapshot.uncontained.at) : null });
   if (problem) return problem;
+  if ((target.uncontainedAt?.toISOString() ?? null) !== (snapshot.uncontained?.at ?? null)) return "The declaration that this is a test system outside Docker was changed after the scan was queued.";
   if (target.disposableConfirmedAt?.toISOString() !== snapshot.disposable.confirmedAt) return "The disposable setting was changed after the scan was queued.";
   if ((target.containerName ?? undefined) !== snapshot.containerName) return "The container of the target was changed after the scan was queued.";
   return target.baseUrl !== snapshot.baseUrl || canonical(target.scope) !== canonical(snapshot.scope) ? "The address or the scope of the target was changed after the scan was queued." : null;
@@ -95,5 +108,5 @@ export function writePermission(queued: { snapshot: TargetSnapshot; config: Scan
     const bad = recipeProblemOn(target, recipe);
     if (bad) return no(`The recipe "${recipe.name}" cannot be used. ${bad}`);
   }
-  return { ok: true, writes: { recipes, maxWrites: writesFor(recipes.length), origin: new URL(target.baseUrl).origin } };
+  return { ok: true, writes: { recipes, maxWrites: writesFor(recipes.length), origin: new URL(target.baseUrl).origin, ...(isOutside(target) ? { outside: true as const } : {}) } };
 }

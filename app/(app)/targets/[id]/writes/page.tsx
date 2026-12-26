@@ -16,8 +16,8 @@ import { systemClock } from "@/lib/clock";
 import { paymentContainmentProblem } from "@/lib/containment/approval";
 import { paymentRow } from "@/lib/writes/payment";
 import { EMPTY_PAYMENT, paymentInputOf } from "@/lib/writes/payment-input";
-import { containerProblem, paymentProblemOn } from "@/lib/writes/payment-permission";
-import { disposableProblem, recoveryProblemOn } from "@/lib/writes/permission";
+import { paymentProblemOn, placeProblem } from "@/lib/writes/payment-permission";
+import { disposableProblem, isOutside, recoveryProblemOn } from "@/lib/writes/permission";
 import { paymentTests } from "@/scanner-images/egress-proxy/payment-rules";
 import { waitedMinutes } from "@/scanner-images/egress-proxy/recovery-rules";
 import { recoveryRow } from "@/lib/writes/recovery";
@@ -73,9 +73,9 @@ export default async function WritesPage({ params }: { params: Promise<{ id: str
   const recoveryProblem = recovery ? recoveryProblemOn(target, recovery.settings, identities.flatMap((one) => one.settings.username ?? [])) : null;
   // Why the payment checks cannot be set up here at all, what is wrong with the saved settings, and what a scan started now would say of the containment.
   const buyers = identities.filter((one) => one.enabled);
-  const noPayment = closed ?? containerProblem(target);
+  const noPayment = closed ?? placeProblem(target);
   const paymentProblem = payment && !noPayment ? paymentProblemOn(target, payment.settings, identities) : null;
-  const paymentWaits = payment && !noPayment && !paymentProblem ? paymentContainmentProblem(payment.settings, target.containerName, target.containment, systemClock.now()) : null;
+  const paymentWaits = payment && !noPayment && !paymentProblem && !isOutside(target) ? paymentContainmentProblem(payment.settings, target.containerName, target.containment, systemClock.now()) : null;
   const labelOf = (identity: string | undefined) => identities.find((one) => one.id === identity)?.label ?? "an identity that is gone";
 
   return (

@@ -193,7 +193,15 @@ export default async function ScanPage({ params }: { params: Promise<{ id: strin
               <>
                 <dt className="text-ink-3">Changes</dt>
                 <dd>
-                  Approved for this {scan.kind === "retest" ? "retest" : "scan"} by {approvedBy ?? "a user who is no longer here"}, <LocalTime iso={scan.config.approval.at} />, for the container <span className="font-mono text-[13px]">{scan.config.approval.container}</span>. The log of the first step
+                  Approved for this {scan.kind === "retest" ? "retest" : "scan"} by {approvedBy ?? "a user who is no longer here"}, <LocalTime iso={scan.config.approval.at} />,{" "}
+                  {scan.config.approval.uncontained ? (
+                    <span className="font-medium text-sev-high">for a test system outside Docker, whose containment was not checked</span>
+                  ) : (
+                    <>
+                      for the container <span className="font-mono text-[13px]">{scan.config.approval.container}</span>
+                    </>
+                  )}
+                  . The log of the first step
                   has what was checked before anything was changed.
                   {scan.config.changeTemplates?.length ? (
                     <>

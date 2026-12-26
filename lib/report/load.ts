@@ -62,6 +62,7 @@ export async function loadScanReport(db: Db, clock: Clock, scanId: string): Prom
     activeSignedIn: scan.config.activeSignedIn === true,
     disposable: scan.targetSnapshot?.disposable !== undefined,
     approved: scan.config.approval !== undefined,
+    uncontained: scan.config.approval?.uncontained === true,
     notInProfile: scan.profile ? TOOLS.filter((tool) => !tool.profiles.includes(scan.profile!)).map((tool) => tool.title("deep")) : [],
     access: access.map((one) => ({ route: one.route, cells: one.cells.map((cell) => ({ label: cell.label, outcome: cell.outcome, detail: cell.detail })) })),
     accessNotes: notes.map((one) => one.line),

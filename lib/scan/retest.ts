@@ -21,7 +21,7 @@ import { guardReason } from "@/scanner-images/egress-proxy/identity";
 import { seenBy } from "./diff";
 import { budgetFor } from "./budget";
 import { stepsFor } from "./plan";
-import { ownershipProblem } from "@/lib/ownership/check";
+import { ownershipProblem, ownershipProblemOutside } from "@/lib/ownership/check";
 import { NOT_PROVEN } from "@/lib/ownership/proof";
 import { ScanRequestError } from "./run-scan";
 import { planSteps } from "./steps";
@@ -117,6 +117,9 @@ export async function createRetest(db: Db, clock: Clock, input: { findingId: str
   // A yes is read only where it is needed: a retest that reads carries no approval, whatever was sent with it.
   const approved = changing && input.approval ? approve(input.approval, { at: clock.now(), by: input.userId, plan: await changePlanOf(db, target), containment: target.containment }) : null;
   if (approved && !approved.ok) throw new ScanRequestError(approved.error);
+  // Level 3: before anything is changed outside a container, the target is proven to be the person's own.
+  const notOwn = approved?.ok && approved.value.uncontained ? await ownershipProblemOutside(db, clock, target) : null;
+  if (notOwn) throw new ScanRequestError(NOT_PROVEN(new URL(target.baseUrl).host, notOwn));
   const signedIn = identities.filter((identity) => plan.signIn.includes(identity.label));
 
   // The crawl also starts from the address of the finding, when the scope has it and it does not look like it changes something.
@@ -129,7 +132,7 @@ export async function createRetest(db: Db, clock: Clock, input: { findingId: str
   }
   const [scan] = await db
     .insert(scans)
-    .values({ kind: "retest", projectId: target.projectId, targetId: target.id, status: "queued", profile: target.profile, targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(approved && target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.containerName && plan.crawl ? { containerName: target.containerName } : {}), requestBudget: budgetFor(target.profile, target.requestBudget) }, config, startedBy: input.userId, queuedAt: clock.now() })
+    .values({ kind: "retest", projectId: target.projectId, targetId: target.id, status: "queued", profile: target.profile, targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(approved && target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(approved && target.uncontainedAt ? { uncontained: { at: target.uncontainedAt.toISOString() } } : {}), ...(target.containerName && plan.crawl ? { containerName: target.containerName } : {}), requestBudget: budgetFor(target.profile, target.requestBudget) }, config, startedBy: input.userId, queuedAt: clock.now() })
     .returning({ id: scans.id });
   if (!scan) throw new Error("Could not create the retest.");
   await planSteps({ db, scanId: scan.id, projectId: target.projectId }, stepsFor(target.profile, config));
@@ -141,7 +144,7 @@ export async function createRetest(db: Db, clock: Clock, input: { findingId: str
       subjectId: scan.id,
       userId: input.userId,
       projectId: target.projectId,
-      detail: { retestOf: finding.id, targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: (own.writeRecipes ?? []).map((one) => one.name), recoveryCheck: own.recovery !== undefined, paymentChecks: own.paymentFlow ? { provider: own.paymentFlow.provider } : null, templates: (own.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
+      detail: { retestOf: finding.id, targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, ...(approved.value.uncontained ? { uncontained: true, declaredAt: target.uncontainedAt?.toISOString() } : {}), recipes: (own.writeRecipes ?? []).map((one) => one.name), recoveryCheck: own.recovery !== undefined, paymentChecks: own.paymentFlow ? { provider: own.paymentFlow.provider } : null, templates: (own.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
     });
   return scan.id;
 }

@@ -4,7 +4,7 @@ import type { Db } from "@/db/client";
 import { findings, type IdentityRef, observations, projects, type ScanConfig, scanIdentities, type ScanSummary, scans, type SourceSummary, scanStepPlaces, scanSteps, scanUrls, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import { approvalProblem, approve, checkProblem, paymentContainmentProblem } from "@/lib/containment/approval";
+import { approvalProblem, approve, checkProblem, outsideRefusal, paymentContainmentProblem } from "@/lib/containment/approval";
 import type { ApprovalInput } from "@/lib/containment/approval-words";
 import { changePlanOf } from "@/lib/containment/check";
 import { routeTo, RouteError, verifyContainment } from "@/lib/containment/verify";
@@ -22,7 +22,7 @@ import { confirmedPayment, identitiesOf } from "@/lib/writes/payment";
 import { paymentProblemOn, paymentRefusal } from "@/lib/writes/payment-permission";
 import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
 import { confirmedRecipes } from "@/lib/writes/store";
-import { ownershipProblem, type ProofDeps } from "@/lib/ownership/check";
+import { ownershipProblem, ownershipProblemOutside, type ProofDeps } from "@/lib/ownership/check";
 import { NOT_PROVEN } from "@/lib/ownership/proof";
 import { isLocalHost } from "@/scanner-images/egress-proxy/recipes";
 import { placesAsked } from "@/lib/engine/diff";
@@ -108,6 +108,9 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   if (paymentProblem) throw new ScanRequestError(`Blocked: ${paymentProblem} Edit or remove the payment checks of the target.`);
   const approved = input.approval ? approve(input.approval, { at: clock.now(), by: input.userId, plan: await changePlanOf(db, target), containment: target.containment }) : null;
   if (approved && !approved.ok) throw new ScanRequestError(approved.error);
+  // Level 3: before anything is changed outside a container, the target is proven to be the person's own, whatever the platform asks of a scan that reads.
+  const notOwn = approved?.ok && approved.value.uncontained ? await ownershipProblemOutside(db, clock, target, input.proof) : null;
+  if (notOwn) throw new ScanRequestError(NOT_PROVEN(new URL(target.baseUrl).host, notOwn));
   // Level 2: only on Deep, only with the yes of a person on this target, and only where somebody signs in.
   const activeSignedIn = PROFILE_INFO[target.profile].intrusive && target.activeSignedInAt !== null && identities.length > 0;
   const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(activeSignedIn ? { activeSignedIn: true as const } : {}), ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
@@ -126,7 +129,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       targetId: target.id,
       status: "queued",
       profile: target.profile,
-      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.containerName ? { containerName: target.containerName } : {}), requestBudget: budgetFor(target.profile, target.requestBudget) },
+      targetSnapshot: { baseUrl: target.baseUrl, scope: target.scope, ...(target.disposableConfirmedAt ? { disposable: { confirmedAt: target.disposableConfirmedAt.toISOString() } } : {}), ...(target.uncontainedAt ? { uncontained: { at: target.uncontainedAt.toISOString() } } : {}), ...(target.containerName ? { containerName: target.containerName } : {}), requestBudget: budgetFor(target.profile, target.requestBudget) },
       config,
       startedBy: input.userId,
       queuedAt: clock.now(),
@@ -149,7 +152,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
       subjectId: scan.id,
       userId: input.userId,
       projectId: target.projectId,
-      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, paymentChecks: payment ? { provider: payment.settings.provider, savedAt: payment.savedAt } : null, templates: (config.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
+      detail: { targetId: target.id, baseUrl: target.baseUrl, container: approved.value.container, ...(approved.value.uncontained ? { uncontained: true, declaredAt: target.uncontainedAt?.toISOString() } : {}), recipes: recipes.map((one) => one.name), recoveryCheck: recovery !== null, paymentChecks: payment ? { provider: payment.settings.provider, savedAt: payment.savedAt } : null, templates: (config.changeTemplates ?? []).map(({ id, sha256, class: of }) => ({ id, sha256, class: of })), plan: approved.value.plan, fingerprint: approved.value.fingerprint, endsAt: approved.value.endsAt, noRealData: true },
     });
   return scan.id;
 }
@@ -446,7 +449,11 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       let checked: Awaited<ReturnType<typeof look>> | null = null;
       if (scan.targetSnapshot?.disposable && (scan.config.writeRecipes?.length || scan.config.recovery || scan.config.paymentFlow || scan.config.changeTemplates?.length)) {
         closed = approvalProblem(approval, { at: clock.now(), plan: now ? await changePlanOf(db, now) : null });
-        if (!closed && approval) {
+        if (!closed && approval?.uncontained) {
+          // Level 3: there is no container to look at. What can be asked again is asked: the declaration, which the plan holds, and that the target is still declared.
+          if (!now?.uncontainedAt) closed = "The target is no longer declared a test system outside Docker.";
+          else proxyStep.logger.system("Containment: NOT CHECKED. A person declared this target a test system outside Docker, which holds only test data and can be reset, and approved the write tests and the payment checks for this scan. Qaphela cannot check that nothing these tests cause leaves that system.");
+        } else if (!closed && approval) {
           const found = await look([]);
           checked = found;
           for (const one of found.checks) proxyStep.logger.system(`Containment: ${one.ok ? "yes" : "NO"}, ${one.detail}`);
@@ -467,22 +474,22 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const { recovery = null } = scan.config;
       if (recovery && scan.targetSnapshot) {
         const beside = route ? route.names[new URL(recovery.mailbox).hostname.toLowerCase()] !== undefined : isLocalHost(new URL(recovery.mailbox).hostname);
-        const refused = closed ?? (beside ? null : `The mailbox ${recovery.mailbox} is not on the network of the target.`) ?? recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
+        const refused = closed ?? outsideRefusal(approval) ?? (beside ? null : `The mailbox ${recovery.mailbox} is not on the network of the target.`) ?? recoveryRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: await confirmedRecovery(db, targetId), signInNames: await signInNames(db, targetId) });
         state.recoveryCheck = { recovery: refused ? null : recovery, refused };
         proxyStep.logger.system(refused ? `Account recovery: not allowed. ${refused}` : `Account recovery: allowed for ${recovery.email}, with the mailbox at ${recovery.mailbox}.`);
       }
       const { paymentFlow = null } = scan.config;
       if (paymentFlow) {
         // `closed`: the yes of a person, bound to these settings and to when the secrets were saved, and the worker's own check of the containment. Then the target, and where Docker says the stand-in is now.
-        const loose = approval && checked ? paymentContainmentProblem(paymentFlow, approval.container, checked, clock.now()) : "containment is not checked";
+        const loose = approval?.uncontained ? null : approval && checked ? paymentContainmentProblem(paymentFlow, approval.container, checked, clock.now()) : "containment is not checked";
         const refused = closed ?? (loose ? `The payment checks need more than the other changes: ${loose}.` : null) ?? (scan.targetSnapshot ? paymentRefusal({ snapshot: scan.targetSnapshot, config: scan.config }, { target: now ?? null, confirmed: (await confirmedPayment(db, targetId))?.settings ?? null, identities: await identitiesOf(db, targetId), route }) : "The target is not known as it was when the scan was queued.");
         state.paymentFlow = { config: refused ? null : paymentFlow, refused };
-        proxyStep.logger.system(refused ? `Payment checks: not allowed. ${refused}` : `Payment checks: allowed, with the stand-in provider at ${paymentFlow.provider} on the network of the target.`);
+        proxyStep.logger.system(refused ? `Payment checks: not allowed. ${refused}` : approval?.uncontained ? `Payment checks: allowed, with the stand-in provider at ${paymentFlow.provider}. Where the target itself sends its payments cannot be checked outside a container.` : `Payment checks: allowed, with the stand-in provider at ${paymentFlow.provider} on the network of the target.`);
       }
       const { changeTemplates = [] } = scan.config;
       if (changeTemplates.length > 0) {
         // `closed` has compared each of them, with its hash, to what a person approved and to what is reviewed now.
-        const refused = closed ?? (route && scan.targetSnapshot?.disposable ? null : "The target is not a container that was checked.");
+        const refused = closed ?? outsideRefusal(approval) ?? (route && scan.targetSnapshot?.disposable ? null : "The target is not a container that was checked.");
         state.changeTemplates = { templates: refused ? [] : changeTemplates, refused };
         proxyStep.logger.system(refused ? `Templates that change the target: not allowed. ${refused}` : `Templates that change the target: allowed for this scan are ${changeTemplates.map((one) => `${one.id} (${one.class}, ${one.sha256.slice(0, 12)})`).join(", ")}.`);
       }
@@ -506,9 +513,15 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const [named] = await db.select({ name: targets.name }).from(targets).where(eq(targets.id, targetId)).limit(1);
       if (named) changes = changeLedger(db, clock, { projectId, targetId, scanId, targetName: named.name, baseUrl, templates: state.changeTemplates.templates });
       const earlier = state.recoveryCheck.recovery ? await leftToken(db, targetId) : null;
-      const started = await startEgressProxy({ scanId, network, scope, intrusive, activeSignedIn, ...(activeSignedIn && active?.rules ? { activeRules: active.rules } : {}), ...(activeDeep ? { activeDeep: true } : {}), ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), ...(state.paymentFlow.config ? { payment: state.paymentFlow.config, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, ...(state.source?.sends ? { sourceSends: state.source.sends } : {}), changes, route, onLog: proxyStep.logger.sink }, docker);
+      const started = await startEgressProxy({ scanId, network, scope, intrusive, activeSignedIn, ...(approval?.uncontained && !closed ? { outside: true } : {}), ...(activeSignedIn && active?.rules ? { activeRules: active.rules } : {}), ...(activeDeep ? { activeDeep: true } : {}), ...(budget === undefined ? {} : { budget }), ...(permission?.ok ? { writes: permission.writes } : {}), ...(state.recoveryCheck.recovery ? { recovery: { ...state.recoveryCheck.recovery, ...(earlier ? { earlier } : {}) }, origin: new URL(baseUrl).origin } : {}), ...(state.paymentFlow.config ? { payment: state.paymentFlow.config, origin: new URL(baseUrl).origin } : {}), templates: state.changeTemplates.templates, sourceChanges: state.source?.changes, ...(state.source?.sends ? { sourceSends: state.source.sends } : {}), changes, route, onLog: proxyStep.logger.sink }, docker);
       running = started;
-      if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
+      // Level 3 has no container to look at again. The declaration is asked again instead, before each step that changes something.
+      if (approval?.uncontained && !closed) {
+        state.stillContained = async () => {
+          const [still] = await db.select({ at: targets.uncontainedAt }).from(targets).where(eq(targets.id, targetId)).limit(1);
+          return still?.at?.toISOString() === scan.targetSnapshot?.uncontained?.at ? null : "The declaration that this is a test system outside Docker was taken back or changed while the scan ran.";
+        };
+      } else if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
       recordings.push(started.exchanges);

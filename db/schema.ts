@@ -106,6 +106,9 @@ export const targets = pgTable(
     /** When a person said yes to the scan firing destructive requests at their own system (delete a record, change a role, a permission, a password) to test it. Null: those stay shut. Counts only with activeSignedInAt. */
     activeDeepAt: at("active_deep_at"),
     activeDeepBy: uuid("active_deep_by").references(() => users.id),
+    /** Level 3: when a person declared that this is a test system outside Docker, which holds only test data and can be reset. Then the write tests and the payment checks may run without a container that was checked. Null: they run in a checked container only. */
+    uncontainedAt: at("uncontained_at"),
+    uncontainedBy: uuid("uncontained_by").references(() => users.id),
     /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
     ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),
     /** What the last look for that proof found. Null: never looked. */
@@ -261,7 +264,7 @@ export type IdentityRef = { id: string; label: string; role: string };
 export type ScanConfig = { identities?: IdentityRef[]; /** Level 2: the scan was queued with the person's yes to attack requests as its identities. */ activeSignedIn?: true; writeRecipes?: WriteRecipe[]; recovery?: RecoveryConfig; /** The settings of the payment checks, as a person confirmed them. Never a secret of the stand-in. */ paymentFlow?: PaymentFlowConfig; probes?: { templates: number; digest: string }; /** For a retest: the finding, the steps that are run again for it, the steps that are run too because those work from them, the labels of the identities it signs in as, and its address when the crawl is to start there too. */ retest?: { findingId: string; steps: string[]; also?: string[]; signIn?: string[]; seed?: string }; changeTemplates?: ChangeTemplate[]; approval?: ChangeApproval };
 /** `disposable`: the confirmation the scan was queued with. The worker compares it with the target before it lets the proxy write. */
 /** `requestBudget`: the limit the scan was queued with. Absent on scans from before there was one. */
-export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; containerName?: string; requestBudget?: number };
+export type TargetSnapshot = { baseUrl: string; scope: Scope; disposable?: { confirmedAt: string }; /** Level 3: the declaration the scan was queued with. */ uncontained?: { at: string }; containerName?: string; requestBudget?: number };
 
 export const scans = pgTable(
   "scans",

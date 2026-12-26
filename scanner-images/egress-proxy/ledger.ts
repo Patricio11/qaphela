@@ -19,6 +19,12 @@ export interface WriteConfig {
   maxWrites: number;
   /** After a crash: nothing is created or changed, and a record is only deleted, once its marker was read back. */
   cleanupOnly?: boolean;
+  /**
+   * Level 3: a person declared the target a test system outside Docker, and approved these tests for this one
+   * scan. Then the target need not be on this computer or a private network. Everything else holds as it did:
+   * only the recipes, only the records this scan made, and no more changes than `maxWrites`.
+   */
+  outside?: true;
 }
 
 /** `read`: a POST that only reads, as a person confirmed it. It changes nothing, but nobody can see that from the request, so it is held to the ledger too. */
@@ -102,7 +108,10 @@ export class WriteLedger {
   /** Throws when write tests may not run here at all. `origin`: the one site a write goes to. `pinned`: hosts that are containers, at an address the worker had from Docker. */
   constructor(config: WriteConfig, allow: { host: string; port: number }[], origin: string, pinned: string[] = []) {
     const site = new URL(origin);
-    if (allow.length === 0 || ![...allow.map((one) => one.host), site.hostname].every((host) => isLocalHost(host) || pinned.includes(host))) throw new WriteRefused("Write tests run only on this computer and on private networks.");
+    if (allow.length === 0) throw new WriteRefused("Write tests run only on this computer and on private networks.");
+    if (config.outside !== true && ![...allow.map((one) => one.host), site.hostname].every((host) => isLocalHost(host) || pinned.includes(host))) throw new WriteRefused("Write tests run only on this computer and on private networks, or on a target that a person declared a test system.");
+    // Outside a container the writes go to the registered origin and to no other host of the scope.
+    if (config.outside === true && !allow.some((one) => one.host.toLowerCase() === site.hostname.toLowerCase())) throw new WriteRefused("The address of the write tests is not in the scope of the scan.");
     for (const recipe of config.recipes) {
       const problem = recipeProblem(recipe);
       if (problem) throw new WriteRefused(`The recipe "${recipe.name}" cannot be used. ${problem}`);

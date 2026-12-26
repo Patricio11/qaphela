@@ -9,7 +9,7 @@
  *
  * Pure and free of Node, because the form uses it in the browser. Same rules as proxy.ts otherwise.
  */
-import { type FieldValue, isContainerName, neverField } from "./recipes.ts";
+import { type FieldValue, isContainerName, isLocalHost, neverField } from "./recipes.ts";
 
 /**
  * The published test numbers, and what the stand-in does with each. The same list as `TEST_CARDS` in
@@ -114,14 +114,17 @@ function sendProblem(send: PaymentSend, what: string, holders: string[]): string
 }
 
 /** What is wrong with the settings, as a sentence, or null. */
-export function paymentProblem(config: PaymentFlowConfig): string | null {
+export function paymentProblem(config: PaymentFlowConfig, where: { outside?: boolean } = {}): string | null {
   if (!config || typeof config !== "object") return "The settings of the payment checks are not set.";
   const { provider, card, owner, other, currency, order, topup, amountField, currencyField, pay, read, webhook, returnPath, wallet, voucher, refundPath, cancelPath } = config;
   if (typeof provider !== "string" || !URL.canParse(provider)) return "Enter the address of the stand-in provider, for example http://provider:8080.";
   const at = new URL(provider);
   if (at.protocol !== "http:" || at.origin !== provider.replace(/\/$/, "") || at.username !== "" || at.password !== "") return "Enter the stand-in provider as http://, the name of its container and a port, and nothing after it.";
   // A name with a dot, an address or this computer could be a real provider, or lead to one. The name of a container beside the target cannot.
-  if (!isContainerName(at.hostname)) return "The stand-in provider has to be named as a container beside the target. An address, a name with a dot or this computer is not taken: it could be a real provider.";
+  // Level 3, a test system outside Docker: this computer or a private network address, where no real provider is.
+  if (where.outside) {
+    if (!isLocalHost(at.hostname)) return "Outside a container the stand-in provider has to be on this computer or on a private network address, for example http://localhost:4390. A name with a dot or a public address is not taken: it could be a real provider.";
+  } else if (!isContainerName(at.hostname)) return "The stand-in provider has to be named as a container beside the target. An address, a name with a dot or this computer is not taken: it could be a real provider.";
   if (typeof card !== "string" || !isPublishedTestCard(card)) return "Only the published test card numbers are taken: 4242 4242 4242 4242, 5555 5555 5555 4444 or 4000 0000 0000 0002. No other number is accepted, because it could be a real card.";
   if (PUBLISHED_TEST_CARDS[cardDigits(card)] !== "paid") return "The honest payment needs a test card that pays: 4242 4242 4242 4242 or 5555 5555 5555 4444.";
   if (typeof owner !== "string" || owner === "") return "Choose the identity that buys.";

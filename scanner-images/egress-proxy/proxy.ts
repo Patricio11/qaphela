@@ -126,7 +126,7 @@ export interface ProxyConfig {
    * stand-in provider is, on a network of the target. No secret is here: the token for the stand-in's record
    * comes with the command, on standard input.
    */
-  payment?: PaymentFlowConfig & { origin: string; providerVia: string };
+  payment?: PaymentFlowConfig & { origin: string; providerVia: string; /** Level 3: a declared test system outside Docker. The stand-in is then on this computer or a private address, and nothing of a container is asked. */ outside?: true };
 }
 
 export interface ProxyLogEntry {
@@ -1320,11 +1320,16 @@ const notTheSecret = (secret: string): string => `${secret}~qaphela~not-the-secr
 export function paymentOf(config: ProxyConfig, write: (entry: ProxyLogEntry) => void, gate: ChangeGate | undefined, buyer: IdentitySession | undefined, controlToken: unknown, webhookSecret: unknown, other: IdentitySession | undefined = undefined, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<PaymentFacts> {
   const { payment } = config;
   if (!payment) return Promise.reject(new Error("the payment checks were not set up for this scan"));
-  const problem = paymentProblem(payment);
+  const outside = payment.outside === true;
+  const problem = paymentProblem(payment, { outside });
   if (problem) return Promise.reject(new Error(problem));
   const target = new URL(payment.origin).hostname.toLowerCase();
-  if (config.allow.length === 0 || ![target, ...config.allow.map((one) => one.host)].every((host) => config.pinned?.includes(host))) return Promise.reject(new Error("The payment checks run only on a target that is a container, on its own network."));
-  if (!net.isIP(payment.providerVia) || !isLocalHost(payment.providerVia)) return Promise.reject(new Error("The stand-in provider is not on the network of the target."));
+  if (config.allow.length === 0) return Promise.reject(new Error("The payment checks have no target in scope."));
+  if (!outside && ![target, ...config.allow.map((one) => one.host)].every((host) => config.pinned?.includes(host))) return Promise.reject(new Error("The payment checks run only on a target that is a container, on its own network, or on a target that a person declared a test system."));
+  if (outside && !config.allow.some((one) => one.host.toLowerCase() === target)) return Promise.reject(new Error("The address of the payment checks is not in the scope of the scan."));
+  // In a container: the address Docker gave the stand-in. Outside one: this computer, or the private address that was entered.
+  const via = payment.providerVia;
+  if (outside ? !(via === DOCKER_HOST || (net.isIP(via) !== 0 && isLocalHost(via))) : !net.isIP(via) || !isLocalHost(via)) return Promise.reject(new Error(outside ? "The stand-in provider is not on this computer or on a private network address." : "The stand-in provider is not on the network of the target."));
   if (new URL(payment.provider).hostname.toLowerCase() === target) return Promise.reject(new Error("The stand-in provider is the target itself."));
   if (typeof controlToken !== "string" || secretProblem(controlToken, "The token for the record") !== null) return Promise.reject(new Error("The token for the record of the stand-in was not given."));
   if (!buyer || buyer.config.id !== payment.owner) return Promise.reject(new Error("The identity that buys is not signed in."));

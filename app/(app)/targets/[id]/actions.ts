@@ -15,6 +15,7 @@ import { checkOwnership } from "@/lib/ownership/check";
 import { type ContainmentCheckJob, getSendQueue, type IdentityCheckJob, QUEUES } from "@/lib/scan/queue";
 import { saveActiveRules, setActiveDeep, setActiveSignedIn } from "@/lib/targets/active";
 import { addLabel, removeLabel } from "@/lib/targets/labels";
+import { setUncontained } from "@/lib/targets/uncontained";
 import { ImportError, MAX_IMPORT_BYTES, MAX_IMPORTS, readTraffic } from "@/lib/traffic/import";
 import { VaultError } from "@/lib/vault";
 
@@ -126,6 +127,20 @@ export async function setActiveSignedInAction(targetId: string, on: boolean): Pr
     const result = await setActiveSignedIn(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
     if (!result.ok) return result;
     revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Level 3: a person declares the target a test system outside Docker, or takes that back. Audited, with the words that were shown. */
+export async function setUncontainedAction(targetId: string, on: boolean): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success || typeof on !== "boolean") return { ok: false, error: "No such target." };
+    const result = await setUncontained(getDb(), systemClock, { targetId, on, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
+    revalidatePath(`/targets/${targetId}`, "layout");
+    revalidatePath("/targets");
     return { ok: true, value: undefined };
   } catch (error) {
     return failure(error);

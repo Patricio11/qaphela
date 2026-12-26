@@ -26,10 +26,12 @@ const logDisposable = (id: string, projectId: string, baseUrl: string, on: boole
  */
 export async function saveTargetAction(input: TargetInput & { id?: string }): Promise<ActionResult<{ id: string }>> {
   try {
-    const validation = validateTarget(input);
+    const db = getDb();
+    // Level 3: what was declared for this target, read here and never taken from the form.
+    const [declared] = input.id && Id.safeParse(input.id).success ? await db.select({ baseUrl: targets.baseUrl, at: targets.uncontainedAt }).from(targets).where(eq(targets.id, input.id)).limit(1) : [];
+    const validation = validateTarget(input, declared?.at ? declared.baseUrl : undefined);
     if (!validation.ok) return { ok: false, error: "Check the marked fields.", fieldErrors: validation.fieldErrors };
     const { disposable, ...value } = validation.value;
-    const db = getDb();
     const now = systemClock.now();
 
     if (input.id) {
@@ -43,7 +45,7 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
       const rescoped = another || before.baseUrl !== value.baseUrl || JSON.stringify(before.scope.pathPrefixes) !== JSON.stringify(value.scope.pathPrefixes);
       let allowancesRemoved = 0;
       const unconfirmed = await db.transaction(async (tx) => {
-        await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now, ...(another || before.baseUrl !== value.baseUrl ? { containment: null, containmentRequestedAt: null } : {}), ...(moved ? { ownership: null, activeSignedInAt: null, activeSignedInBy: null, activeRules: null } : {}) }).where(eq(targets.id, before.id));
+        await tx.update(targets).set({ ...value, disposableConfirmedAt, updatedAt: now, ...(another || before.baseUrl !== value.baseUrl ? { containment: null, containmentRequestedAt: null } : {}), ...(moved ? { ownership: null, activeSignedInAt: null, activeSignedInBy: null, activeRules: null } : {}), ...(moved || !disposable ? { uncontainedAt: null, uncontainedBy: null } : {}) }).where(eq(targets.id, before.id));
         // What is harmless on one server may not be on another.
         if (moved) allowancesRemoved = (await tx.delete(guardAllowances).where(eq(guardAllowances.targetId, before.id)).returning({ id: guardAllowances.id })).length;
         // A recipe was confirmed for one address, on a target that was disposable then.
@@ -64,6 +66,8 @@ export async function saveTargetAction(input: TargetInput & { id?: string }): Pr
           ...(allowancesRemoved > 0 ? { allowancesRemoved } : {}),
         },
       });
+      // Level 3: the declaration was for the old address, or for a target that was disposable.
+      if (before.uncontainedAt && (moved || !disposable)) await logAction(db, systemClock, { action: "target.uncontained_withdrawn", subjectType: "target", subjectId: before.id, projectId: before.projectId, userId: LOCAL_USER_ID, detail: { baseUrl: before.baseUrl, because: moved ? "the address of the target changed" : "the target is no longer marked disposable" } });
       if (disposableConfirmedAt?.getTime() !== before.disposableConfirmedAt?.getTime()) await logDisposable(before.id, before.projectId, value.baseUrl, disposable);
       revalidatePath("/targets");
       return { ok: true, value: { id: before.id } };

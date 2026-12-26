@@ -32,6 +32,14 @@ const whole = (more: Partial<NotTestedInput> = {}): NotTestedInput => ({
 const ids = (input: NotTestedInput) => notTested(input).map((group) => group.id);
 const groupOf = (input: NotTestedInput, id: string) => notTested(input).find((group) => group.id === id);
 
+describe("changes on a test system outside Docker (level 3)", () => {
+  it("says that nobody checked whether anything left that system, and only then", () => {
+    expect(ids(whole({ disposable: true, approved: true, uncontained: true }))).toContain("uncontained");
+    expect(groupOf(whole({ disposable: true, approved: true, uncontained: true }), "uncontained")?.why).toContain("did not check its containment");
+    expect(ids(whole({ disposable: true, approved: true }))).not.toContain("uncontained");
+  });
+});
+
 describe("what a scan did not test", () => {
   it("always ends with what no scan of this kind tests, and never says that nothing was left", () => {
     const groups = notTested(whole());

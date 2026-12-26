@@ -1347,6 +1347,36 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       permission of an existing account; load tests and password guessing; everything outside the scope.
       **Order:** the proof of ownership (done, see Phase 11), then level 2 proven on a planted app, then
       level 3, then Rule 7 and the documents rewritten.
+      *(Level 3 built 2026-12-25 on the owner's word of that day, approved 2026-12-26. **The declaration:**
+      the panel "A test system outside Docker" on the page of a target, off by default, with the whole
+      sentence shown and a box to tick (`lib/targets/uncontained.ts`, `uncontainedAt` on the target,
+      migration `0029_uncontained`, audited as `target.uncontained_declared` and
+      `target.uncontained_withdrawn` with the words that were shown). It asks for the proof of ownership
+      whatever the platform is set to; only this computer itself needs none. It stands for "disposable"
+      where that box could not be ticked, and a new address of the target takes it back. **What it
+      opens:** the write tests and the payment checks, without a container that was checked. The yes for
+      one scan is its own (`uncontained` on `ChangeApproval`, `approve` in `lib/containment/approval.ts`):
+      the dialog says "Not checked" where it showed the containment, the boxes say what the person
+      vouches for, and the yes is bound to the declaration, so taking it back or making it again ends it.
+      The worker asks the declaration again before the proxy starts and before each step that changes
+      something, and writes "Containment: NOT CHECKED" in the log. The proxy is told `outside`
+      (`WriteConfig` and the payment settings, image `qaphela/egress-proxy:0.37.0`) and still checks for
+      itself: the writes go to the registered address, the stand-in is this computer or a private network
+      address and never a name with a dot, the card is a published test card. **What it does not open:**
+      the recovery check and the templates that change a target, which the offer lists as not run with
+      the reason (`outsideRefusal`); and a target that is a container keeps every rule of a container
+      (`isOutside` in `lib/writes/permission.ts`). **The payment checks there:** the stand-in runs where
+      the person starts it, and the target is set to it by the person. That the target calls nothing else
+      cannot be checked. What holds is in `scanner-images/egress-proxy/payment-check.ts` as it was: no
+      card is sent unless the page the target sends its payer to is the stand-in's own, and nothing else
+      runs before that honest payment worked. The report of such a scan says, before the findings, that
+      nobody checked whether anything left the system. Rule 7 has its fourth exception. **Proof:** 19
+      tests in `tests/unit/level3.test.ts` ask every gate with and without the declaration, one more in
+      `payment-baseline` asks the proxy, one in `report`. **Not proven: no scan has changed a real system
+      outside Docker yet**, and no end-to-end test covers the panel and the dialog. **Limits:** a write
+      test that makes a record can cause the system to send a message, and nothing here sees or stops
+      that; asking to pay on a system that is set to a real provider makes a payment session at that
+      provider before the check stops, without a card and without money.)*
       *(Level 2 built 2026-12-22, approved 2026-12-25. The yes: `lib/targets/active.ts` and the panel
       "Signed-in attack requests" on the page of a target. The proxy: `activeSignedIn` in its settings
       opens the listeners of the identities for what the profile sends, and `activeRefusal` in

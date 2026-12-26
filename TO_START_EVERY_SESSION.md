@@ -365,9 +365,14 @@ login screen until Phase 11.
     of the source, the reading of a source kept while nothing that was read has changed,
     `lib/scan/source-kept.ts`); and `payment-pages:script-not-pinned-elsewhere`, a script of another party
     without a hash on a page that is no payment page, one finding for each party. Open in 6C: the second
-    reading for Laravel and Next.js, a measurement on a real source of those two, and level 3 of the attack
-    requests (changes on a test system that is not in Docker), which waits for the owner's word because it
-    loosens Rule 7 against the decision of 2026-12-18.
+    reading for Laravel and Next.js, and a measurement on a real source of those two.
+  - **6C, level 3, built 2026-12-25 on the owner's word of that day, approved 2026-12-26.** The write tests and
+    the payment checks on a target that a person declared a test system outside Docker (Rule 7, fourth
+    exception). The panel "A test system outside Docker" on the page of a target, the dialog of a scan that
+    says "Not checked", `uncontained` on the approval, the snapshot and the plan, and `outside` in what the
+    proxy is told (image `0.37.0`, migration `0029_uncontained`). Proven by unit tests of every gate with and
+    without the declaration (`tests/unit/level3.test.ts`, and the level 3 cases in `payment-baseline` and
+    `report`). **Not proven: a scan that changed a real system outside Docker.** No such scan was run.
   - **Phase 9, first part.** The report of a scan at `/scans/<id>/report`, with a print view, and the exports
     JSON, SARIF 2.1.0, CSV and the list of what was not tested at `/api/scans/<id>/export`. One object
     (`ScanReport`, `lib/report/`) is what all of them are written from, so they cannot disagree. **What was not
@@ -706,7 +711,7 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    real counts.
 
 7. **Nothing destructive, ever.** No check that writes, changes or deletes target data as its
-   method, with the two exceptions at the end of this rule. No denial-of-service, no stress or load testing, no password brute-force against a live
+   method, with the exceptions at the end of this rule. No denial-of-service, no stress or load testing, no password brute-force against a live
    login except as an explicit, rate-limited, opt-in check on a target the user confirmed is
    theirs, and never in the default profile. If a check's only way to prove a bug is to cause harm,
    it is reported as "needs manual testing", not run.
@@ -733,6 +738,26 @@ the same mechanism that lets Part B run the scanners on a server with nothing el
    refunds, pays, moves money, sends a message, or changes a password, a role, a permission or a second
    step; PUT, DELETE and PATCH; everything outside the scope. Every such request is written down before
    it is sent. Whether the target is the person's own is asked where the platform asks it (Rule 1).
+
+   **Fourth exception, decided 2026-12-22 and built 2026-12-25: changes on a test system outside Docker**
+   (roadmap 6C, level 3). It takes back one sentence of the second exception for two kinds of test only.
+   Where a person declared a target a test system that holds only test data and can be reset, in a
+   separate, audited confirmation, off by default (`uncontainedAt` on the target,
+   `lib/targets/uncontained.ts`), the **write tests** and the **payment checks** may run although the
+   target is no container that Qaphela checked: a system called staging or UAT, on a public or a private
+   address or on this computer. Every scan still asks for a yes of its own, and that yes ends when the
+   declaration, the recipes or the payment settings change. The target has to be proven the person's
+   own before anything is changed there, whatever the platform asks of a scan that only reads; only
+   this computer itself needs no proof. **What is lost is said on the page, in the dialog, in the log
+   and in the report: Qaphela cannot check that nothing leaves that system.** What still holds, and is
+   enforced by the proxy and not only by the check: a write test touches only a record that this scan
+   made, on the registered address; the stand-in provider is on this computer or a private network
+   address, never a name with a dot or a public address; the card is a published test card and is sent
+   to the stand-in and to nothing else; and no forged message or other payment check is sent before an
+   honest payment went through the stand-in, so a system that is set to a real provider fails that
+   first payment and the checks stop. The recovery check and the reviewed templates stay where they
+   were: in a checked container only. A target that is a container keeps every rule of a container,
+   whatever was declared.
 
    **What a person may allow on a visit, widened 2026-12-23.** A page whose source writes when it is
    opened stays shut until a person allows that write for the place, with a reason, in the audit log.

@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { LocalTime } from "@/components/ui/local-time";
 import { useToast } from "@/components/ui/toast";
-import { type ApprovalInput, APPROVE_CHANGES, NO_REAL_DATA, VALID_MINUTES } from "@/lib/containment/approval-words";
+import { type ApprovalInput, APPROVE_CHANGES, NO_REAL_DATA, NO_REAL_DATA_OUTSIDE, NOT_CHECKED, VALID_MINUTES } from "@/lib/containment/approval-words";
 import type { ChangeOffer } from "@/lib/containment/check";
 import { CHECK_TITLE } from "@/lib/containment/rules-words";
 
@@ -115,8 +115,12 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1">
         <dt className="text-ink-3">Address</dt>
         <dd className="font-mono text-[13px] break-all">{offer.baseUrl}</dd>
-        <dt className="text-ink-3">Container</dt>
-        <dd className="font-mono text-[13px] break-all">{offer.container}</dd>
+        {offer.uncontained ? null : (
+          <>
+            <dt className="text-ink-3">Container</dt>
+            <dd className="font-mono text-[13px] break-all">{offer.container}</dd>
+          </>
+        )}
         {offer.group.length > 1 ? (
           <>
             <dt className="text-ink-3">With it</dt>
@@ -124,9 +128,15 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
           </>
         ) : null}
         <dt className="text-ink-3">Containment</dt>
-        <dd>
-          Verified <LocalTime iso={offer.checkedAt} />. The worker checks it again before it changes anything.
-        </dd>
+        {offer.uncontained ? (
+          <dd>
+            <span className="font-medium text-sev-high">Not checked.</span> You declared this target a test system outside Docker <LocalTime iso={offer.uncontained} />.
+          </dd>
+        ) : (
+          <dd>
+            Verified <LocalTime iso={offer.checkedAt} />. The worker checks it again before it changes anything.
+          </dd>
+        )}
       </dl>
       <OfferedTests tests={offer.tests} />
       {offer.notRun?.length ? (
@@ -138,7 +148,7 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
           ))}
         </ul>
       ) : null}
-      <details>
+      <details hidden={Boolean(offer.uncontained)}>
         <summary className="cursor-pointer text-ink-2">What was checked</summary>
         <ul className="mt-1 text-[13px] text-ink-2">
           {offer.checks.map((one) => (
@@ -149,10 +159,16 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
         </ul>
       </details>
       <div className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
-        <p className="text-ink">
-          <span className="font-medium">Qaphela cannot see whether the data is a copy of real data.</span> Only you can say that.
-        </p>
-        <Checkbox label={NO_REAL_DATA} checked={noRealData} onCheckedChange={setNoRealData} error={missing && !noRealData ? unticked : undefined} />
+        {offer.uncontained ? (
+          <p className="text-ink">
+            <span className="font-medium">{NOT_CHECKED}</span>
+          </p>
+        ) : (
+          <p className="text-ink">
+            <span className="font-medium">Qaphela cannot see whether the data is a copy of real data.</span> Only you can say that.
+          </p>
+        )}
+        <Checkbox label={offer.uncontained ? NO_REAL_DATA_OUTSIDE : NO_REAL_DATA} checked={noRealData} onCheckedChange={setNoRealData} error={missing && !noRealData ? unticked : undefined} />
         <Checkbox label={APPROVE_CHANGES} checked={approved} onCheckedChange={setApproved} error={missing && !approved ? unticked : undefined} />
         <p className="text-[13px] text-ink-2">It ends after {VALID_MINUTES} minutes in the queue, or when the target, its recipes, the templates or its container change.</p>
       </div>
@@ -160,7 +176,7 @@ export function Approve({ offer, pending, start, without, unticked }: { offer: C
         <Button autoFocus disabled={pending} onClick={() => start()}>
           {without}
         </Button>
-        <Button variant="primary" disabled={pending} onClick={() => (noRealData && approved ? start({ plan: offer.plan, fingerprint: offer.fingerprint, noRealData, approved }) : setMissing(true))}>
+        <Button variant="primary" disabled={pending} onClick={() => (noRealData && approved ? start({ plan: offer.plan, fingerprint: offer.fingerprint, noRealData, approved, ...(offer.uncontained ? { uncontained: true } : {}) }) : setMissing(true))}>
           Run these tests
         </Button>
       </div>

@@ -15,6 +15,9 @@ import { LocalTime } from "@/components/ui/local-time";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { ownershipRequired, proofAsked } from "@/lib/ownership/check";
 import { ACTIVE_CONSENT, DEEP_CONSENT } from "@/lib/targets/active";
+import { UNCONTAINED_CONSENT } from "@/lib/targets/uncontained";
+import { NO_REAL_DATA_OUTSIDE } from "@/lib/containment/approval-words";
+import { UncontainedSwitch } from "@/components/targets/uncontained";
 import { proofLine, proofNames, proofUrl } from "@/lib/ownership/proof";
 import { Table, Td, Th } from "@/components/ui/table";
 import { getDb } from "@/db/client";
@@ -202,6 +205,27 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
             <ContainmentHelp />
           </Panel>
         ) : null}
+
+        <Panel aria-label="A test system outside Docker">
+          <PanelHeader
+            title="A test system outside Docker"
+            note="Whether a scan may run its write tests and its payment checks here without a container that Qaphela checked. Off by default: then they run in a checked container only."
+            action={<UncontainedSwitch targetId={target.id} on={target.uncontainedAt !== null} told={UNCONTAINED_CONSENT} box={NO_REAL_DATA_OUTSIDE} />}
+          />
+          <div className="space-y-2 px-5 py-4">
+            <p>
+              {target.uncontainedAt ? (
+                <>
+                  <span className="font-medium text-sev-high">Declared</span> since <LocalTime iso={target.uncontainedAt.toISOString()} />.{" "}
+                  <span className="text-ink-2">Qaphela cannot check that nothing leaves this system. A scan asks again before it changes anything, and runs nothing but the write tests and the payment checks that are confirmed for this target.</span>
+                </>
+              ) : (
+                <span className="text-ink-2">Off. Nothing is changed on this target unless it is a container whose containment was checked.</span>
+              )}
+            </p>
+            <p className="text-ink-2">{UNCONTAINED_CONSENT}</p>
+          </div>
+        </Panel>
 
         <Panel aria-label="Signed-in attack requests">
           <PanelHeader

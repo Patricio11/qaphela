@@ -282,4 +282,23 @@ describe("the proxy's side of it", () => {
     await expect(run(config(), buyer, CONTROL, "short")).rejects.toThrow("secret for the stand-in's messages was not given");
     await expect(run(config(), buyer, CONTROL, null)).rejects.toThrow("was not given");
   });
+
+  it("level 3: runs on a declared test system outside Docker only when it is told so, and only with the stand-in on this computer or a private address", async () => {
+    const payment = { ...settings("http://localhost:4390"), origin: "https://uat.shop.example", providerVia: "host.docker.internal", outside: true as const };
+    const config = (over: Partial<ProxyConfig> = {}): ProxyConfig => ({ allow: [{ host: "uat.shop.example", port: 443 }], payment, ...over }) as ProxyConfig;
+    const run = (given: ProxyConfig) => paymentOf(given, () => {}, undefined, undefined, CONTROL, SECRET);
+    // Every check of the place passes: what stops it is that nobody is signed in.
+    await expect(run(config())).rejects.toThrow("identity that buys is not signed in");
+    await expect(run(config({ payment: { ...payment, provider: "http://192.168.1.20:4390", providerVia: "192.168.1.20" } }))).rejects.toThrow("identity that buys is not signed in");
+    // Without the word of the worker the same settings are refused, as before.
+    await expect(run(config({ payment: { ...payment, outside: undefined } }))).rejects.toThrow(/stand-in provider/);
+    // The stand-in somewhere a real provider could be.
+    for (const providerVia of ["8.8.8.8", "provider.example", ""]) await expect(run(config({ payment: { ...payment, providerVia } }))).rejects.toThrow("not on this computer or on a private network address");
+    await expect(run(config({ payment: { ...payment, provider: "http://sandbox.provider.example" } }))).rejects.toThrow("could be a real provider");
+    await expect(run(config({ payment: { ...payment, provider: "http://provider:8080" } }))).rejects.toThrow("could be a real provider");
+    // The address of the checks is the registered one, and a real card is never taken.
+    await expect(run(config({ allow: [{ host: "other.example", port: 443 }] }))).rejects.toThrow("not in the scope of the scan");
+    await expect(run(config({ allow: [] }))).rejects.toThrow("no target in scope");
+    await expect(run(config({ payment: { ...payment, card: "4111111111111111" } }))).rejects.toThrow("Only the published test card numbers are taken");
+  });
 });

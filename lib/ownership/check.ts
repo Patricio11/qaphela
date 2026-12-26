@@ -98,6 +98,18 @@ export async function checkOwnership(db: Db, clock: Clock, target: Owned, input:
 }
 
 /**
+ * Level 3 (ROADMAP 6C): before anything is changed on a system outside Docker. The proof is asked whatever the
+ * platform is set to, because here a wrong address is not read but changed. Only this computer itself needs
+ * none. Null: it is proven, or it is this computer.
+ */
+export async function ownershipProblemOutside(db: Db, clock: Clock, target: Owned, deps: ProofDeps = realProof): Promise<string | null> {
+  const host = new URL(target.baseUrl).hostname.toLowerCase();
+  if (!needsProof(target, { required: true, local: await localNames([host]).catch(() => []), contained: false })) return null;
+  const found = await checkOwnership(db, clock, target, {}, deps);
+  return found.ok ? null : found.note;
+}
+
+/**
  * Before a scan or a retest is queued. Null: it may start. Where a proof is asked it is asked for again
  * each time, because a file can be taken away and a name can change hands.
  */

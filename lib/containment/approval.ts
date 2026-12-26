@@ -4,7 +4,7 @@ import type { Scope } from "@/lib/scope";
 import type { PaymentFlowConfig } from "@/scanner-images/egress-proxy/payment-rules";
 import type { WriteRecipe } from "@/scanner-images/egress-proxy/recipes";
 import type { RecoveryConfig } from "@/scanner-images/egress-proxy/recovery-rules";
-import { type ApprovalInput, VALID_MINUTES } from "./approval-words";
+import { type ApprovalInput, ONLY_IN_A_CONTAINER, VALID_MINUTES } from "./approval-words";
 import { canonical, type Containment } from "./rules";
 
 /**
@@ -27,12 +27,14 @@ export interface ChangePlan {
    * No secret is here. Saving either again is another question, and takes a new yes. Absent or null: none.
    */
   payment?: { settings: PaymentFlowConfig; savedAt: string } | null;
+  /** Level 3: when a person declared the target a test system outside Docker. Taking that back, or saying it again, is another question. Absent or null: not declared. */
+  uncontained?: string | null;
 }
 
 /** A plan without payment checks gives the digest it gave before there were any. */
-export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery, templates, payment }: ChangePlan): string =>
+export const planDigest = ({ baseUrl, scope, containerName, recipes, recovery, templates, payment, uncontained }: ChangePlan): string =>
   createHash("sha256")
-    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)), templates: [...templates].sort((a, b) => (a.path < b.path ? -1 : 1)), ...(payment ? { payment } : {}) }))
+    .update(canonical({ baseUrl, scope, containerName, recovery, recipes: [...recipes].sort((a, b) => (a.id < b.id ? -1 : 1)), templates: [...templates].sort((a, b) => (a.path < b.path ? -1 : 1)), ...(payment ? { payment } : {}), ...(uncontained ? { uncontained } : {}) }))
     .digest("hex");
 
 export interface ChangeApproval {
@@ -43,7 +45,18 @@ export interface ChangeApproval {
   container: string;
   plan: string;
   fingerprint: string;
+  /**
+   * Level 3: no container was checked. A person declared the target a test system outside Docker and said yes to
+   * the write tests and the payment checks of this one scan. Nothing else that changes the target runs on it.
+   */
+  uncontained?: true;
 }
+
+/** What of a plan may run on a test system outside Docker: the write tests and the payment checks. */
+export const runsOutside = (plan: Pick<ChangePlan, "recipes" | "payment">): boolean => plan.recipes.length > 0 || Boolean(plan.payment);
+
+/** Why a step that needs a checked container does not run under this approval, or null. */
+export const outsideRefusal = (approval: Pick<ChangeApproval, "uncontained"> | undefined): string | null => (approval?.uncontained ? `${ONLY_IN_A_CONTAINER}, and this target was approved as a test system outside Docker.` : null);
 
 /** Why no change can be approved on what is known of the containment, or null. */
 export function containmentProblem(containerName: string | null, known: Containment | null, now: Date): string | null {
@@ -71,7 +84,16 @@ export function paymentContainmentProblem(config: Pick<PaymentFlowConfig, "provi
 export function approve(input: ApprovalInput, now: { at: Date; by: string; plan: ChangePlan; containment: Containment | null }): { ok: true; value: ChangeApproval } | { ok: false; error: string } {
   // The payment checks ask for more of the containment. Where that is missing they are not run, and the yes still counts for the rest (check.ts, run-scan.ts).
   const problem = containmentProblem(now.plan.containerName, now.containment, now.at);
-  if (problem || !now.containment?.fingerprint || !now.plan.containerName) return { ok: false, error: `The changes were not approved: ${problem}.` };
+  if (problem || !now.containment?.fingerprint || !now.plan.containerName) {
+    // Level 3: the one other way. Only where the target is declared, where the dialog said so, and for what may run there.
+    if (!now.plan.uncontained || input.uncontained !== true) return { ok: false, error: `The changes were not approved: ${problem}.` };
+    if (input.noRealData !== true || input.approved !== true) return { ok: false, error: "The changes were not approved: both boxes have to be ticked." };
+    if (input.plan !== planDigest(now.plan)) return { ok: false, error: "The target, its recipes, its payment checks or its declaration changed after this was shown. Open it again and read what is there now." };
+    if (!runsOutside(now.plan)) return { ok: false, error: "The changes were not approved: outside a container only write tests and payment checks run, and none is confirmed for this target." };
+    return { ok: true, value: { at: now.at.toISOString(), endsAt: new Date(now.at.getTime() + VALID_MINUTES * 60_000).toISOString(), by: now.by, container: "", plan: input.plan, fingerprint: "", uncontained: true } };
+  }
+  // A container that was checked is never approved as if it were none.
+  if (input.uncontained === true) return { ok: false, error: "The target is a container that was checked meanwhile. Open it again and read what is there now." };
   if (input.noRealData !== true || input.approved !== true) return { ok: false, error: "The changes were not approved: both boxes have to be ticked." };
   if (input.plan !== planDigest(now.plan) || input.fingerprint !== now.containment.fingerprint) return { ok: false, error: "The target, its recipes, its payment checks, its templates or its container changed after this was shown. Open it again and read what is there now." };
   return {

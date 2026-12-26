@@ -51,7 +51,8 @@ const originOf = (url: string | undefined) => (url !== undefined && URL.canParse
 
 export type TargetValidation = { ok: true; value: TargetValues } | { ok: false; fieldErrors: Record<string, string> };
 
-export function validateTarget(input: TargetInput): TargetValidation {
+/** `declaredFor`: the address for which a person declared the target a test system outside Docker (level 3), as the server knows it. Never taken from the form. */
+export function validateTarget(input: TargetInput, declaredFor?: string): TargetValidation {
   const errors: Record<string, string> = {};
   const name = input.name.trim();
   if (name.length === 0) errors.name = "Give the target a name.";
@@ -113,7 +114,8 @@ export function validateTarget(input: TargetInput): TargetValidation {
 
   const disposable = input.disposable === true;
   if (disposable && scope) {
-    if (!isLocalTarget({ baseUrl, scope, containerName })) errors.disposable = NOT_LOCAL;
+    // Level 3: a target that a person declared a test system outside Docker, at this address, need not be on this computer.
+    if (!isLocalTarget({ baseUrl, scope, containerName }) && (declaredFor === undefined || originOf(declaredFor) !== originOf(baseUrl))) errors.disposable = NOT_LOCAL;
     else if (originOf(input.disposableFor) !== originOf(baseUrl)) errors.disposable = "The base URL has changed since this was ticked. Clear the box and tick it again for the new address.";
   }
 
