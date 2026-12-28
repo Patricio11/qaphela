@@ -391,11 +391,15 @@ login screen until Phase 11.
     reads what the service says and sends one line that only reads to Redis, Memcached, Elasticsearch and the
     Docker API on their usual ports. Findings of category `network` (`lib/engine/normalisers/network.ts`).
     naabu was not used: its version detection uses the probe file of nmap, whose licence is why nmap is on
-    hold. Proven in the real image against planted services, not yet by a whole scan. Not built: nuclei network
+    hold. Proven in the real image against planted services, and by a whole scan of the agent portal on
+    2026-12-28. **Repaired that day, approved 2026-12-28** (image `0.38.0`): for a target on this computer every
+    open port is asked again on the computer's network address, so a service on the loopback address only is
+    low or information and says so, and no longer high. Not built: nuclei network
     templates, a service with a known CVE, `trivy image`, the traffic of a disposable target, UDP, and 8B.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
-  would be a true finding about this computer and not about the target's code. `next dev` writes an `AGENTS.md` with long dashes into
+  would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is
+  rated low where the port listens on this computer only. `next dev` writes an `AGENTS.md` with long dashes into
   the folder, which fails `tests/unit/no-em-dash.test.ts`: delete it, do not commit it.
   To know about the payment checks: a scan pays the test card once, or twice where a refund and a second
   identity are both set. The webhook secret never leaves the proxy. Every change is in the ledger under its own

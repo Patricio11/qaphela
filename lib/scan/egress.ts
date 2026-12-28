@@ -1,3 +1,4 @@
+import { networkInterfaces } from "node:os";
 import { randomUUID } from "node:crypto";
 import type Docker from "dockerode";
 import type { Route } from "@/lib/containment/verify";
@@ -27,6 +28,17 @@ export const EGRESS_PROXY_URL = `http://${EGRESS_ALIAS}:${EGRESS_PORT}`;
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1"]);
 const DOCKER_HOST = "host.docker.internal";
+
+/**
+ * The network addresses of this computer. The proxy uses them for a target on it only, to tell a
+ * service that another machine could reach from one that listens on the loopback address alone.
+ */
+function ownAddresses(): string[] {
+  return Object.values(networkInterfaces())
+    .flatMap((found) => found ?? [])
+    .filter((one) => one.family === "IPv4" && !one.internal)
+    .map((one) => one.address);
+}
 
 /**
  * Inside a container, `localhost` is the container itself. A target registered at
@@ -386,7 +398,7 @@ export async function startEgressProxy(
     async checkPorts(host, ports) {
       const id = randomUUID();
       // A closed port answers at once. One that a firewall drops takes the whole wait, a few at a time.
-      const reply = await ask(`ports:${id}`, { cmd: "ports", id, host, ports }, 60_000 + ports.length * 400);
+      const reply = await ask(`ports:${id}`, { cmd: "ports", id, host, ports, also: ownAddresses() }, 60_000 + ports.length * 400);
       if (reply.event !== "ports" || !reply.ok) throw new Error(reply.event === "ports" && !reply.ok ? reply.reason : "No answer.");
       return reply.facts;
     },

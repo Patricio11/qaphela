@@ -29,7 +29,16 @@ export interface PortFact {
   banner: string;
   /** The line that was sent, by its kind, and the start of the answer. Null: nothing was sent. */
   hello: { kind: Hello; answer: string } | null;
+  /**
+   * Asked for a target on this computer only. The proxy reaches such a target through Docker, which
+   * also reaches what listens on the loopback address alone, so an open port does not say that anybody
+   * else reaches it. "network": the port also answered on a network address of this computer.
+   * "this-computer": that address refused it. Absent: it was not asked, or nothing told.
+   */
+  reach?: Reach;
 }
+
+export type Reach = "network" | "this-computer";
 
 export interface PortsFacts {
   host: string;
@@ -48,6 +57,8 @@ export interface PortsInput {
   /** The address the proxy uses for it. */
   upstreamHost: string;
   ports: number[];
+  /** Network addresses of this computer, for a target that is on it. Each open port is asked there too. */
+  also?: string[];
   /** Milliseconds to wait before the next connection may start. */
   pace: () => number;
   /** One request of the scan's budget. False: none is left. */
@@ -81,6 +92,48 @@ export function portList(raw: unknown): number[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MOST_PORTS) return null;
   if (!raw.every((port) => Number.isInteger(port) && port >= 1 && port <= 65535)) return null;
   return [...new Set(raw as number[])].sort((a, b) => a - b);
+}
+
+/** An address of a private network, written as four numbers. Nothing else is asked beside the registered host. */
+export function privateAddresses(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const one = /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}$/;
+  return [...new Set(raw.filter((address): address is string => typeof address === "string" && one.test(address)))].slice(0, MOST_ADDRESSES);
+}
+export const MOST_ADDRESSES = 4;
+/** Windows tries a refused connection again for about two seconds before it says so: a shorter wait reads it as silence. */
+const REFUSAL_MS = 4000;
+
+/** Whether a connection to this address opens. No byte is sent. */
+function knock(input: PortsInput, port: number, address: string): Promise<"open" | "refused" | "silent"> {
+  return new Promise((resolve) => {
+    const socket = (input.connect ?? ((p, h) => net.connect(p, h)))(port, address);
+    let done = false;
+    const end = (result: "open" | "refused" | "silent") => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(result);
+    };
+    const timer = setTimeout(() => end("silent"), REFUSAL_MS);
+    socket.once("connect", () => end("open"));
+    socket.on("error", (error: NodeJS.ErrnoException) => end(error.code === "ECONNREFUSED" ? "refused" : "silent"));
+  });
+}
+
+/** Whether another machine could reach an open port of this computer. Absent where nothing told. */
+async function reachOf(input: PortsInput, port: number): Promise<Reach | undefined> {
+  let refused = false;
+  for (const address of input.also ?? []) {
+    if (!input.take()) break;
+    const wait = input.pace();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const answer = await knock(input, port, address);
+    if (answer === "open") return "network";
+    if (answer === "refused") refused = true;
+  }
+  return refused ? "this-computer" : undefined;
 }
 
 type Probe = { state: "closed" | "silent" } | { state: "open"; fact: PortFact };
@@ -154,8 +207,10 @@ export async function checkPorts(input: PortsInput): Promise<PortsFacts> {
       const result = await probe(input, port);
       if (result.state === "silent") facts.silent++;
       if (result.state === "open") {
-        facts.open.push(result.fact);
-        input.onOpen?.(result.fact);
+        const reach = await reachOf(input, port);
+        const fact = reach ? { ...result.fact, reach } : result.fact;
+        facts.open.push(fact);
+        input.onOpen?.(fact);
       }
     }
   };

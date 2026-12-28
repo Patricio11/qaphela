@@ -1684,7 +1684,7 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 ## Phase 8: Network services and infrastructure
 *Goal: the same care for what listens beside the web app.*
 
-- [ ] **Open ports, by the proxy itself** *(built 2026-12-25, approved 2026-12-25, and not what this
+- [x] **Open ports, by the proxy itself** *(built 2026-12-25, approved 2026-12-25, and not what this
       phase first named: see why below)*. The step `network` of Standard and Deep. The egress proxy
       opens one TCP connection to each port of a list, on the host of the target and on no other
       (`scanner-images/egress-proxy/ports.ts`, command `ports`, image `0.36.0`): the host has to be one of
@@ -1699,7 +1699,16 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       Proven in the real proxy image against `scanner-images/dev-targets/network.compose.yml`: it found
       the open Redis, the old SSH banner and the FTP greeting, kept the safe twin to an open port, and
       refused a host outside the scope and a list that is no list of ports. `tests/unit/network.test.ts`,
-      19 tests. **Not proven: a whole scan from the dashboard**, which needs the dashboard built again.
+      19 tests. **Proven by a whole scan on 2026-12-28:** a Standard scan of the agent portal asked 65
+      ports in 2 seconds and found 7 open. **What that scan found wrong, repaired the same day, approved
+      2026-12-28** (image `0.38.0`): for a target on this computer the proxy goes through the gateway of
+      Docker, which also reaches what listens on the loopback address alone, so Redis and Memcached that
+      no other machine can reach were reported as high. The proxy now asks each open port again on the
+      network addresses of this computer (private addresses only, and only for such a target): a port
+      that answers there keeps its severity, and one that is refused there is low or information and says
+      "on this computer only". A retest on the same day rated 135 and 445 as reachable from the network
+      and the other five as this computer only, under the same findings. A refusal on Windows takes about
+      two seconds, so this question waits four.
       Limits: TCP only; a service on a port outside the list is not looked for; the version of a
       service is only what it names itself.
 - [ ] **`naabu`** for open ports on the registered hosts only, then service and version detection on

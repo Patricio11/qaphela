@@ -1,7 +1,7 @@
 import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { COMMON_PORTS, named, normaliseNetwork, portsFor, servesAnybody } from "@/lib/engine/normalisers/network";
-import { checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, shown } from "@/scanner-images/egress-proxy/ports";
+import { checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, privateAddresses, shown } from "@/scanner-images/egress-proxy/ports";
 
 const facts = (...open: PortFact[]): PortsFacts => ({ host: "shop.example", asked: 60, open, silent: 0, leftOut: 0 });
 const port = (number: number, banner = "", hello: PortFact["hello"] = null): PortFact => ({ port: number, banner, hello });
@@ -156,5 +156,48 @@ describe("the port check of the proxy", () => {
     expect(shown(Buffer.from("SSH-2.0-x\r\n"))).toBe("SSH-2.0-x");
     expect(shown(Buffer.from([0xff, 0xfb, 0x01, 0x41]))).toBe("...A");
     expect(shown(Buffer.from("a".repeat(900))).length).toBe(200);
+  });
+});
+
+describe("whether anybody else reaches a port of this computer", () => {
+  const here = { ownPorts: [443], local: true };
+  const redis = (reach?: PortFact["reach"]): PortFact => ({ ...port(6379, "", { kind: "redis", answer: "+PONG" }), ...(reach ? { reach } : {}) });
+
+  it("rates a service on this computer only as low and says so", () => {
+    const [draft] = normaliseNetwork(facts(redis("this-computer")), here);
+    expect(draft).toMatchObject({ severity: "low", confidence: "high" });
+    expect(draft?.title).toContain("on this computer only");
+    expect(draft?.severityReasons.join(" ")).toContain("no other machine reaches it");
+  });
+
+  it("keeps it high where the network address answered too, and as one and the same finding", () => {
+    const [onNetwork] = normaliseNetwork(facts(redis("network")), here);
+    const [onComputer] = normaliseNetwork(facts(redis("this-computer")), here);
+    expect(onNetwork).toMatchObject({ severity: "high" });
+    expect(onNetwork?.fingerprint).toBe(onComputer?.fingerprint);
+  });
+
+  it("does not call an open database port mere information when the network reaches it", () => {
+    expect(normaliseNetwork(facts({ ...port(3306), reach: "network" }), here)[0]).toMatchObject({ severity: "medium" });
+    expect(normaliseNetwork(facts({ ...port(3306), reach: "this-computer" }), here)[0]).toMatchObject({ severity: "info" });
+  });
+
+  it("asks each open port on the network address: open there, refused there, or nothing told", async () => {
+    // The gateway has 1, 2 and 3 open. The network address opens 1 and refuses 2. Port 3 meets another error.
+    const connect = (number: number, host: string) => {
+      const socket = new net.Socket();
+      queueMicrotask(() => {
+        if (host === "gateway" ? number <= 3 : number === 1) socket.emit("connect");
+        else socket.emit("error", Object.assign(new Error("no"), { code: number === 2 ? "ECONNREFUSED" : "EHOSTUNREACH" }));
+      });
+      return socket;
+    };
+    const found = await checkPorts({ host: "localhost", upstreamHost: "gateway", ports: [1, 2, 3], also: ["192.168.1.5"], pace: () => 0, take: () => true, connect, bannerMs: 20 });
+    expect(found.open.map((one) => one.reach)).toEqual(["network", "this-computer", undefined]);
+  });
+
+  it("takes addresses of a private network only", () => {
+    expect(privateAddresses(["192.168.1.5", "10.0.0.2", "172.20.0.1", "8.8.8.8", "172.32.0.1", "example.com", "169.254.169.254", 7])).toEqual(["192.168.1.5", "10.0.0.2", "172.20.0.1"]);
+    expect(privateAddresses("10.0.0.1")).toEqual([]);
   });
 });

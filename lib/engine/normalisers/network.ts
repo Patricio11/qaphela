@@ -133,6 +133,8 @@ function evidenceOf(host: string, fact: PortFact): string {
 }
 
 const VANTAGE_LOCAL = "The scan ran on the same machine as the target, so this shows what that machine can reach, and not what the internet can.";
+const VANTAGE_NETWORK = "The target is on the computer that ran the scan. The port also answered on that computer's network address, so another machine on the network reaches it unless a firewall stops it.";
+const VANTAGE_HERE = "It listens on this computer only: the computer's network address refused the connection, so no other machine reaches it. The scan reached it because it ran on the same computer.";
 const VANTAGE = "It was reached from where the scan ran. Whether the internet reaches it depends on the firewall in front of the host.";
 
 /** OpenSSH older than this is no longer repaired by its project. A distribution may still repair its own package. */
@@ -140,9 +142,12 @@ const OPENSSH_OLD = 8;
 
 export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): ObservationDraft[] {
   const drafts: ObservationDraft[] = [];
-  const vantage = context.local ? VANTAGE_LOCAL : VANTAGE;
   for (const fact of facts.open) {
     if (context.ownPorts.includes(fact.port)) continue;
+    // Where the reach was told apart, it decides. Where it was not, a target on this machine stays as uncertain as it is.
+    const here = fact.reach === "this-computer";
+    const local = fact.reach ? here : context.local;
+    const vantage = fact.reach === "network" ? VANTAGE_NETWORK : here ? VANTAGE_HERE : context.local ? VANTAGE_LOCAL : VANTAGE;
     const self = named(fact.banner);
     const usual = USUAL[fact.port];
     const service = self ?? usual ?? null;
@@ -154,17 +159,17 @@ export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): Ob
     // Seen: it serves anybody.
     if (fact.hello && servesAnybody(fact.hello.kind, fact.hello.answer)) {
       const kind = fact.hello.kind;
-      const severity: Severity = kind === "docker" ? "critical" : "high";
+      const severity: Severity = here ? (kind === "docker" ? "medium" : "low") : kind === "docker" ? "critical" : "high";
       drafts.push({
         ...base,
         ruleId: `network:no-password:${kind}`,
         fingerprint: print(`network:no-password:${kind}`),
-        title: `${WORD[kind]} on port ${fact.port} answers without a password`,
+        title: `${WORD[kind]} on port ${fact.port} answers without a password${here ? ", on this computer only" : ""}`,
         cwe: "CWE-306",
         severity,
-        severityReasons: [`${WORD[kind]} answered a request that only reads, from a client that gave no password.`, GAIN[kind], vantage],
+        severityReasons: [`${WORD[kind]} answered a request that only reads, from a client that gave no password.`, here ? "Only a program or a person on this computer can use that." : GAIN[kind], vantage],
         confidence: "high",
-        description: `${where} took a connection, and ${WORD[kind]} answered \`${SENT[kind]}\` without asking who was there. ${GAIN[kind]} Only that one line was sent: nothing was read out and nothing was changed.`,
+        description: `${where} took a connection, and ${WORD[kind]} answered \`${SENT[kind]}\` without asking who was there. ${here ? `Today only what runs on this computer reaches it. The same settings on a server that listens on its network address would mean: ${GAIN[kind]}` : GAIN[kind]} Only that one line was sent: nothing was read out and nothing was changed.`,
         remediation: FIX[kind],
       });
       continue;
@@ -181,7 +186,7 @@ export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): Ob
         fingerprint: print("network:plain-protocol"),
         title: sure ? `${name} is offered on port ${fact.port}` : `Port ${fact.port} is open, where ${name} usually listens`,
         cwe: "CWE-319",
-        severity: context.local ? "low" : sshOne ? "high" : "medium",
+        severity: here ? "info" : local ? "low" : sshOne ? "high" : "medium",
         severityReasons: [sshOne ? "SSH protocol 1 is broken: its sessions can be read and changed on the way." : `${name} sends the password and everything after it in the clear, so whoever sits on the way reads them.`, ...(sure ? [] : ["The service did not name itself: this rests on the port number."]), vantage],
         confidence: sure ? "high" : "low",
         description: `${where} took a connection. ${sure ? `The service named itself as ${name}.` : `The service did not name itself, and ${name} is what usually listens on this port.`} ${sshOne ? "Protocol 1 of SSH has been broken for many years." : `${name} has no encryption of its own.`}`,
@@ -199,7 +204,7 @@ export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): Ob
         fingerprint: print("network:old-ssh"),
         title: `The SSH server on port ${fact.port} names an old version (OpenSSH ${openssh[1]}.${openssh[2]})`,
         cwe: "CWE-1104",
-        severity: context.local ? "low" : "medium",
+        severity: here ? "info" : local ? "low" : "medium",
         severityReasons: [`The server names itself OpenSSH ${openssh[1]}.${openssh[2]}, which its project no longer repairs.`, "This rests on the version number only: a distribution can repair its package without changing the number, so look at the installed package before acting.", vantage],
         confidence: "low",
         restsOn: "version",
@@ -211,13 +216,13 @@ export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): Ob
 
     // Seen: the port is open, and it is not the application's.
     const kind = service?.kind ?? "other";
-    const severity: Severity = context.local ? "info" : kind === "data" ? "medium" : kind === "admin" ? "low" : "info";
+    const severity: Severity = local ? "info" : kind === "data" ? "medium" : kind === "admin" ? "low" : "info";
     const refused = fact.hello && fact.hello.answer ? ` It answered \`${SENT[fact.hello.kind]}\` with \`${fact.hello.answer.slice(0, 80)}\`, so it does ask who is there.` : "";
     drafts.push({
       ...base,
       ruleId: "network:open-port",
       fingerprint: print("network:open-port"),
-      title: `Port ${fact.port} is open beside the application (${what})`,
+      title: here ? `Port ${fact.port} listens on this computer only (${what})` : `Port ${fact.port} is open beside the application (${what})`,
       cwe: "CWE-668",
       severity,
       severityReasons: [
@@ -227,7 +232,7 @@ export function normaliseNetwork(facts: PortsFacts, context: NetworkContext): Ob
       ],
       confidence: "high",
       description: `${where} took a connection, and it is not a port the application is registered on. What listens there: ${what}.${refused} That the port is open was seen. Nothing was sent that signs in or guesses a password.`,
-      remediation: "If the application or its operators need this port, allow only their addresses in the firewall. If nothing needs it, stop the service or bind it to the local address.",
+      remediation: here ? "Nothing to do for this computer. On a server, keep it bound to the local address." : "If the application or its operators need this port, allow only their addresses in the firewall. If nothing needs it, stop the service or bind it to the local address.",
     });
   }
   return drafts;
