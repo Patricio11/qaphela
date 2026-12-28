@@ -2,7 +2,7 @@ import { z } from "zod";
 import { redactSecrets } from "@/lib/engine/redact";
 import { maskSensitive } from "@/lib/engine/sensitive";
 import { type AiNote, type AiSentence, SEVERITIES } from "@/lib/engine/types";
-import { type Brief, idsOf } from "./brief";
+import { type Brief, idsOf, SOURCE_ID } from "./brief";
 
 /**
  * What the AI layer may answer about one finding, and the check that every answer goes through before
@@ -17,15 +17,18 @@ import { type Brief, idsOf } from "./brief";
 const Sentence = z.strictObject({ text: z.string().min(1).max(600), evidence: z.array(z.string().max(8)).min(1).max(8) });
 const Sentences = z.array(Sentence).max(12);
 
+export const REACHABILITY = ["reachable", "cleaned", "unclear"] as const;
+
 export const Answer = z.strictObject({
   explained: Sentences,
   reproduce: Sentences,
   fix: Sentences,
   severity: z.strictObject({ suggested: z.enum(SEVERITIES), why: z.array(Sentence).min(1).max(4) }).nullable(),
+  reachability: z.strictObject({ verdict: z.enum(REACHABILITY), why: z.array(Sentence).min(1).max(4) }).nullable(),
 });
 export type Answer = z.infer<typeof Answer>;
 
-export type Accepted = { ok: true; note: Pick<AiNote, "explained" | "reproduce" | "fix" | "severity" | "evidence"> } | { ok: false; why: string };
+export type Accepted = { ok: true; note: Pick<AiNote, "explained" | "reproduce" | "fix" | "severity" | "reachability" | "evidence"> } | { ok: false; why: string };
 
 /** A long dash never reaches a page (the house rule holds for what a model writes too). */
 const tidy = (text: string) => maskSensitive(redactSecrets(text)).replace(/\s*[\u2013\u2014]\s*/g, ", ").trim();
@@ -35,12 +38,16 @@ export function acceptAnswer(raw: unknown, brief: Brief): Accepted {
   if (!parsed.success) return { ok: false, why: "The answer does not have the form that was asked for, so nothing of it was kept." };
   const known = new Set(idsOf(brief));
   const answer = parsed.data;
-  const all: AiSentence[] = [...answer.explained, ...answer.reproduce, ...answer.fix, ...(answer.severity?.why ?? [])];
+  const all: AiSentence[] = [...answer.explained, ...answer.reproduce, ...answer.fix, ...(answer.severity?.why ?? []), ...(answer.reachability?.why ?? [])];
   const loose = all.find((one) => one.evidence.some((id) => !known.has(id)));
   if (loose) return { ok: false, why: "A sentence of the answer names evidence that the model was not given, so nothing of it was kept." };
   if (answer.explained.length === 0) return { ok: false, why: "The answer explains nothing, so nothing of it was kept." };
+  // A judgement about the code without having seen the code is no judgement.
+  if (answer.reachability && !answer.reachability.why.every((one) => one.evidence.includes(SOURCE_ID))) return { ok: false, why: "The answer judges the code and does not rest that on the lines of the source, so nothing of it was kept." };
   const kept = (list: AiSentence[]): AiSentence[] => list.map((one) => ({ text: tidy(one.text), evidence: [...new Set(one.evidence)] }));
   // The same severity as the stored one is no suggestion.
   const severity = answer.severity && answer.severity.suggested !== brief.finding.severity ? { suggested: answer.severity.suggested, why: kept(answer.severity.why) } : null;
-  return { ok: true, note: { explained: kept(answer.explained), reproduce: kept(answer.reproduce), fix: kept(answer.fix), severity, evidence: brief.evidence.map(({ id, tool, ruleId }) => ({ id, tool, ruleId })) } };
+  const reachability = answer.reachability ? { verdict: answer.reachability.verdict, why: kept(answer.reachability.why) } : null;
+  const evidence = [...brief.evidence.map(({ id, tool, ruleId }) => ({ id, tool, ruleId })), ...(brief.source ? [{ id: SOURCE_ID, tool: "source", ruleId: `${brief.source.path} from line ${brief.source.startLine}` }] : [])];
+  return { ok: true, note: { explained: kept(answer.explained), reproduce: kept(answer.reproduce), fix: kept(answer.fix), severity, reachability, evidence } };
 }

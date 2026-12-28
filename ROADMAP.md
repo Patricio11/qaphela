@@ -1636,7 +1636,11 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 
 - [ ] **The adapter (`lib/ai/`):** pluggable Claude or OpenAI, one at a time, model named, key from
       the Integrations screen, encrypted at rest. Off unless a key is set and switched on.
-      *(Claude built 2026-12-25, approved 2026-12-25; OpenAI is not built. `lib/ai/model.ts` is the one door
+      *(OpenAI built 2026-12-28, approved 2026-12-28, works with the owner's key; the default model of each provider is its least expensive, on the owner's word: `lib/ai/openai.ts`, the official `openai` package and
+      its Responses API with `store: false`, the models `gpt-6.3-astra`, `gpt-6.2-sol` and `gpt-6-luna`
+      as the provider's documentation named them that day. One provider and one key at a time. Proven
+      with a stand-in that answers instead of the provider, and by the owner with a real key.)*
+      *(Claude built 2026-12-25, approved 2026-12-25. `lib/ai/model.ts` is the one door
       to a model and `lib/ai/claude.ts` the one provider, with the official SDK, the answer in a fixed
       form, no tool, and the provider's refusals and limits said in plain sentences. The key is encrypted
       with the vault under `platform|ai|claude` in `platform_settings` and is never handed to a page
@@ -1644,28 +1648,35 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       the key, the switch, a Test button and a button to remove the key. Proven on the database with a
       made-up key and a stand-in model. **Not proven with a real key: no request was ever sent to a
       provider.**)*
-- [ ] **What it is given:** the normalised findings and their evidence, and for SAST findings the
+- [x] **What it is given:** the normalised findings and their evidence, and for SAST findings the
       surrounding source. **Never** a live secret. Target responses and code comments are
       untrusted text: the model gets no tools, and its output is parsed against a fixed schema.
       *(Built 2026-12-25 for one finding at a time, approved 2026-12-25: `lib/ai/brief.ts`. The stored words of
       the finding, marked F, and at most 6 pieces of evidence of 6,000 characters, marked E1 and so on.
       Every text goes through `redactSecrets` and `maskSensitive` once more. The label of an identity is
       not sent, only whether somebody was signed in. What a target wrote is fenced, and a closing tag in
-      it is taken out. Not built: the surrounding source of a SAST finding.)*
+      it is taken out.)*
+      *(The surrounding source built 2026-12-28, approved 2026-12-28: `lib/ai/source.ts`, marked S1, 60 lines
+      before the flagged line and 40 after, at most 8,000 characters. Never a file of settings or keys,
+      never a file in which a secret was found, never one outside the source folder, and every written
+      value that is named or shaped like a secret is masked. **Limit:** masking by name and shape can miss
+      a short secret under an unusual name, so this is less certain than for stored evidence.)*
 - [ ] **What it does:**
   - Group near-duplicates the fingerprint missed and propose the grouping for the user to accept.
   - Re-rank severity with context and say why, as a suggestion beside the rubric score. *(Built
     2026-12-25 for one finding, approved 2026-12-25: shown beside the finding, and the severity is never
     changed. Not built: ranking a whole list.)*
   - Judge whether a SAST finding is reachable or already sanitised, as a suggestion with the lines
-    it relied on.
+    it relied on. *(Built 2026-12-28, approved 2026-12-28: `reachability` in the answer, "reachable",
+    "cleaned" or "unclear", refused unless every reason cites the lines. Shown beside the finding; it
+    changes and closes nothing. Not proven with a real model.)*
   - Write the plain-words explanation and the reproduction steps from the evidence. *(Built
     2026-12-25, approved 2026-12-25: the button "Ask the AI to explain" on a finding, `lib/ai/explain.ts`.)*
   - Draft a fix (a diff or a code snippet) the user reads and applies. *(Built 2026-12-25 as sentences,
     approved 2026-12-25. Not a diff.)*
   - **Propose a test.** It may suggest a check for the verification stage to run. Only a
     deterministic verifier's result can create or confirm a finding (Rule 5).
-- [ ] Every AI sentence carries a link to the finding evidence it used. Output is marked "AI" until
+- [x] Every AI sentence carries a link to the finding evidence it used. Output is marked "AI" until
       the user has read it. A test asserts the AI can never emit a finding id that no tool created.
       *(Built 2026-12-25, approved 2026-12-25: `lib/ai/answer.ts`. Every sentence names F or the evidence it
       rests on, and an answer with one sentence that names nothing, or evidence that was not given, is

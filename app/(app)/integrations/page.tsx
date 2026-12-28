@@ -29,7 +29,7 @@ export default async function IntegrationsPage() {
           settings={{
             ...ai,
             providers: PROVIDERS.map((value) => ({ value, label: PROVIDER_WORD[value] })),
-            models: MODELS[ai.provider].map((one) => ({ value: one.id, label: one.label })),
+            models: Object.fromEntries(PROVIDERS.map((provider) => [provider, MODELS[provider].map((one) => ({ value: one.id, label: one.label }))])),
           }}
         />
       </Page>

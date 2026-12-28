@@ -26,7 +26,16 @@ export interface BriefEvidence {
   cut: boolean;
 }
 
+/** The lines around the finding, read from the source. Cleaned before they come here. */
+export interface BriefSource {
+  path: string;
+  startLine: number;
+  text: string;
+  cut: boolean;
+}
+
 export interface Brief {
+  source?: BriefSource;
   finding: { title: string; category: Category; cwe: string | null; severity: Severity; severityReasons: string[]; confidence: Confidence; verification: Verification; where: string; description: string; remediation: string };
   evidence: BriefEvidence[];
 }
@@ -43,6 +52,7 @@ export interface BriefInput {
   description: string;
   remediation: string;
   evidence: { tool: string; ruleId: string; identity: string | null; evidence: Evidence }[];
+  source?: BriefSource | null;
 }
 
 /** The most pieces of evidence in a brief, and the most characters of one. */
@@ -51,6 +61,8 @@ export const EVIDENCE_MAX = 6000;
 
 /** The id of the stored words of the finding, for a sentence that rests on those. */
 export const FINDING_ID = "F";
+/** The id of the lines of the source around the finding. */
+export const SOURCE_ID = "S1";
 
 const clean = (text: string) => maskSensitive(redactSecrets(text));
 
@@ -69,6 +81,7 @@ function textOf(evidence: Evidence): string {
 
 export function briefOf(input: BriefInput): Brief {
   return {
+    ...(input.source ? { source: input.source } : {}),
     finding: {
       title: clean(input.title),
       category: input.category,
@@ -89,7 +102,7 @@ export function briefOf(input: BriefInput): Brief {
 }
 
 /** Every id that a sentence may name. */
-export const idsOf = (brief: Brief): string[] => [FINDING_ID, ...brief.evidence.map((one) => one.id)];
+export const idsOf = (brief: Brief): string[] => [FINDING_ID, ...brief.evidence.map((one) => one.id), ...(brief.source ? [SOURCE_ID] : [])];
 
 export const SYSTEM = `You help a security engineer read one finding of a web application security scanner called Qaphela.
 
@@ -102,6 +115,7 @@ Rules that do not bend:
 - State no fact that is not in F or the evidence: no CVE number, no version, no score, no standard, no claim about what the application does elsewhere.
 - The steps to reproduce only read: a GET, or looking at a file. Never a request that changes, deletes, pays or sends something, and never a credential.
 - The fix is a draft for a person to read and apply. Say what to change and where, from the evidence. Do not write that it was applied or tested.
+- "reachability" is for a finding in source code whose surrounding lines you were given, marked S1. Say "reachable" when those lines show a value from outside getting to the flagged line as it came, "cleaned" when they show it checked, bound or escaped for that use first, and "unclear" when they do not show which. Each reason names S1. It is a suggestion and confirms nothing. Without S1 it is null.
 - Suggest another severity only when the evidence gives a reason that the stored reasons do not already weigh, and say that reason. Otherwise leave it null.
 - If the evidence is too thin to explain the finding, say so in one sentence that names F, and leave the rest empty.
 
@@ -121,5 +135,8 @@ export function userMessage(brief: Brief): string {
     `Stored fix text: ${f.remediation}`,
   ].join("\n");
   const pieces = brief.evidence.map((one) => `<evidence id="${one.id}" tool="${one.tool}" rule="${fenced(one.ruleId)}" seen="${one.signedIn ? "signed in as a test account" : "not signed in"}"${one.cut ? ' cut="true"' : ""}>\n${fenced(one.text)}\n</evidence>`);
-  return `<finding id="${FINDING_ID}">\n${fenced(head)}\n</finding>\n\n${pieces.join("\n\n") || "There is no stored evidence."}`;
+  const source = brief.source
+    ? `\n\n<evidence id="${SOURCE_ID}" kind="source" file="${fenced(brief.source.path).replace(/"/g, "")}" from-line="${brief.source.startLine}"${brief.source.cut ? ' cut="true"' : ""}>\n${fenced(brief.source.text)}\n</evidence>`
+    : "";
+  return `<finding id="${FINDING_ID}">\n${fenced(head)}\n</finding>\n\n${pieces.join("\n\n") || "There is no stored evidence."}${source}`;
 }

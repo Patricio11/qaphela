@@ -6,6 +6,7 @@ import type { Clock } from "@/lib/clock";
 import { decryptSecret, encryptSecret } from "@/lib/vault";
 import { claudeModel } from "./claude";
 import { type AiModel, MODELS, type Provider, PROVIDERS } from "./model";
+import { openaiModel } from "./openai";
 
 /**
  * The settings of the AI layer: one provider, one model, one key, and a switch that is off until a person
@@ -90,5 +91,6 @@ export async function removeAiKey(db: Db, clock: Clock, input: { userId: string 
 export async function aiModel(db: Db, options: { needOn: boolean }): Promise<AiModel | null> {
   const value = await stored(db);
   if (value.secret === null || (options.needOn && !value.enabled)) return null;
-  return claudeModel(decryptSecret(value.secret, context(value.provider)), value.model);
+  const make = value.provider === "openai" ? openaiModel : claudeModel;
+  return make(decryptSecret(value.secret, context(value.provider)), value.model);
 }

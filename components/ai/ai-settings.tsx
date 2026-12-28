@@ -17,7 +17,8 @@ export interface AiSettingsView {
   hasKey: boolean;
   keySavedAt: string | null;
   providers: { value: string; label: string }[];
-  models: { value: string; label: string }[];
+  /** The models of each provider, by its id. */
+  models: Record<string, { value: string; label: string }[]>;
 }
 
 /** The AI layer: the provider, the model, the key and the switch. The key is typed in and never shown again. */
@@ -25,9 +26,19 @@ export function AiSettingsPanel({ settings }: { settings: AiSettingsView }) {
   const router = useRouter();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
+  const [provider, setProvider] = useState(settings.provider);
   const [model, setModel] = useState(settings.model);
   const [key, setKey] = useState("");
   const [tested, setTested] = useState<{ ok: boolean; note: string } | null>(null);
+
+  // A key belongs to one provider: another one needs its own key.
+  const keyOfThis = settings.hasKey && provider === settings.provider;
+  const choose = (next: string) => {
+    setProvider(next);
+    setModel(next === settings.provider ? settings.model : (settings.models[next]?.[0]?.value ?? ""));
+    setKey("");
+    setTested(null);
+  };
 
   const run = (work: () => Promise<{ ok: true } | { ok: false; error: string }>, failed: string, done?: () => void) =>
     startTransition(async () => {
@@ -58,20 +69,20 @@ export function AiSettingsPanel({ settings }: { settings: AiSettingsView }) {
           <li>What it writes is marked AI until a person has read it. Every request is in the audit log.</li>
         </ul>
         <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
-          <Select label="Provider" options={settings.providers} value={settings.provider} disabled />
-          <Select label="Model" options={settings.models} value={model} onValueChange={setModel} />
+          <Select label="Provider" options={settings.providers} value={provider} onValueChange={choose} />
+          <Select label="Model" options={settings.models[provider] ?? []} value={model} onValueChange={setModel} />
         </div>
         <Input
-          label={settings.hasKey ? "A new key (leave empty to keep the saved one)" : "Key"}
+          label={keyOfThis ? "A new key (leave empty to keep the saved one)" : "Key"}
           type="password"
           autoComplete="off"
           spellCheck={false}
           mono
           value={key}
           onChange={(event) => setKey(event.target.value)}
-          hint={settings.hasKey ? "A key is saved, encrypted. It is not shown again." : "The key is encrypted before it is stored and is not shown again."}
+          hint={keyOfThis ? "A key is saved, encrypted. It is not shown again." : settings.hasKey ? "Saving a key here replaces the one that is saved, and switches the AI off." : "The key is encrypted before it is stored and is not shown again."}
         />
-        {settings.hasKey && settings.keySavedAt ? (
+        {keyOfThis && settings.keySavedAt ? (
           <p className="text-[13px] text-ink-2">
             Key saved <LocalTime iso={settings.keySavedAt} />.
           </p>
@@ -79,10 +90,10 @@ export function AiSettingsPanel({ settings }: { settings: AiSettingsView }) {
         <div className="flex flex-wrap gap-3">
           <Button
             variant="primary"
-            disabled={pending || (key.trim() === "" && (!settings.hasKey || model === settings.model))}
+            disabled={pending || (key.trim() === "" && (!keyOfThis || model === settings.model))}
             onClick={() =>
               run(
-                () => saveAiAction({ provider: settings.provider, model, ...(key.trim() ? { key: key.trim() } : {}) }),
+                () => saveAiAction({ provider, model, ...(key.trim() ? { key: key.trim() } : {}) }),
                 "Not saved.",
                 () => {
                   setKey("");

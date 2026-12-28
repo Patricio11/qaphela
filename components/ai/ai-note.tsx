@@ -18,6 +18,7 @@ export interface AiNoteView {
   reproduce: AiSentenceView[];
   fix: AiSentenceView[];
   severity: { suggested: string; why: AiSentenceView[] } | null;
+  reachability: { verdict: "reachable" | "cleaned" | "unclear"; why: AiSentenceView[] } | null;
   /** What each evidence number is, in words: "E1" to "zap, rule 10038". */
   evidence: { id: string; word: string }[];
   model: string;
@@ -41,6 +42,8 @@ function Sentences({ title, lines }: { title: string; lines: AiSentenceView[] })
   );
 }
 
+const REACH_WORD = { reachable: "It reads the code as reachable", cleaned: "It reads the value as cleaned before it gets there", unclear: "The lines do not show whether it is reachable" };
+
 /**
  * What the AI wrote beside a finding, and the button that asks it. It is marked AI, and "not read yet"
  * until a person says they read it. Nothing here changes the finding.
@@ -63,7 +66,7 @@ export function AiNotePanel({ findingId, on, note }: { findingId: string; on: bo
       <Panel aria-label="AI">
         <PanelHeader title="AI" note="Not asked about this finding." />
         <div className="flex flex-col gap-3 px-5 py-4">
-          <p className="text-ink-2">Asking sends the words of this finding and its evidence, cleaned of secrets and personal data, to the model. It can explain, say how to see it again and draft a fix. It cannot change the finding.</p>
+          <p className="text-ink-2">Asking sends the words of this finding and its evidence, cleaned of secrets and personal data, to the model. For a finding in the source, the lines around it are sent too, cleaned the same way. It can explain, say how to see it again and draft a fix. It cannot change the finding.</p>
           <div>
             <Button disabled={pending} onClick={ask}>
               {pending ? "Asking, this can take a minute" : "Ask the AI to explain"}
@@ -85,6 +88,12 @@ export function AiNotePanel({ findingId, on, note }: { findingId: string; on: bo
         <Sentences title="What it is" lines={note.explained} />
         <Sentences title="How to see it again" lines={note.reproduce} />
         <Sentences title="A draft of a fix" lines={note.fix} />
+        {note.reachability ? (
+          <div className="flex flex-col gap-1.5">
+            <Sentences title={REACH_WORD[note.reachability.verdict]} lines={note.reachability.why} />
+            <p className="text-[13px] text-ink-2">A suggestion from the lines around the finding. It confirms nothing and closes nothing.</p>
+          </div>
+        ) : null}
         {note.severity ? (
           <div className="flex flex-col gap-1.5">
             <Sentences title={`It suggests the severity ${note.severity.suggested}`} lines={note.severity.why} />

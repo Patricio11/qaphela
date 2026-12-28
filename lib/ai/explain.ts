@@ -1,14 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { findingDetail } from "@/db/queries";
-import { findings } from "@/db/schema";
+import { findings, projects } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
-import type { AiNote } from "@/lib/engine/types";
+import type { AiNote, FindingLocation } from "@/lib/engine/types";
 import { acceptAnswer } from "./answer";
 import { briefOf, SYSTEM, userMessage } from "./brief";
 import type { AiModel } from "./model";
 import { aiModel } from "./settings";
+import { sourceAround } from "./source";
 
 /**
  * Ask the model about one finding, check the answer, and keep it beside the finding (ROADMAP.md, Phase 7).
@@ -25,7 +26,7 @@ export async function explainFinding(db: Db, clock: Clock, input: { findingId: s
   const detail = await findingDetail(db, input.findingId);
   if (!detail) return { ok: false, error: "This finding is gone." };
   const { finding } = detail;
-  const brief = briefOf({ ...finding, evidence: detail.evidence.map(({ tool, ruleId, identity, evidence }) => ({ tool, ruleId, identity, evidence })) });
+  const brief = briefOf({ ...finding, evidence: detail.evidence.map(({ tool, ruleId, identity, evidence }) => ({ tool, ruleId, identity, evidence })), source: await sourceOf(db, finding) });
   const asked = await model.ask(SYSTEM, userMessage(brief));
   const accepted = asked.answer === null ? { ok: false as const, why: asked.problem ?? "There was no answer." } : acceptAnswer(asked.answer, brief);
   await logAction(db, clock, {
@@ -34,12 +35,22 @@ export async function explainFinding(db: Db, clock: Clock, input: { findingId: s
     subjectId: finding.id,
     projectId: finding.projectId,
     userId: input.userId,
-    detail: { provider: model.provider, model: asked.model, evidence: brief.evidence.length, inputTokens: asked.usage.input, outputTokens: asked.usage.output, ...(accepted.ok ? {} : { why: accepted.why }) },
+    detail: { provider: model.provider, model: asked.model, evidence: brief.evidence.length, ...(brief.source ? { sourceFile: brief.source.path } : {}), inputTokens: asked.usage.input, outputTokens: asked.usage.output, ...(accepted.ok ? {} : { why: accepted.why }) },
   });
   if (!accepted.ok) return { ok: false, error: accepted.why };
   const note: AiNote = { ...accepted.note, provider: model.provider, model: asked.model, generatedAt: clock.now().toISOString(), readAt: null };
   await db.update(findings).set({ ai: note }).where(eq(findings.id, finding.id));
   return { ok: true };
+}
+
+/** The lines around a finding of the source. Nothing for a file in which a secret was found: its other lines are as likely to hold one. */
+async function sourceOf(db: Db, finding: { projectId: string; location: FindingLocation }) {
+  const at = finding.location;
+  if (at.kind !== "file" || at.line === undefined) return null;
+  const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, finding.projectId)).limit(1);
+  if (!project?.repoPath) return null;
+  const [secret] = await db.select({ id: findings.id }).from(findings).where(and(eq(findings.projectId, finding.projectId), eq(findings.category, "secrets"), sql`${findings.location}->>'value' = ${at.value}`)).limit(1);
+  return secret ? null : sourceAround(project.repoPath, at.value, at.line);
 }
 
 /** A person says that they read what the AI wrote. From then on it is shown without the mark "not read yet". */

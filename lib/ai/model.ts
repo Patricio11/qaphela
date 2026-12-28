@@ -23,17 +23,22 @@ export interface AiModel {
   test(): Promise<{ ok: boolean; note: string }>;
 }
 
-export const PROVIDERS = ["claude"] as const;
+export const PROVIDERS = ["claude", "openai"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
-/** The models a person can pick, by the provider's own ids. The first is the default. */
+/** The models a person can pick, by the provider's own ids. The first is the default: the least expensive one, on the owner's word. */
 export const MODELS: Record<Provider, { id: string; label: string }[]> = {
   claude: [
-    { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (least expensive)" },
     { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
-    { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2 (most expensive)" },
+  ],
+  openai: [
+    { id: "gpt-6-luna", label: "GPT-6 Luna (least expensive)" },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+    { id: "gpt-6.3-astra", label: "GPT-6.3 Astra (most expensive)" },
   ],
 };
 
-export const PROVIDER_WORD: Record<Provider, string> = { claude: "Claude (Anthropic)" };
+export const PROVIDER_WORD: Record<Provider, string> = { claude: "Claude (Anthropic)", openai: "OpenAI" };

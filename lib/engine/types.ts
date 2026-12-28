@@ -173,6 +173,8 @@ export type AiNote = {
   fix?: AiSentence[];
   /** Another severity than the rating gave, with the reasons. Null: it suggests none. */
   severity?: { suggested: Severity; why: AiSentence[] } | null;
+  /** For a finding of the source: whether the model reads the lines around it as reachable. A suggestion. */
+  reachability?: { verdict: "reachable" | "cleaned" | "unclear"; why: AiSentence[] } | null;
   /** The evidence as it was numbered for the model: which tool rule each number is. */
   evidence?: { id: string; tool: string; ruleId: string }[];
   provider?: string;

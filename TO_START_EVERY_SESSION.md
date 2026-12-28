@@ -383,7 +383,7 @@ login screen until Phase 11.
     a suggested severity (`lib/ai/`). Off until a person saves a key and switches it on. The model gets the
     stored words of one finding and its evidence, cleaned a second time, and no tool. Every sentence has to
     name the evidence it rests on, or the whole answer is refused. It is stored in `findings.ai` only and
-    changes nothing of the finding. Claude only, by the official SDK; the default model is `claude-opus-5-5`.
+    changes nothing of the finding. Claude by its official SDK, and since 2026-12-28 OpenAI by its own (`lib/ai/openai.ts`, approved 2026-12-28). The default model is the least expensive of the provider, on the owner's word of that day.
     **No request was ever sent to a provider: it is proven with a stand-in model.** Not built: grouping, the
     judgement of a SAST finding, proposing a test, OpenAI.
   - **Phase 8, first part.** The step `network` on Standard and Deep: the proxy itself opens one connection to
