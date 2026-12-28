@@ -242,3 +242,32 @@ describe("a proposed check and a draft diff", () => {
     expect(acceptAnswer({ ...good(), check: [sentence("x", "E9")] }, withSource)).toMatchObject({ ok: false });
   });
 });
+
+describe("a draft diff that is not of the lines the model was given", () => {
+  const source = { path: "app/a.php", startLine: 1, text: "<?php\n$q = $_GET['q'];\n$key = '****';\n\nrun($q);", cut: false };
+  const brief = briefOf(input({ category: "injection", source }));
+  const answer = (diff: string) => acceptAnswer({ ...good(), patch: { diff, evidence: ["S1"] } }, brief);
+  const head = "--- a/app/a.php\n+++ b/app/a.php\n@@ -1,3 +1,3 @@\n";
+
+  it("is kept when every line it keeps or removes stands there, in that order", () => {
+    for (const diff of [`${head} <?php\n-$q = $_GET['q'];\n+$q = (int) $_GET['q'];`, `diff --git a/app/a.php b/app/a.php\nindex 1..2\n${head} $key = '****';\n\n-run($q);\n+run((int) $q);\n`, `--- a.php\n+++ a.php\n@@\n-run($q);\n+run(1);`]) {
+      const result = answer(diff);
+      expect(result, diff).toMatchObject({ ok: true, note: { patch: { diff } } });
+      expect(result.ok && result.note.patchLeft).toBeFalsy();
+    }
+  });
+
+  it("is left out, and the rest of the answer kept, when it is of another file, of lines that are not there, or of none", () => {
+    const wrong = {
+      "another file": "--- a/app/b.php\n+++ b/app/b.php\n@@\n-run($q);\n+run(1);",
+      "a second file": `${head}-run($q);\n+run(1);\n--- a/b.php\n+++ b/b.php\n@@\n-x\n+y`,
+      "a line that is not there": `${head}-made_up($q);\n+run(1);`,
+      "lines that do not follow each other": `${head} <?php\n-run($q);\n+run(1);`,
+      "no line to stand on": `${head}+run(1);`,
+      "no change": `${head} run($q);`,
+      "a masked value written as code": `${head}-run($q);\n+run('****');`,
+      "no diff": "Change line 2.",
+    };
+    for (const [why, diff] of Object.entries(wrong)) expect(answer(diff), why).toMatchObject({ ok: true, note: { patch: null, patchLeft: true, explained: [{}] } });
+  });
+});

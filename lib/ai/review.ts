@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { OPEN_STATUSES, PUTS_BEHIND } from "@/db/behind";
 import type { Db } from "@/db/client";
-import { OPEN_STATUSES } from "@/db/queries";
 import { findingLinks, findings, targets } from "@/db/schema";
 import { logAction } from "@/lib/audit";
 import type { Clock } from "@/lib/clock";
@@ -132,20 +132,37 @@ export async function reviewView(db: Db, review: AiReview | null) {
   };
 }
 
-/** A person accepts one proposed group, or takes it apart again. Shown as one, under the most severe of them. */
+/**
+ * A person accepts one proposed group, or takes it apart again. Shown as one, under the most severe of them
+ * that is in the list by itself. A finding is in one accepted group at most, so no group hides another.
+ */
 export async function setGroup(db: Db, clock: Clock, input: { targetId: string; index: number; on: boolean; userId: string }): Promise<Reviewed> {
-  const [target] = await db.select({ projectId: targets.projectId, review: targets.aiReview }).from(targets).where(eq(targets.id, input.targetId)).limit(1);
-  const group = target?.review?.groups[input.index];
-  if (!target?.review || !group) return { ok: false, error: "This proposal is gone." };
-  // Only findings of this target that are still there.
-  const rows = await db.select({ id: findings.id, severity: findings.severity }).from(findings).where(and(eq(findings.targetId, input.targetId), inArray(findings.id, group.ids)));
-  if (rows.length < 2) return { ok: false, error: "Fewer than two of these findings are still there." };
-  const [leader, ...others] = [...rows].sort((a, b) => mostSevereFirst(a, b) || a.id.localeCompare(b.id));
-  const now = clock.now();
-  if (input.on) await db.insert(findingLinks).values(others.map((other) => ({ projectId: target.projectId, findingId: other.id, relatedFindingId: leader!.id, kind: "grouped" as const, about: group.why, createdAt: now }))).onConflictDoNothing();
-  else await db.delete(findingLinks).where(and(eq(findingLinks.kind, "grouped"), eq(findingLinks.relatedFindingId, leader!.id), inArray(findingLinks.findingId, others.map((other) => other.id))));
-  const groups = target.review.groups.map((one, at) => (at === input.index ? { ...one, accepted: input.on } : one));
-  await db.update(targets).set({ aiReview: { ...target.review, groups } }).where(eq(targets.id, input.targetId));
-  await logAction(db, clock, { action: input.on ? "ai.group_accepted" : "ai.group_taken_apart", subjectType: "target", subjectId: input.targetId, projectId: target.projectId, userId: input.userId, detail: { shownAs: leader!.id, behind: others.map((other) => other.id) } });
-  return { ok: true };
+  return db.transaction(async (tx) => {
+    // Locked: two answers at once must not both read the groups as they were.
+    const [target] = await tx.select({ projectId: targets.projectId, review: targets.aiReview }).from(targets).where(eq(targets.id, input.targetId)).limit(1).for("update");
+    const group = target?.review?.groups[input.index];
+    if (!target?.review || !group) return { ok: false, error: "This proposal is gone." };
+    let detail: Record<string, unknown>;
+    if (input.on) {
+      const taken = new Set(target.review.groups.filter((one, at) => one.accepted && at !== input.index).flatMap((one) => one.ids));
+      if (group.ids.some((id) => taken.has(id))) return { ok: false, error: "One of these findings is already in a group that is shown as one. Take that group apart first." };
+      // Only findings of this target that are still there and open.
+      const rows = await tx.select({ id: findings.id, severity: findings.severity }).from(findings).where(and(eq(findings.targetId, input.targetId), inArray(findings.id, group.ids), inArray(findings.status, [...OPEN_STATUSES])));
+      if (rows.length < 2) return { ok: false, error: "Fewer than two of these findings are still open." };
+      const behind = new Set((await tx.select({ id: findingLinks.findingId }).from(findingLinks).where(and(PUTS_BEHIND, inArray(findingLinks.findingId, rows.map((row) => row.id))))).map((row) => row.id));
+      const [leader] = rows.filter((row) => !behind.has(row.id)).sort((a, b) => mostSevereFirst(a, b) || a.id.localeCompare(b.id));
+      if (!leader) return { ok: false, error: "Each of these findings is already shown under another one." };
+      const others = rows.filter((row) => row.id !== leader.id);
+      await tx.insert(findingLinks).values(others.map((other) => ({ projectId: target.projectId, findingId: other.id, relatedFindingId: leader.id, kind: "grouped" as const, about: group.why, createdAt: clock.now() }))).onConflictDoNothing();
+      detail = { shownAs: leader.id, behind: others.map((other) => other.id) };
+    } else {
+      // By the group and not by who leads it: a rating can have changed since, and with it the most severe one.
+      const gone = await tx.delete(findingLinks).where(and(eq(findingLinks.kind, "grouped"), inArray(findingLinks.relatedFindingId, group.ids), inArray(findingLinks.findingId, group.ids))).returning({ id: findingLinks.findingId, front: findingLinks.relatedFindingId });
+      detail = { shownAs: gone[0]?.front ?? null, behind: gone.map((one) => one.id) };
+    }
+    const groups = target.review.groups.map((one, at) => (at === input.index ? { ...one, accepted: input.on } : one));
+    await tx.update(targets).set({ aiReview: { ...target.review, groups } }).where(eq(targets.id, input.targetId));
+    await logAction(tx, clock, { action: input.on ? "ai.group_accepted" : "ai.group_taken_apart", subjectType: "target", subjectId: input.targetId, projectId: target.projectId, userId: input.userId, detail });
+    return { ok: true };
+  });
 }

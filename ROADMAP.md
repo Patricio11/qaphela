@@ -1668,7 +1668,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       in the answer about one finding, words for a person: **the verifier does not run it.** **A draft
       diff** is `patch`, only for lines that were read. Proven with OpenAI `gpt-6-luna` on the planted
       target: the explanation was kept, one sorting was refused for naming a number it was not given and
-      the next was kept. Its reasons there mostly repeat the rating.)*
+      the next was kept. Its reasons there mostly repeat the rating. **Repaired 2026-12-28,
+      approved 2026-12-29,** after a review of that commit: an accepted group was not shown or counted as one anywhere
+      but on the page of the finding in front; it could not be taken apart after a rating had changed;
+      groups that share a finding could be accepted together; and a draft diff was not held against the
+      lines the model was given. Now one rule (`db/behind.ts`) decides for the list, the counts, the
+      comparison and the report, and a group holds only while the finding in front is open and in the list
+      itself, so none is lost. A diff that does not fit the lines is left out and the page says so
+      (`lib/ai/patch.ts`). Tests on the real database, rolled back: `tests/e2e/ai-groups.spec.ts`.)*
   - Group near-duplicates the fingerprint missed and propose the grouping for the user to accept.
   - Re-rank severity with context and say why, as a suggestion beside the rubric score. *(Built
     2026-12-25 for one finding, approved 2026-12-25: shown beside the finding, and the severity is never
@@ -1726,7 +1733,10 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       that answers there keeps its severity, and one that is refused there is low or information and says
       "on this computer only". A retest on the same day rated 135 and 445 as reachable from the network
       and the other five as this computer only, under the same findings. A refusal on Windows takes about
-      two seconds, so this question waits four.
+      two seconds, so this question waits four. **Repaired 2026-12-28, approved 2026-12-29** (image `0.39.0`):
+      "on this computer only" was also said when one address refused and another gave no answer, or when
+      there were more addresses than it asked. It is said now only when every address refused. Networks
+      inside this computer (WSL, containers, virtual machines) are not asked, and IPv6 is not either.
       Limits: TCP only; a service on a port outside the list is not looked for; the version of a
       service is only what it names itself.
 - [ ] **`naabu`** for open ports on the registered hosts only, then service and version detection on
@@ -1756,7 +1766,13 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       (nothing is pulled), read by the pinned Trivy with no network and the database read-only, and the
       archive is deleted. A finding of an image is apart from the same advisory in the source. Proven by a
       whole scan: `node:24-alpine` 41 known vulnerabilities, Juice Shop 177, and a name that is not there
-      said as not checked. **Not checked:** Java archives, and secrets or settings inside an image.)*
+      said as not checked. **Not checked:** Java archives, and secrets or settings inside an image.
+      **Repaired 2026-12-28, approved 2026-12-29:** when one image could not be read and another was, the
+      findings of the first were called "not seen again", and the report did not name it and still said that
+      images are not checked. The step now keeps which images it read. Proven by two scans of the planted
+      target: with the Juice Shop image missing, its 177 findings are "not looked for" and none is gone. A
+      retest of an image no longer crawls the target, the step runs when the request budget is used up, and
+      a worker removes the saved images of one that died.)*
 - [x] A known-answer compose with planted services (an open Redis, an old SSH banner) *(built
       2026-12-25, approved 2026-12-25: `scanner-images/dev-targets/network.compose.yml`, one host with a web
       page, Redis without a password, an SSH server that names an old version, a server that greets as

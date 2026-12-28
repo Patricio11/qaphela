@@ -190,8 +190,7 @@ export async function requestCancel(db: Db, clock: Clock, input: { scanId: strin
  * step that asked at more places than are kept keeps none: its count stays empty, which reads as
  * "not known".
  */
-export async function keepPlaces(db: Db, scanId: string, stepId: string, requests: ProxyLogEntry[]): Promise<void> {
-  const places = placesAsked(requests);
+export async function keepPlaces(db: Db, scanId: string, stepId: string, places: string[] | null): Promise<void> {
   if (places === null) return;
   for (let from = 0; from < places.length; from += 1000) {
     await db.insert(scanStepPlaces).values(places.slice(from, from + 1000).map((place) => ({ scanId, stepId, place }))).onConflictDoNothing();
@@ -545,6 +544,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const ofTheTarget = tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana";
       proxy.record(ofTheTarget);
       turns.push({ from: egress.length, probes: !ofTheTarget });
+      let looked: string[] | null = null;
       const env: ToolEnv = {
         ctx,
         docker,
@@ -562,6 +562,9 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         signal: abort.signal,
         state,
         identity: tool.identity,
+        looked: (places) => {
+          looked = places;
+        },
         store: async (drafts: ObservationDraft[]) => {
           // Rule 9, for every tool: no finding keeps a record of a person that the target handed out.
           listen();
@@ -595,7 +598,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       await new Promise((resolve) => setTimeout(resolve, 400));
       await keepExchanges();
       // Where the step asked, for the comparison with other scans. A scan does not fail for it.
-      await keepPlaces(db, scanId, step.id, egress.slice(mark)).catch((e) => console.error("[scan] places", e));
+      await keepPlaces(db, scanId, step.id, looked ?? placesAsked(egress.slice(mark))).catch((e) => console.error("[scan] places", e));
       // Rule 7, detect and report: what the proxy held back because it would move money or reach a person is a finding of the step that asked.
       const held = heldByFloor(egress.slice(mark), state.siteMap);
       if (held.drafts.length > 0 || held.other > 0) {

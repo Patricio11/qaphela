@@ -58,7 +58,7 @@ export const SHOWN = 12;
 const group = (id: string, title: string, why: string, all: string[], count: number | null = all.length): NotTestedGroup => ({ id, title, why, count, items: all.slice(0, SHOWN), more: all.length === 0 ? 0 : Math.max(0, (count ?? all.length) - Math.min(all.length, SHOWN)) });
 
 /** A step says in its own sentence what it left: these are the words by which such a sentence is known. */
-const SAYS_LESS = /\b(did not|could not|was not|were not|not everything|nothing could|refused|not run|not tested|not asked|not opened|not sent|not compared|not read|left out|not listed|is not reported|are not reported)\b/i;
+const SAYS_LESS = /\b(did not|could not|was not|were not|not everything|nothing could|refused|not run|not tested|not checked|not asked|not opened|not sent|not compared|not read|left out|not listed|is not reported|are not reported)\b/i;
 
 /** The sentences of a step's summary. An address or a number with a point in it is no end of a sentence. */
 export const sentencesOf = (summary: string): string[] => summary.split(/(?<=[.!?])\s+(?=[A-Z0-9"])/).map((one) => one.trim()).filter(Boolean);
@@ -177,7 +177,7 @@ export function notTested(input: NotTestedInput): NotTestedGroup[] {
 /** What no scan tests. A line leaves this list in the commit that builds the check for it. */
 export const NEVER = [
   "Network services over UDP, on a port outside the list a scan asks, or on a host that is not the target's own; the version of a service, beyond what it names itself; and the traffic the target itself sends (not built yet: Phase 8 of the roadmap).",
-  "The container images of the project (not built yet: Phase 8).",
+  "Inside a container image of the project: Java archives, secrets and settings. Its packages are checked where the project names the image.",
   "The cloud account that the application runs in: who administers it, its keys, its storage and its logging (not built yet: Phase 8B).",
   "How much traffic the target withstands. Qaphela never floods a target.",
   "Whether passwords can be guessed. Qaphela does not guess them.",

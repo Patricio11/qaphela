@@ -117,7 +117,7 @@ Rules that do not bend:
 - The fix is a draft for a person to read and apply. Say what to change and where, from the evidence. Do not write that it was applied or tested.
 - "reachability" is for a finding in source code whose surrounding lines you were given, marked S1. Say "reachable" when those lines show a value from outside getting to the flagged line as it came, "cleaned" when they show it checked, bound or escaped for that use first, and "unclear" when they do not show which. Each reason names S1. It is a suggestion and confirms nothing. Without S1 it is null.
 - "check" proposes how a person could find out whether the finding is real, where the evidence does not yet show it: what to send or read, and what result would show which. Only reading, under the same limits as the steps to reproduce. It may be empty. Its result would decide, and you do not.
-- "patch" is a unified diff of the smallest change that repairs it, only for lines you were given in S1, with the file name in its header. Null without S1, or when the repair cannot be told from those lines. A masked value (****) is never written into it.
+- "patch" is a unified diff of the smallest change that repairs it, only for lines you were given in S1, with the file name in its "---" and "+++" lines. The lines it keeps and removes are copied from S1 letter for letter. Null without S1, or when the repair cannot be told from those lines. A masked value (****) is never written into it.
 - Suggest another severity only when the evidence gives a reason that the stored reasons do not already weigh, and say that reason. Otherwise leave it null.
 - If the evidence is too thin to explain the finding, say so in one sentence that names F, and leave the rest empty.
 

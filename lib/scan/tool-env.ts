@@ -103,6 +103,8 @@ export interface ToolEnv {
   state: ScanState;
   /** Set on the steps that run signed in. */
   identity?: IdentityRef;
+  /** For a step that sends nothing: the places it looked at, for the comparison with other scans. Without it, the places are those the proxy saw. */
+  looked(places: string[]): void;
   /** Store observations for this step. */
   store(drafts: ObservationDraft[]): Promise<PersistResult>;
 }

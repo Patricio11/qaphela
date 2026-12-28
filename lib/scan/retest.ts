@@ -6,7 +6,7 @@ import { approve } from "@/lib/containment/approval";
 import type { ApprovalInput } from "@/lib/containment/approval-words";
 import { changeOffer, type ChangeOffer, changePlanOf } from "@/lib/containment/check";
 import type { Clock } from "@/lib/clock";
-import { placeOf, type Sighting } from "@/lib/engine/diff";
+import { placeOfFinding, type Sighting } from "@/lib/engine/diff";
 import { paymentNotLooked } from "@/lib/engine/payment-looked";
 import { planRetest, type RetestOutcome, type RetestPlan, retestOutcome, retestSeed } from "@/lib/engine/retest";
 import type { Profile } from "@/lib/engine/types";
@@ -169,7 +169,7 @@ export async function retestsOf(db: Db, findingId: string): Promise<RetestRow[]>
     .where(and(eq(scans.kind, "retest"), sql`${scans.config}->'retest'->>'findingId' = ${findingId}`))
     .orderBy(desc(scans.queuedAt))
     .limit(RETESTS_SHOWN);
-  const place = finding.location.kind === "url" ? placeOf(finding.location.value) : null;
+  const place = placeOfFinding(finding.location);
   const rules = (await db.selectDistinct({ ruleId: observations.ruleId }).from(observations).where(eq(observations.findingId, findingId))).map((one) => one.ruleId);
   const rows: RetestRow[] = [];
   for (const run of runs) {

@@ -11,6 +11,7 @@ import { systemClock } from "@/lib/clock";
 import { runContainmentCheck } from "@/lib/containment/check";
 import { engineStatus, getDocker } from "@/lib/docker/client";
 import { cleanupScan } from "@/lib/docker/run";
+import { removeLeftoverImages } from "@/lib/docker/save-image";
 import { removeLeftoverProfiles } from "@/lib/identities/browser";
 import { runHandSignIn } from "@/lib/scan/hand-sign-in";
 import { runIdentityCheck } from "@/lib/scan/identity-check";
@@ -58,6 +59,8 @@ async function recoverFromCrash(): Promise<void> {
   // The window went with the worker. One that is only asked for is still in the queue, and will open.
   await db.update(scanIdentities).set({ handSignIn: null }).where(inArray(scanIdentities.handSignIn, ["open", "save", "cancel"]));
   await removeLeftoverProfiles();
+  const images = await removeLeftoverImages();
+  if (images > 0) log(`Removed ${images} saved image(s) of an interrupted scan.`);
 
   const engine = await engineStatus();
   if (!engine.reachable) {

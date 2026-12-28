@@ -30,13 +30,23 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1"]);
 const DOCKER_HOST = "host.docker.internal";
 
 /**
- * The network addresses of this computer. The proxy uses them for a target on it only, to tell a
- * service that another machine could reach from one that listens on the loopback address alone.
+ * Adapters of a network that exists only inside this computer, for WSL, containers and virtual machines. No
+ * other computer is on it, and a container often cannot ask there at all. A Hyper-V switch that is joined to
+ * a real network has another name and is not left out.
  */
-function ownAddresses(): string[] {
-  return Object.values(networkInterfaces())
-    .flatMap((found) => found ?? [])
-    .filter((one) => one.family === "IPv4" && !one.internal)
+const INSIDE = /^(vEthernet \((WSL|Default Switch|nat|DockerNAT)|docker\d|br-[0-9a-f]{12}$|veth[0-9a-f]{7}|virbr|VirtualBox Host-Only|VMware Network Adapter VMnet|vboxnet|vmnet)/i;
+
+/**
+ * The network addresses of this computer. The proxy uses them for a target on it only, to tell a
+ * service that another machine could reach from one that listens on the loopback address alone. An
+ * address that a computer gives itself when no network answers (169.254) is none that others use. IPv6
+ * is not asked: a service that listens on such an address alone is not told apart.
+ */
+export function ownAddresses(found: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
+  return Object.entries(found)
+    .filter(([name]) => !INSIDE.test(name))
+    .flatMap(([, list]) => list ?? [])
+    .filter((one) => one.family === "IPv4" && !one.internal && !one.address.startsWith("169.254."))
     .map((one) => one.address);
 }
 

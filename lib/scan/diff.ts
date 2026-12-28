@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
+import { PUTS_BEHIND } from "@/db/behind";
 import type { Db } from "@/db/client";
 import { findingLinks, findings, findingStatusHistory, observations, scans, scanStepPlaces, scanSteps } from "@/db/schema";
-import { type Compared, compareScans, placeOf, type ScanSeen } from "@/lib/engine/diff";
+import { type Compared, compareScans, placeOfFinding, type ScanSeen } from "@/lib/engine/diff";
 import { type FindingLocation, type FindingStatus, SEVERITIES, type Severity, type Verification } from "@/lib/engine/types";
 
 /** A finding as a row of the comparison. */
@@ -101,7 +102,7 @@ export async function scanComparison(db: Db, scanId: string, withId?: string): P
   const ids = seenIds.map((one) => one.id);
   const rows = ids.length === 0 ? [] : await db.select().from(findings).where(inArray(findings.id, ids));
   const places = new Map(rows.flatMap((row): [string, string][] => {
-    const place = row.location.kind === "url" ? placeOf(row.location.value) : null;
+    const place = placeOfFinding(row.location);
     return place === null ? [] : [[row.id, place]];
   }));
   const [now, ...earlier] = await seenBy(db, all.map((one) => ({ id: one.id, identities: labels(one) })), [...new Set(places.values())]);
@@ -112,7 +113,7 @@ export async function scanComparison(db: Db, scanId: string, withId?: string): P
   const compared: Compared = compareScans(now, earlier, firstSeenIn, places);
 
   // Left out: a finding behind another of the same weakness, when the scan that saw it saw the one in front too.
-  const links = ids.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(inArray(findingLinks.kind, ["duplicates", "correlates"]), inArray(findingLinks.findingId, ids)));
+  const links = ids.length === 0 ? [] : await db.select({ behind: findingLinks.findingId, front: findingLinks.relatedFindingId }).from(findingLinks).where(and(PUTS_BEHIND, inArray(findingLinks.findingId, ids)));
   const sawNow = new Set(now.sightings.map((one) => one.findingId));
   // For a finding this scan did not see: the scan that saw it last.
   const sawThen = (id: string) => new Set(earlier.find((one) => one.sightings.some((sighting) => sighting.findingId === id))?.sightings.map((sighting) => sighting.findingId) ?? []);

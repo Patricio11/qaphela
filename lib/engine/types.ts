@@ -106,7 +106,8 @@ export interface SiteMapEntry {
 export type FindingLocation =
   | { kind: "url"; value: string; method?: string; param?: string }
   | { kind: "file"; value: string; line?: number }
-  | { kind: "package"; value: string; ecosystem?: string }
+  /** `image`: the container image it was found in, without tag or digest. Absent: the package is one of the source. */
+  | { kind: "package"; value: string; ecosystem?: string; image?: string }
   | { kind: "host"; value: string; port?: number; protocol?: string };
 
 /** What a tool showed as proof. Secrets are redacted before this is built (Rule 9). */
@@ -158,10 +159,6 @@ export interface KnownExploited {
 /** One sentence of the AI layer, and the evidence it rests on: `F` for the stored words of the finding, `E1`, `E2` for its pieces of evidence. Never without one (Rule 5). */
 export type AiSentence = { text: string; evidence: string[] };
 
-/**
- * What the AI layer wrote about a finding (ROADMAP.md, Phase 7). A suggestion beside what the tools said: it changes
- * no severity, no status and no word of the finding. `readAt`: when a person said that they read it. Until then it is marked "AI".
- */
 /** What a model proposed about the open findings of one target. Kept beside the target and nowhere else. */
 export type AiReview = {
   first: { id: string; why: string }[];
@@ -174,6 +171,10 @@ export type AiReview = {
   generatedAt: string;
 };
 
+/**
+ * What the AI layer wrote about a finding (ROADMAP.md, Phase 7). A suggestion beside what the tools said: it changes
+ * no severity, no status and no word of the finding. `readAt`: when a person said that they read it. Until then it is marked "AI".
+ */
 export type AiNote = {
   explanation?: string;
   suggestedSeverity?: Severity;
@@ -192,6 +193,8 @@ export type AiNote = {
   check?: AiSentence[];
   /** A draft diff of the lines of the source that were read. Never applied by the platform. */
   patch?: { diff: string; evidence: string[] } | null;
+  /** True when it drafted a diff that does not fit the lines it was given. The diff was not kept. */
+  patchLeft?: boolean;
   /** The evidence as it was numbered for the model: which tool rule each number is. */
   evidence?: { id: string; tool: string; ruleId: string }[];
   provider?: string;

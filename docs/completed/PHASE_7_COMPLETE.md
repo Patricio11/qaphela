@@ -19,6 +19,14 @@ page.
 - Source is sent only around a finding in code, never from settings or key files or a file in which a
   secret was found.
 
+## Repaired after a review (2026-12-28, approved 2026-12-29)
+
+- An accepted group is one line and one in every count. Before, it was so only on the page of the finding
+  in front.
+- A finding is in one accepted group at most, and a group holds only while the finding in front is open and
+  in the list itself. So a group never makes a finding disappear.
+- A draft diff is kept only when the lines it keeps and removes are lines the model was given.
+
 ## Limits
 
 - Proven with OpenAI `gpt-6-luna` on planted findings. Claude has not been asked with a real key.

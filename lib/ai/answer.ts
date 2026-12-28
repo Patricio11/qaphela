@@ -3,6 +3,7 @@ import { redactSecrets } from "@/lib/engine/redact";
 import { maskSensitive } from "@/lib/engine/sensitive";
 import { type AiNote, type AiSentence, SEVERITIES } from "@/lib/engine/types";
 import { type Brief, idsOf, SOURCE_ID } from "./brief";
+import { patchFits } from "./patch";
 
 /**
  * What the AI layer may answer about one finding, and the check that every answer goes through before
@@ -30,7 +31,7 @@ export const Answer = z.strictObject({
 });
 export type Answer = z.infer<typeof Answer>;
 
-export type Accepted = { ok: true; note: Pick<AiNote, "explained" | "reproduce" | "fix" | "severity" | "reachability" | "check" | "patch" | "evidence"> } | { ok: false; why: string };
+export type Accepted = { ok: true; note: Pick<AiNote, "explained" | "reproduce" | "fix" | "severity" | "reachability" | "check" | "patch" | "patchLeft" | "evidence"> } | { ok: false; why: string };
 
 /** A long dash never reaches a page (the house rule holds for what a model writes too). */
 const tidy = (text: string) => maskSensitive(redactSecrets(text)).replace(/\s*[\u2013\u2014]\s*/g, ", ").trim();
@@ -53,7 +54,9 @@ export function acceptAnswer(raw: unknown, brief: Brief): Accepted {
   const severity = answer.severity && answer.severity.suggested !== brief.finding.severity ? { suggested: answer.severity.suggested, why: kept(answer.severity.why) } : null;
   const reachability = answer.reachability ? { verdict: answer.reachability.verdict, why: kept(answer.reachability.why) } : null;
   const evidence = [...brief.evidence.map(({ id, tool, ruleId }) => ({ id, tool, ruleId })), ...(brief.source ? [{ id: SOURCE_ID, tool: "source", ruleId: `${brief.source.path} from line ${brief.source.startLine}` }] : [])];
+  // The model says that its diff is of the lines it was given. One that is not is left out, and the page says so.
+  const fits = answer.patch !== null && brief.source !== undefined && patchFits(answer.patch.diff, brief.source);
   // A diff keeps its spaces and lines. A long dash becomes a hyphen, so that nothing else of it changes.
-  const patch = answer.patch ? { diff: maskSensitive(redactSecrets(answer.patch.diff)).replace(/[\u2013\u2014]/g, "-"), evidence: [...new Set(answer.patch.evidence)] } : null;
-  return { ok: true, note: { explained: kept(answer.explained), reproduce: kept(answer.reproduce), fix: kept(answer.fix), severity, reachability, check: kept(answer.check), patch, evidence } };
+  const patch = answer.patch && fits ? { diff: maskSensitive(redactSecrets(answer.patch.diff)).replace(/[\u2013\u2014]/g, "-"), evidence: [...new Set(answer.patch.evidence)] } : null;
+  return { ok: true, note: { explained: kept(answer.explained), reproduce: kept(answer.reproduce), fix: kept(answer.fix), severity, reachability, check: kept(answer.check), patch, ...(answer.patch && !fits ? { patchLeft: true } : {}), evidence } };
 }

@@ -395,13 +395,16 @@ login screen until Phase 11.
     2026-12-28. **Repaired that day, approved 2026-12-28** (image `0.38.0`): for a target on this computer every
     open port is asked again on the computer's network address, so a service on the loopback address only is
     low or information and says so, and no longer high. Not built: nuclei network
-    templates, a service with a known CVE, `trivy image`, the traffic of a disposable target, UDP, and 8B.
+    templates, a service with a known CVE, the traffic of a disposable target, UDP, and 8B.
   - **2026-12-28, approved 2026-12-28: Phase 7 closed and the image check of Phase 8.** `trivy image` for the images
     a project names (step `trivy-image`, migration `0030`). The AI sorts a target's findings and proposes groups
     (`lib/ai/review.ts`, migration `0031`, link kind `grouped`), proposes a check and drafts a diff. See
     `docs/completed/PHASE_7_COMPLETE.md`. **Open in Phase 8:** nuclei network templates (each needs a person's
     review), a service with a known CVE (needs a source of advisories), naabu (the proxy does its work), the
     traffic of a disposable target (TShark), and 8B (needs a throwaway cloud account).
+  - **2026-12-28, approved 2026-12-29: nine faults of that commit and of the port check repaired**, each with a test.
+    What puts one finding behind another is decided in `db/behind.ts` alone. A step that sends nothing says what it
+    looked at with `env.looked`. Details under Phases 7 and 8 of the roadmap. No migration; egress proxy image `0.39.0`.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is

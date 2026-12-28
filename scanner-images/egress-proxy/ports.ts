@@ -33,7 +33,7 @@ export interface PortFact {
    * Asked for a target on this computer only. The proxy reaches such a target through Docker, which
    * also reaches what listens on the loopback address alone, so an open port does not say that anybody
    * else reaches it. "network": the port also answered on a network address of this computer.
-   * "this-computer": that address refused it. Absent: it was not asked, or nothing told.
+   * "this-computer": every network address of this computer refused it. Absent: it was not asked, or one of them gave no answer, so it is not known.
    */
   reach?: Reach;
 }
@@ -59,6 +59,8 @@ export interface PortsInput {
   ports: number[];
   /** Network addresses of this computer, for a target that is on it. Each open port is asked there too. */
   also?: string[];
+  /** True when this computer has an address that is not in `also`. Then nothing can say that no other machine reaches a port. */
+  alsoLeft?: boolean;
   /** Milliseconds to wait before the next connection may start. */
   pace: () => number;
   /** One request of the scan's budget. False: none is left. */
@@ -100,7 +102,14 @@ export function privateAddresses(raw: unknown): string[] {
   const one = /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}$/;
   return [...new Set(raw.filter((address): address is string => typeof address === "string" && one.test(address)))].slice(0, MOST_ADDRESSES);
 }
-export const MOST_ADDRESSES = 4;
+export const MOST_ADDRESSES = 8;
+
+/** The addresses of a command that may be asked, and whether any was left out: too many of them, or not of a private network. */
+export function addressesToAsk(raw: unknown): { also: string[]; alsoLeft: boolean } {
+  const also = privateAddresses(raw);
+  return { also, alsoLeft: Array.isArray(raw) && new Set(raw).size > also.length };
+}
+
 /** Windows tries a refused connection again for about two seconds before it says so: a shorter wait reads it as silence. */
 const REFUSAL_MS = 4000;
 
@@ -122,18 +131,23 @@ function knock(input: PortsInput, port: number, address: string): Promise<"open"
   });
 }
 
-/** Whether another machine could reach an open port of this computer. Absent where nothing told. */
+/**
+ * Whether another machine could reach an open port of this computer. "this-computer" lowers a finding, so it
+ * is said only when every address of the computer was asked and refused. One that gave no answer may be a
+ * firewall in front of a port that is open to others.
+ */
 async function reachOf(input: PortsInput, port: number): Promise<Reach | undefined> {
-  let refused = false;
-  for (const address of input.also ?? []) {
+  const addresses = input.also ?? [];
+  const asked: Promise<"open" | "refused" | "silent">[] = [];
+  for (const address of addresses) {
     if (!input.take()) break;
     const wait = input.pace();
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    const answer = await knock(input, port, address);
-    if (answer === "open") return "network";
-    if (answer === "refused") refused = true;
+    asked.push(knock(input, port, address));
   }
-  return refused ? "this-computer" : undefined;
+  const answers = await Promise.all(asked);
+  if (answers.includes("open")) return "network";
+  return addresses.length > 0 && !input.alsoLeft && answers.length === addresses.length && answers.every((one) => one === "refused") ? "this-computer" : undefined;
 }
 
 type Probe = { state: "closed" | "silent" } | { state: "open"; fact: PortFact };

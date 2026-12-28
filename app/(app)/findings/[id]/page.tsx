@@ -72,6 +72,7 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
           reachability: finding.ai.reachability ?? null,
           check: finding.ai.check ?? [],
           patch: finding.ai.patch ?? null,
+          patchLeft: finding.ai.patchLeft ?? false,
           evidence: (finding.ai.evidence ?? []).map((item) => ({ id: item.id, word: item.tool === "source" ? `the source of ${item.ruleId}` : `${item.tool}, rule ${item.ruleId}` })),
           model: finding.ai.model,
           generatedAt: finding.ai.generatedAt,

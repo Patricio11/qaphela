@@ -1,7 +1,8 @@
 import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { COMMON_PORTS, named, normaliseNetwork, portsFor, servesAnybody } from "@/lib/engine/normalisers/network";
-import { checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, privateAddresses, shown } from "@/scanner-images/egress-proxy/ports";
+import { ownAddresses } from "@/lib/scan/egress";
+import { addressesToAsk, checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, privateAddresses, shown } from "@/scanner-images/egress-proxy/ports";
 
 const facts = (...open: PortFact[]): PortsFacts => ({ host: "shop.example", asked: 60, open, silent: 0, leftOut: 0 });
 const port = (number: number, banner = "", hello: PortFact["hello"] = null): PortFact => ({ port: number, banner, hello });
@@ -199,5 +200,38 @@ describe("whether anybody else reaches a port of this computer", () => {
   it("takes addresses of a private network only", () => {
     expect(privateAddresses(["192.168.1.5", "10.0.0.2", "172.20.0.1", "8.8.8.8", "172.32.0.1", "example.com", "169.254.169.254", 7])).toEqual(["192.168.1.5", "10.0.0.2", "172.20.0.1"]);
     expect(privateAddresses("10.0.0.1")).toEqual([]);
+  });
+});
+
+describe("a port is called this computer's only when every address said so", () => {
+  const facts = async (answers: Record<string, string>, more: { alsoLeft?: boolean; take?: () => boolean } = {}) => {
+    const connect = (_: number, host: string) => {
+      const socket = new net.Socket();
+      const answer = answers[host];
+      queueMicrotask(() => (host === "gateway" || answer === "open" ? socket.emit("connect") : socket.emit("error", Object.assign(new Error("no"), { code: answer }))));
+      return socket;
+    };
+    return (await checkPorts({ host: "localhost", upstreamHost: "gateway", ports: [6379], also: Object.keys(answers), pace: () => 0, take: () => true, connect, bannerMs: 20, ...more })).open[0]?.reach;
+  };
+
+  it("not when one refuses and another gives no answer", async () => {
+    expect(await facts({ "10.0.0.1": "ECONNREFUSED", "10.0.0.2": "ECONNREFUSED" })).toBe("this-computer");
+    expect(await facts({ "10.0.0.1": "ECONNREFUSED", "10.0.0.2": "ETIMEDOUT" })).toBeUndefined();
+    expect(await facts({ "10.0.0.1": "ETIMEDOUT", "10.0.0.2": "open" })).toBe("network");
+  });
+
+  it("not when an address was left out, or the budget ended before the last one", async () => {
+    expect(await facts({ "10.0.0.1": "ECONNREFUSED" }, { alsoLeft: true })).toBeUndefined();
+    let left = 2;
+    expect(await facts({ "10.0.0.1": "ECONNREFUSED", "10.0.0.2": "ECONNREFUSED" }, { take: () => left-- > 0 })).toBeUndefined();
+    expect(addressesToAsk(["10.0.0.1", "8.8.4.4"])).toEqual({ also: ["10.0.0.1"], alsoLeft: true });
+    expect(addressesToAsk(["10.0.0.1", "10.0.0.1"])).toEqual({ also: ["10.0.0.1"], alsoLeft: false });
+    expect(addressesToAsk(Array.from({ length: 9 }, (_, at) => `10.0.0.${at}`)).alsoLeft).toBe(true);
+    expect(addressesToAsk(undefined)).toEqual({ also: [], alsoLeft: false });
+  });
+
+  it("asks on the networks that others are on, and not on one inside this computer", () => {
+    const at = (address: string, internal = false) => [{ address, internal, family: "IPv4" }] as never;
+    expect(ownAddresses({ "Wi-Fi 2": at("192.168.101.252"), "vEthernet (WSL (Hyper-V firewall))": at("172.17.112.1"), "vEthernet (Office LAN)": at("10.1.1.1"), docker0: at("172.17.0.1"), veth1a2b3c4: at("172.17.0.9"), "br-lan": at("192.168.1.1"), Ethernet: at("169.254.3.3"), lo: at("127.0.0.1", true), wan: at("8.8.4.4") })).toEqual(["192.168.101.252", "10.1.1.1", "192.168.1.1", "8.8.4.4"]);
   });
 });

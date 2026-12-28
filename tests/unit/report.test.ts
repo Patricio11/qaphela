@@ -309,3 +309,17 @@ describe("the findings as CSV", () => {
     expect(lines.filter((line) => line.startsWith("What a scan of this kind does not test,")).length).toBe(NEVER.length);
   });
 });
+
+describe("the container images in what was not tested", () => {
+  it("names an image that could not be read, from the sentence of the step that ran", () => {
+    const summary = "shop:1: 165 packages, 41 known vulnerabilities. Not checked: the image not-here:1, because this computer does not have it (nothing is pulled: build or pull it first). Java archives in an image are not checked.";
+    const items = groupOf(whole({ steps: [{ tool: "trivy-image", identity: null, title: "Check the images", status: "done", summary }] }), "steps-said")?.items.join(" ");
+    expect(items).toContain("Not checked: the image not-here:1");
+    expect(items).toContain("Java archives");
+    expect(items).not.toContain("165 packages");
+  });
+
+  it("no longer says that images are not checked at all", () => {
+    expect(NEVER.join(" ")).not.toContain("The container images of the project (not built yet");
+  });
+});

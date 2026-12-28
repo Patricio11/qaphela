@@ -48,8 +48,8 @@ export const RETESTED_ALONE = ["access", "config", "exposure", "gitleaks", "gitl
  */
 export const CHANGES_THE_TARGET = ["change-templates", "payment-flow", "recovery", "writes"];
 
-/** The steps that read the source folder and send nothing to the target. A retest of these alone has no crawl. */
-export const READS_THE_SOURCE = ["gitleaks", "opengrep", "osv-scanner", "routes", "syft", "trivy"];
+/** The steps that read the source folder, or the container images of the project, and send nothing to the target. A retest of these alone has no crawl. */
+export const READS_THE_SOURCE = ["gitleaks", "opengrep", "osv-scanner", "routes", "syft", "trivy", "trivy-image"];
 
 /**
  * A step that is run too, because the step in front works from what it leaves: OSV-Scanner rates a
@@ -124,7 +124,7 @@ export function sayRetest(plan: Extract<RetestPlan, { ok: true }>, profile: stri
   const lines = [
     plan.crawl
       ? `It crawls the target, starting also from the address of this finding, ${plan.signIn.length > 0 ? `signs in as ${list(plan.signIn)} and crawls as ${plan.signIn.length === 1 ? "that account" : "each of them"}, ` : ""}and runs ${named}.`
-      : `It reads the source folder of the project again and runs ${named}. Nothing is sent to the target, and the target does not have to answer.`,
+      : `It reads the ${plan.steps.every((step) => step === "trivy-image") ? "container images" : "source folder"} of the project again and runs ${named}. Nothing is sent to the target, and the target does not have to answer.`,
   ];
   for (const step of plan.steps) {
     const needed = (RUNS_WITH[step] ?? []).filter((one) => plan.also.includes(one));

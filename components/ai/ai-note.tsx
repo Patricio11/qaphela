@@ -21,6 +21,7 @@ export interface AiNoteView {
   reachability: { verdict: "reachable" | "cleaned" | "unclear"; why: AiSentenceView[] } | null;
   check: AiSentenceView[];
   patch: { diff: string; evidence: string[] } | null;
+  patchLeft: boolean;
   /** What each evidence number is, in words: "E1" to "zap, rule 10038". */
   evidence: { id: string; word: string }[];
   model: string;
@@ -97,6 +98,7 @@ export function AiNotePanel({ findingId, on, note }: { findingId: string; on: bo
             <p className="text-[13px] text-ink-2">Not applied and not tested. Read it before using any of it.</p>
           </div>
         ) : null}
+        {note.patchLeft ? <p className="text-[13px] text-ink-2">It also drafted a diff. The diff did not fit the lines of the source, so it was not kept.</p> : null}
         <Sentences title="How to find out whether it is real" lines={note.check} />
         {note.reachability ? (
           <div className="flex flex-col gap-1.5">

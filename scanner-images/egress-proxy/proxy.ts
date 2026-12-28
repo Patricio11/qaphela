@@ -27,7 +27,7 @@ import { createScanAuthority, type ScanAuthority } from "./certs.ts";
 import { actionLinks, CHANGES_REASON, CookieJar, cookieValue, type IdentityConfig, IdentitySession, type ReceivedResponse, type SentRequest, tokenOnPage, visitorGuardReason } from "./identity.ts";
 import { activeMay, activeRefusal, type ActiveRules, openableChange, PREFERENCE_REASON, sendReason, setsPreference, type SourceChange, sourceReason, SUSPECT_REASON, visitorLabel } from "./guard.ts";
 import { type ChangeEnd, type ChangeEvent, ChangeGate, changeId, describeBody, type HeldChange, namesOnly } from "./hold.ts";
-import { checkPorts, portList, type PortsFacts, privateAddresses } from "./ports.ts";
+import { addressesToAsk, checkPorts, portList, type PortsFacts } from "./ports.ts";
 import { type RoleFact, tokenRoles } from "./roles.ts";
 import { CanaryWriter, type WriteAsk, type WriteConfig, WriteLedger, type WriteNote, WriteRefused, type WriteResult } from "./ledger.ts";
 import { type CallbackSend, checkPayment, type StandInRecord } from "./payment-check.ts";
@@ -1787,7 +1787,7 @@ if (rawConfig) {
           upstreamHost: config.hostMap?.[asked] ?? asked,
           ports,
           // Only for a target on this computer, which is the one reached through the gateway of Docker.
-          also: config.hostMap?.[asked] === "host.docker.internal" ? privateAddresses(command.also) : [],
+          ...(config.hostMap?.[asked] === "host.docker.internal" ? addressesToAsk(command.also) : {}),
           pace,
           take: () => (budget ? budget.take() : true),
           connectMs: Math.min(config.connectMs ?? 1500, 1500),

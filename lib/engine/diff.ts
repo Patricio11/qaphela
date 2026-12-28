@@ -1,3 +1,5 @@
+import type { FindingLocation } from "./types";
+
 /**
  * One scan compared with the scans of the same target before it. Pure.
  *
@@ -82,6 +84,15 @@ export function placeOf(url: string): string | null {
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
   return `${parsed.hostname}:${parsed.port || (parsed.protocol === "https:" ? "443" : "80")}${parsed.pathname}`;
+}
+
+/** The place of a container image, by its name without tag or digest. No address of the web reads like it. */
+export const imagePlace = (repository: string): string => `image ${repository}`;
+
+/** The place of a finding, for the question whether a scan looked there. Null: it has none that is kept. */
+export function placeOfFinding(location: FindingLocation): string | null {
+  if (location.kind === "url") return placeOf(location.value);
+  return location.kind === "package" && location.image ? imagePlace(location.image) : null;
 }
 
 /**
@@ -194,6 +205,8 @@ export function whyNotLooked(reported: Sighting[], scan: Pick<ScanSeen, "done" |
   const notAsked = each(own.map((one) => one.step as string)).filter((step) => {
     if (!where || !scan.done.includes(step)) return false;
     const [then, now] = [where.then?.get(step), scan.asked?.get(step)];
+    // An image is read or it is not, and a scan that reported it had read it.
+    if (where.place.startsWith(imagePlace(""))) return now !== undefined && !now.has(where.place);
     return then !== undefined && now !== undefined && then.has(where.place) && !now.has(where.place);
   });
   // A step that works from the crawl: the crawl must not have reached the place either, and that must be known.
@@ -204,7 +217,7 @@ export function whyNotLooked(reported: Sighting[], scan: Pick<ScanSeen, "done" |
   const parts = [
     ...(steps.length > 0 ? [`its step${steps.length === 1 ? "" : "s"} ${list(steps)} did not run, or not to ${steps.length === 1 ? "its" : "their"} end`] : []),
     ...(away.length > 0 && where ? [`its step${away.length === 1 ? "" : "s"} ${list(away)} asked for nothing at ${where.place}, which the crawl did not reach either`] : []),
-    ...(alone.length > 0 && where ? [`its step${alone.length === 1 ? "" : "s"} ${list(alone)} asked for nothing at ${where.place}`] : []),
+    ...(alone.length > 0 && where ? [where.place.startsWith(imagePlace("")) ? `it did not read the ${where.place}` : `its step${alone.length === 1 ? "" : "s"} ${list(alone)} asked for nothing at ${where.place}`] : []),
     ...(people.length > 0 ? [`it did not sign in as ${list(people)}`] : []),
   ];
   return `This scan did not look for it: ${parts.join(", and ")}.`;

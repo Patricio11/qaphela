@@ -4,8 +4,9 @@ import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, runContainer, type RunResult } from "@/lib/docker/run";
 import { saveImage } from "@/lib/docker/save-image";
 import { buildImportIndex, type ImportIndex, isReadForImports, MOST_FILE_BYTES, withImports } from "@/lib/engine/imports";
+import { imagePlace } from "@/lib/engine/diff";
 import type { ObservationDraft } from "@/lib/engine/types";
-import { normaliseImagePackages, normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, withHigher } from "@/lib/engine/normalisers/deps";
+import { normaliseImagePackages, normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, repositoryOf, withHigher } from "@/lib/engine/normalisers/deps";
 import { lockfilesIn, OSV_ENV, osvCommand, parseOsvOutput } from "@/lib/runners/osv-scanner";
 import { parseSbom, SYFT_ENV, syftCommand } from "@/lib/runners/syft";
 import { DB_DIR, parseTrivyOutput, REPO_DIR, SKIPPED_DIRS, trivyCommand, trivyImageCommand } from "@/lib/runners/trivy";
@@ -171,12 +172,20 @@ export const trivyImageStep: ToolStep = async (env) => {
   if (!db) throw new StepError("Trivy's database of advisories is not there and could not be fetched. This computer needs the internet for that, once a day. The images were not checked.");
   const said: string[] = [];
   const drafts: ObservationDraft[] = [];
-  let read = 0;
+  const unread = new Set<string>();
+  const notChecked = (image: string, why: string) => {
+    unread.add(image);
+    env.log.system(`Not checked: the image ${image}, because ${why}.`);
+    said.push(`Not checked: the image ${image}, because ${why}.`);
+  };
   for (const image of images) {
     const saved = await saveImage(env.docker, image, env.signal);
+    if (env.signal.aborted) {
+      if (saved.ok) await saved.remove();
+      throw new StepError("Cancelled.");
+    }
     if (!saved.ok) {
-      env.log.system(`Not checked: ${image}. ${saved.why}`);
-      said.push(`Not checked: ${image}. ${saved.why}`);
+      notChecked(image, saved.why);
       continue;
     }
     try {
@@ -202,12 +211,10 @@ export const trivyImageStep: ToolStep = async (env) => {
       if (env.signal.aborted) throw new StepError("Cancelled.");
       const report = result.stdoutTruncated ? null : parseTrivyOutput(result.stdout);
       if (!report) {
-        const why = result.timedOut ? "Trivy did not finish within fifteen minutes." : `Trivy exited with code ${result.exitCode} and wrote no report.`;
-        env.log.system(`Not checked: ${image}. ${why}`);
-        said.push(`Not checked: ${image}. ${why}`);
+        const why = result.timedOut ? "Trivy did not finish within fifteen minutes" : `Trivy exited with code ${result.exitCode} and wrote no whole report`;
+        notChecked(image, why);
         continue;
       }
-      read++;
       const found = normaliseImagePackages(report, image);
       drafts.push(...found);
       said.push(`${image}: ${plural(report.files.reduce((sum, one) => sum + (one.packages ?? 0), 0), "package")}, ${plural(found.length, "known vulnerability", "known vulnerabilities")}.`);
@@ -215,7 +222,10 @@ export const trivyImageStep: ToolStep = async (env) => {
       await saved.remove();
     }
   }
-  if (read === 0) throw new StepError(said.join(" "));
+  if (unread.size === images.length) throw new StepError(said.join(" "));
+  // Two tags of one image share their findings, so the image was looked at only when each named tag of it was.
+  const missed = new Set([...unread].map(repositoryOf));
+  env.looked([...new Set(images.map(repositoryOf))].filter((one) => !missed.has(one)).map(imagePlace));
   const stored = await env.store(drafts);
   return { summary: `${said.join(" ")} Java archives in an image are not checked. Advisories as of ${sayWhen(db.updatedAt)}. ${storedSentence(stored)}`, value: undefined };
 };
