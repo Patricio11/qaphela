@@ -2,8 +2,8 @@
 #
 # One host with a web page and, beside it, three planted services:
 #   6379  Redis without a password              -> network:no-password:redis (high)
-#   2222  an SSH server that names an old version -> network:old-ssh (medium, low confidence)
-#   21    a server that greets as FTP           -> network:plain-protocol (medium)
+#   2222  an SSH server that names an old version -> network:old-ssh (low on this machine, low confidence)
+#   21    a server that greets as FTP           -> network:plain-protocol (low on this machine)
 # and one safe twin:
 #   11211 a port that is open and answers `version` with an error, as a service that is no open Memcached
 #                                                -> network:open-port only

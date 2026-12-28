@@ -1740,6 +1740,11 @@ traceable to its evidence, and with AI off the product is whole and the list is 
 
 **Done when:** a scan of the planted compose finds each planted service issue, and a port scan
 never touches a host or port range outside the registered scope.
+*(Met for the open ports on 2026-12-28, by a whole Standard scan of the compose as a container target
+`http://planted-web/`, in its own project without a source, in 1 minute: Redis without a password
+high, the FTP greeting and the old SSH banner low as on this machine, the safe twin an open port only.
+The refusal of a host outside the scope was proven before, in the real image and by the tests. The
+phase stays open for the unticked items above.)*
 `docs/completed/PHASE_8_COMPLETE.md`.
 
 ### 8B. A cloud account, read-only (added 2026-12-16)
