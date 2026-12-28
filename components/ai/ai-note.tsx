@@ -19,6 +19,8 @@ export interface AiNoteView {
   fix: AiSentenceView[];
   severity: { suggested: string; why: AiSentenceView[] } | null;
   reachability: { verdict: "reachable" | "cleaned" | "unclear"; why: AiSentenceView[] } | null;
+  check: AiSentenceView[];
+  patch: { diff: string; evidence: string[] } | null;
   /** What each evidence number is, in words: "E1" to "zap, rule 10038". */
   evidence: { id: string; word: string }[];
   model: string;
@@ -88,6 +90,14 @@ export function AiNotePanel({ findingId, on, note }: { findingId: string; on: bo
         <Sentences title="What it is" lines={note.explained} />
         <Sentences title="How to see it again" lines={note.reproduce} />
         <Sentences title="A draft of a fix" lines={note.fix} />
+        {note.patch ? (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <h3 className="text-[12px] font-medium tracking-[0.04em] text-ink-3 uppercase">A draft diff [{note.patch.evidence.join(", ")}]</h3>
+            <pre className="overflow-x-auto rounded-panel border border-rule-strong p-3 font-mono text-[12px] text-ink">{note.patch.diff}</pre>
+            <p className="text-[13px] text-ink-2">Not applied and not tested. Read it before using any of it.</p>
+          </div>
+        ) : null}
+        <Sentences title="How to find out whether it is real" lines={note.check} />
         {note.reachability ? (
           <div className="flex flex-col gap-1.5">
             <Sentences title={REACH_WORD[note.reachability.verdict]} lines={note.reachability.why} />

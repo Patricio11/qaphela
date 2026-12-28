@@ -26,7 +26,7 @@ export function openaiModel(apiKey: string, model: string, options: { fetch?: ty
   return {
     provider: "openai",
     model,
-    async ask(system, user): Promise<Asked> {
+    async ask(system, user, form = Answer): Promise<Asked> {
       try {
         const response = await client.responses.parse({
           model,
@@ -34,7 +34,7 @@ export function openaiModel(apiKey: string, model: string, options: { fetch?: ty
           store: false,
           instructions: system,
           input: [{ role: "user", content: user }],
-          text: { format: zodTextFormat(Answer, "answer") },
+          text: { format: zodTextFormat(form, "answer") },
         });
         const usage = { input: response.usage?.input_tokens ?? 0, output: response.usage?.output_tokens ?? 0 };
         const refused = response.output.some((item) => item.type === "message" && item.content.some((part) => part.type === "refusal"));

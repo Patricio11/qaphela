@@ -51,7 +51,7 @@ export default async function ProjectsPage() {
                       <div className="flex justify-end gap-2">
                         {project.id === current?.id ? null : <UseProjectButton id={project.id} name={project.name} />}
                         <ProjectDialog
-                          project={{ id: project.id, name: project.name, stack: project.stack ?? "", repoPath: project.repoPath ?? "" }}
+                          project={{ id: project.id, name: project.name, stack: project.stack ?? "", repoPath: project.repoPath ?? "", images: project.images?.join(", ") ?? "" }}
                           trigger={
                             <Button size="sm" aria-label={`Edit project ${project.name}`}>
                               Edit

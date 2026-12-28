@@ -33,6 +33,7 @@ import type {
   FindingStatus,
   IdentityKind,
   Facts,
+  AiReview,
   LinkKind,
   LinkState,
   Profile,
@@ -75,6 +76,8 @@ export const projects = pgTable("projects", {
   stack: text("stack"),
   /** A host path Docker may mount read-only for source scanning. */
   repoPath: text("repo_path"),
+  /** Names of container images of the application that are on this computer, for `trivy image`. */
+  images: jsonb("images").$type<string[]>(),
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: at("created_at").notNull(),
   updatedAt: at("updated_at").notNull(),
@@ -107,7 +110,9 @@ export const targets = pgTable(
     activeDeepAt: at("active_deep_at"),
     activeDeepBy: uuid("active_deep_by").references(() => users.id),
     /** Level 3: when a person declared that this is a test system outside Docker, which holds only test data and can be reset. Then the write tests and the payment checks may run without a container that was checked. Null: they run in a checked container only. */
-    uncontainedAt: at("uncontained_at"),
+    /** What a model proposed about the open findings, when a person asked (lib/ai/review.ts). */
+  aiReview: jsonb("ai_review").$type<AiReview>(),
+  uncontainedAt: at("uncontained_at"),
     uncontainedBy: uuid("uncontained_by").references(() => users.id),
     /** The line that proves the target is the person's own (lib/ownership/proof.ts). Random, made with the row, and no secret: it only proves something where the owner puts it. */
     ownershipToken: text("ownership_token").notNull().default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`),

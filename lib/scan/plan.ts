@@ -7,7 +7,7 @@ import type { StepPlan } from "./steps";
 import type { ToolStep } from "./tool-env";
 import { accessStep } from "./tools/access";
 import { changeTemplatesStep } from "./tools/change-templates";
-import { osvStep, syftStep, trivyStep } from "./tools/deps";
+import { osvStep, syftStep, trivyImageStep, trivyStep } from "./tools/deps";
 import { configStep } from "./tools/config";
 import { exposureStep } from "./tools/exposure";
 import { paymentPagesStep } from "./tools/payment";
@@ -59,6 +59,7 @@ export const TOOLS: PlannedTool[] = [
   // No container: the proxy opens the connections itself, to the host of the target and to no other.
   { tool: "network", title: (profile) => (profile === "deep" ? "Look what listens beside the application: every port up to 1024 and the usual ports of services" : "Look what listens beside the application, on the usual ports of services"), image: IMAGES.egressProxy, profiles: SCANNING, critical: false, intrusive: false, run: networkStep },
   // These read the source folder and send nothing to the target, down to the source rules.
+  { tool: "trivy-image", title: () => "Check the packages of the container images of the project", image: IMAGES.trivy, profiles: SCANNING, critical: false, intrusive: false, run: trivyImageStep },
   { tool: "syft", title: () => "List the packages of the source (SBOM)", image: IMAGES.syft, profiles: SCANNING, critical: false, intrusive: false, run: syftStep },
   { tool: "trivy", title: () => "Check the packages and the configuration files of the source with Trivy", image: IMAGES.trivy, profiles: SCANNING, critical: false, intrusive: false, run: trivyStep },
   { tool: "osv-scanner", title: () => "Check the packages of the source against the OSV database", image: IMAGES.osvScanner, profiles: SCANNING, critical: false, intrusive: false, run: osvStep },

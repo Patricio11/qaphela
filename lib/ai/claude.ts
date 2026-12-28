@@ -29,7 +29,7 @@ export function claudeModel(apiKey: string, model: string): AiModel {
   return {
     provider: "claude",
     model,
-    async ask(system, user): Promise<Asked> {
+    async ask(system, user, form = Answer): Promise<Asked> {
       try {
         const response = await client.beta.messages.parse({
           model,
@@ -38,7 +38,7 @@ export function claudeModel(apiKey: string, model: string): AiModel {
           fallbacks: "default",
           system,
           messages: [{ role: "user", content: user }],
-          output_config: { format: zodOutputFormat(Answer) },
+          output_config: { format: zodOutputFormat(form) },
         });
         const usage = { input: response.usage.input_tokens, output: response.usage.output_tokens };
         if (response.stop_reason === "refusal") return { answer: null, problem: "The model declined to answer about this finding. Nothing was kept.", model: response.model, usage };

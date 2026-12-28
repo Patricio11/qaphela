@@ -6,6 +6,7 @@ import { getDb } from "@/db/client";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { explainFinding, markAiRead, removeAiNote } from "@/lib/ai/explain";
+import { reviewTarget, setGroup } from "@/lib/ai/review";
 import { aiModel, removeAiKey, saveAi, setAiEnabled } from "@/lib/ai/settings";
 import { logAction } from "@/lib/audit";
 import { systemClock } from "@/lib/clock";
@@ -91,4 +92,31 @@ export async function markAiReadAction(id: string): Promise<ActionResult> {
 
 export async function removeAiNoteAction(id: string): Promise<ActionResult> {
   return onFinding(id, (findingId) => removeAiNote(getDb(), systemClock, { findingId, userId: LOCAL_USER_ID }));
+}
+
+/** A person asks the model what to look at first on one target. */
+export async function reviewTargetAction(targetId: string): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success) return { ok: false, error: "No such target." };
+    const result = await reviewTarget(getDb(), systemClock, { targetId, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
+    revalidatePath(`/targets/${targetId}`);
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** A person shows a proposed group as one, or takes it apart. */
+export async function setGroupAction(targetId: string, index: number, on: boolean): Promise<ActionResult> {
+  try {
+    if (!Id.safeParse(targetId).success || !Number.isInteger(index) || index < 0 || index > 200 || typeof on !== "boolean") return { ok: false, error: "No such proposal." };
+    const result = await setGroup(getDb(), systemClock, { targetId, index, on, userId: LOCAL_USER_ID });
+    if (!result.ok) return result;
+    revalidatePath(`/targets/${targetId}`);
+    revalidatePath("/findings");
+    return { ok: true, value: undefined };
+  } catch (error) {
+    return failure(error);
+  }
 }

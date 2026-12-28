@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 /**
  * The one door to a language model (ROADMAP.md, Phase 7). A provider is one file that gives this. The
  * rest of the AI layer does not know which provider it talks to, and a test gives a stand-in.
@@ -18,7 +20,8 @@ export interface Asked {
 export interface AiModel {
   provider: string;
   model: string;
-  ask(system: string, user: string): Promise<Asked>;
+  /** `form`: the closed form the answer has to take. Left out: the form of one finding. */
+  ask(system: string, user: string, form?: z.ZodType): Promise<Asked>;
   /** A real call that costs next to nothing, to see that the key and the model work. Returns what it found, in a sentence. */
   test(): Promise<{ ok: boolean; note: string }>;
 }

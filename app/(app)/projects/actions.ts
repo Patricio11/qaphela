@@ -10,6 +10,7 @@ import { projects } from "@/db/schema";
 import { LOCAL_USER_ID } from "@/db/seed";
 import { type ActionResult, failure } from "@/lib/action-result";
 import { logAction } from "@/lib/audit";
+import { IMAGE_NAME } from "@/lib/docker/save-image";
 import { systemClock } from "@/lib/clock";
 import { rememberProject } from "@/lib/project";
 
@@ -20,6 +21,8 @@ export interface ProjectInput {
   name: string;
   stack: string;
   repoPath: string;
+  /** Names of container images, separated by commas or new lines. */
+  images?: string;
 }
 
 function validate(input: ProjectInput) {
@@ -33,7 +36,10 @@ function validate(input: ProjectInput) {
     if (!isAbsolute(repoPath)) errors.repoPath = "Enter the full path, for example C:\\dev\\my-app.";
     else if (!existsSync(repoPath) || !statSync(repoPath).isDirectory()) errors.repoPath = "That folder does not exist on this machine.";
   }
-  return { errors, value: { name, stack: input.stack || null, repoPath: repoPath || null } };
+  const images = [...new Set((input.images ?? "").split(/[\n,]/).map((one) => one.trim()).filter(Boolean))];
+  if (images.length > 5) errors.images = "Name at most five images.";
+  else if (!images.every((one) => IMAGE_NAME.test(one))) errors.images = "Write each image as Docker names it, for example my-app:latest.";
+  return { errors, value: { name, stack: input.stack || null, repoPath: repoPath || null, images: images.length > 0 ? images : null } };
 }
 
 export async function saveProjectAction(input: ProjectInput): Promise<ActionResult<{ id: string }>> {

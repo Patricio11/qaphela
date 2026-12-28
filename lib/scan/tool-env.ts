@@ -57,6 +57,8 @@ export interface ScanState {
   rated?: Map<string, { severity: Severity; reason: string }>;
   /** The project's source folder on this computer. Absent: it has none. */
   repoPath?: string;
+  /** The container images that the project names. */
+  images?: string[];
   /** The routes of the project's source, read once when the scan started. Absent: the project has no source folder. */
   source?: SourceReading;
   /** What the write tests and the recovery check found, for the scan's summary. */

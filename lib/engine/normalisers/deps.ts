@@ -235,6 +235,28 @@ export function normaliseTrivyPackages(report: TrivyReport): ObservationDraft[] 
   return collect(report.vulnerabilities.map(ofTrivy));
 }
 
+/**
+ * The packages of a container image. A finding of an image is its own: the same advisory in the source
+ * is repaired in a lockfile, and here by building the image again. The image is told by its name
+ * without the tag or digest, so a rebuilt image keeps its findings.
+ */
+export function normaliseImagePackages(report: TrivyReport, image: string): ObservationDraft[] {
+  const repository = image.replace(/@.*$/, "").replace(/:[^:/]*$/, "");
+  return collect(report.vulnerabilities.map(ofTrivy)).map((draft) => {
+    const location = draft.location.kind === "package" ? draft.location : { kind: "package" as const, value: draft.title, ecosystem: "" };
+    const advisory = draft.title.slice(draft.title.lastIndexOf(": ") + 2);
+    return {
+      ...draft,
+      tool: "trivy-image",
+      ruleId: draft.ruleId.replace(/^trivy:/, "trivy-image:"),
+      fingerprint: fingerprint({ kind: "package", category: "deps", ecosystem: `image ${repository} ${location.ecosystem}`, name: location.value, advisoryId: advisory }),
+      title: `${draft.title} in the image ${repository}`,
+      description: `${draft.description}\n\nIt is in the container image ${image}.`,
+      remediation: `${draft.remediation} In a container image that means: update the base image or the package in the Dockerfile, and build the image again.`,
+    };
+  });
+}
+
 export function normaliseOsv(report: OsvReport): ObservationDraft[] {
   return collect(report.vulnerabilities.map(ofOsv));
 }

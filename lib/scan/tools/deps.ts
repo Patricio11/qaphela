@@ -2,12 +2,13 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { IMAGES } from "@/lib/docker/images";
 import { type LogSink, runContainer, type RunResult } from "@/lib/docker/run";
+import { saveImage } from "@/lib/docker/save-image";
 import { buildImportIndex, type ImportIndex, isReadForImports, MOST_FILE_BYTES, withImports } from "@/lib/engine/imports";
 import type { ObservationDraft } from "@/lib/engine/types";
-import { normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, withHigher } from "@/lib/engine/normalisers/deps";
+import { normaliseImagePackages, normaliseOsv, normaliseTrivyConfig, normaliseTrivyPackages, ratedBy, withHigher } from "@/lib/engine/normalisers/deps";
 import { lockfilesIn, OSV_ENV, osvCommand, parseOsvOutput } from "@/lib/runners/osv-scanner";
 import { parseSbom, SYFT_ENV, syftCommand } from "@/lib/runners/syft";
-import { DB_DIR, parseTrivyOutput, REPO_DIR, SKIPPED_DIRS, trivyCommand } from "@/lib/runners/trivy";
+import { DB_DIR, parseTrivyOutput, REPO_DIR, SKIPPED_DIRS, trivyCommand, trivyImageCommand } from "@/lib/runners/trivy";
 import { sayWhen, VULN_DB_VOLUME } from "@/lib/runners/vuln-db";
 import { storeSbom } from "../sbom";
 import { StepError, StepSkip } from "../steps";
@@ -160,6 +161,63 @@ export const trivyStep: ToolStep = async (env) => {
   const stored = await env.store([...packages, ...config]);
   const read = report.files.length === 0 ? "No lockfile that Trivy reads was found, so no package was checked." : `${plural(report.files.length, "lockfile")} read, ${plural(packages.length, "known vulnerability", "known vulnerabilities")} in their packages.`;
   return { summary: `${read} ${plural(config.length, "configuration problem")} in Dockerfiles and infrastructure files. Advisories as of ${sayWhen(db.updatedAt)}.${sayImports(packages)} ${storedSentence(stored)}`, exitCode: result.exitCode, value: undefined };
+};
+
+/** The container images that the project names. Each is saved from Docker and read without a network. */
+export const trivyImageStep: ToolStep = async (env) => {
+  const images = env.state.images ?? [];
+  if (images.length === 0) throw new StepSkip("Not run: the project names no container image. Add one to the project to have its packages checked.");
+  const db = await ensureTrivyDb(dbRun(env));
+  if (!db) throw new StepError("Trivy's database of advisories is not there and could not be fetched. This computer needs the internet for that, once a day. The images were not checked.");
+  const said: string[] = [];
+  const drafts: ObservationDraft[] = [];
+  let read = 0;
+  for (const image of images) {
+    const saved = await saveImage(env.docker, image, env.signal);
+    if (!saved.ok) {
+      env.log.system(`Not checked: ${image}. ${saved.why}`);
+      said.push(`Not checked: ${image}. ${saved.why}`);
+      continue;
+    }
+    try {
+      env.log.system(`Saved ${image} (${saved.id.slice(0, 19)}) from Docker, to be read without a network.`);
+      const result = await runContainer(
+        {
+          scanId: env.scanId,
+          image: IMAGES.trivy.ref,
+          cmd: trivyImageCommand(`/image/${saved.file}`),
+          env: { TMPDIR: "/tmp" },
+          readOnlyMounts: [{ hostPath: saved.folder, containerPath: "/image" }],
+          volumes: [{ name: VULN_DB_VOLUME, containerPath: DB_DIR }],
+          memoryMb: 4096,
+          cpus: 2,
+          tmpfsMb: 2048,
+          timeoutMs: 15 * 60_000,
+          maxStdoutBytes: 128 * 1024 * 1024,
+          signal: env.signal,
+          onLog: (stream, line) => (stream === "stderr" ? env.log.sink(stream, line) : undefined),
+        },
+        env.docker,
+      );
+      if (env.signal.aborted) throw new StepError("Cancelled.");
+      const report = result.stdoutTruncated ? null : parseTrivyOutput(result.stdout);
+      if (!report) {
+        const why = result.timedOut ? "Trivy did not finish within fifteen minutes." : `Trivy exited with code ${result.exitCode} and wrote no report.`;
+        env.log.system(`Not checked: ${image}. ${why}`);
+        said.push(`Not checked: ${image}. ${why}`);
+        continue;
+      }
+      read++;
+      const found = normaliseImagePackages(report, image);
+      drafts.push(...found);
+      said.push(`${image}: ${plural(report.files.reduce((sum, one) => sum + (one.packages ?? 0), 0), "package")}, ${plural(found.length, "known vulnerability", "known vulnerabilities")}.`);
+    } finally {
+      await saved.remove();
+    }
+  }
+  if (read === 0) throw new StepError(said.join(" "));
+  const stored = await env.store(drafts);
+  return { summary: `${said.join(" ")} Java archives in an image are not checked. Advisories as of ${sayWhen(db.updatedAt)}. ${storedSentence(stored)}`, value: undefined };
 };
 
 export const osvStep: ToolStep = async (env) => {

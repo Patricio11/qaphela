@@ -494,7 +494,8 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
         proxyStep.logger.system(refused ? `Templates that change the target: not allowed. ${refused}` : `Templates that change the target: allowed for this scan are ${changeTemplates.map((one) => `${one.id} (${one.class}, ${one.sha256.slice(0, 12)})`).join(", ")}.`);
       }
       // Before the first request: the guard must know these routes before anything can open one.
-      const [project] = await db.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)).limit(1);
+      const [project] = await db.select({ repoPath: projects.repoPath, images: projects.images }).from(projects).where(eq(projects.id, projectId)).limit(1);
+      if (project?.images) state.images = project.images;
       // Read now and not when the scan was queued: what a person took back meanwhile no longer counts.
       if (project?.repoPath) state.repoPath = project.repoPath;
       if (project?.repoPath) {

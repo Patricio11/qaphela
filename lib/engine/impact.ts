@@ -213,6 +213,7 @@ const HOW: Record<string, (rule: string) => string> = {
   writes: () => `${OWN} write tests made a record of their own as one identity and tried to read, change or delete it as another. The record was removed afterwards.`,
   verifier: () => "The verification stage tested what a scanner had reported again, by a second method of its own.",
   trivy: () => `Trivy read the packages and the configuration files of the project's source and compared them with a database of known vulnerabilities. ${NOTHING_SENT}`,
+  "trivy-image": () => `Trivy read the packages of a container image of the project, saved from Docker on this computer, and compared them with a database of known vulnerabilities. ${NOTHING_SENT}`,
   "osv-scanner": () => `OSV-Scanner read the packages of the project's source and compared them with the OSV database. ${NOTHING_SENT}`,
   gitleaks: () => "gitleaks read text for the forms of known secrets: the project's source and its history, or the scripts that the target sends to a browser.",
   "payment-callbacks": () => `${OWN} payment checks made a test order, sent the target a message that a payment provider would send, forged, and read the order and the balance back. The provider was Qaphela's stand-in, and no real money moved.`,

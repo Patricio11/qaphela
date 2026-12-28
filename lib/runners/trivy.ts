@@ -39,6 +39,14 @@ export function trivyCommand(): string[] {
   ];
 }
 
+/**
+ * A container image, from an archive that was saved from Docker. No network and no registry. Java
+ * archives need a second database that is not fetched, so they are passed over and the step says so.
+ */
+export function trivyImageCommand(archive: string): string[] {
+  return ["image", "--cache-dir", CACHE, "--cache-backend", "memory", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--scanners", "vuln", "--skip-files", "**/*.jar,**/*.war,**/*.ear", "--list-all-pkgs", "--format", "json", "--quiet", "--timeout", "14m", "--input", archive];
+}
+
 /** Fetch the database into the volume. Trivy itself does nothing when the one there is still current. */
 export function trivyFetchCommand(): string[] {
   return ["image", "--download-db-only", "--no-progress", "--cache-dir", CACHE];

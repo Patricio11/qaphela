@@ -34,6 +34,7 @@ export function ProjectDialog({ project, trigger }: { project?: ProjectInput; tr
         name: String(form.get("name") ?? ""),
         stack: stack === "none" ? "" : stack,
         repoPath: String(form.get("repoPath") ?? ""),
+        images: String(form.get("images") ?? ""),
       });
       if (result.ok) {
         setErrors({});
@@ -60,7 +61,16 @@ export function ProjectDialog({ project, trigger }: { project?: ProjectInput; tr
             mono
             defaultValue={project?.repoPath}
             error={errors.repoPath}
-            hint="A folder on this machine. From Phase 4 it is mounted read-only for source scanning. Nothing reads it yet."
+            hint="A folder on this machine. A scan mounts it read-only and reads it. It applies to every target of the project."
+            autoComplete="off"
+          />
+          <Input
+            label="Container images (optional)"
+            name="images"
+            mono
+            defaultValue={project?.images}
+            error={errors.images}
+            hint="Images of the application that are on this machine, separated by commas. A scan checks their packages. Nothing is pulled."
             autoComplete="off"
           />
           <div className="flex justify-end gap-2">

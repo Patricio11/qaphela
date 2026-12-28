@@ -26,7 +26,7 @@ const input = (over: Partial<BriefInput> = {}): BriefInput => ({
 });
 
 const sentence = (text: string, ...evidence: string[]) => ({ text, evidence });
-const good = () => ({ explained: [sentence("The cookie can travel over plain HTTP.", "F", "E1")], reproduce: [sentence("Ask for the login page with a GET and read the Set-Cookie header.", "E1")], fix: [sentence("Add Secure to the cookie.", "F")], severity: null, reachability: null });
+const good = () => ({ explained: [sentence("The cookie can travel over plain HTTP.", "F", "E1")], reproduce: [sentence("Ask for the login page with a GET and read the Set-Cookie header.", "E1")], fix: [sentence("Add Secure to the cookie.", "F")], severity: null, reachability: null, check: [], patch: null });
 
 describe("the brief of a finding for the AI layer", () => {
   it("numbers the evidence and holds no more than its limit", () => {
@@ -224,5 +224,21 @@ describe("the OpenAI provider, with the provider answered by a stand-in", () => 
     expect(found.ok).toBe(false);
     expect(found.note).toContain("did not accept the key");
     expect(found.note).not.toContain(key);
+  });
+});
+
+describe("a proposed check and a draft diff", () => {
+  const withSource = briefOf(input({ category: "injection", source: { path: "a.php", startLine: 1, text: "$q = $_GET['q'];", cut: false } }));
+  const patch = { diff: "--- a/a.php\n+++ b/a.php\n@@\n-$q = $_GET['q'];\n+$q = (int) $_GET['q'];", evidence: ["S1"] };
+
+  it("are kept with the diff as written", () => {
+    const result = acceptAnswer({ ...good(), check: [sentence("Read the query log after one GET with a quote in q.", "S1")], patch }, withSource);
+    expect(result).toMatchObject({ ok: true, note: { patch: { diff: patch.diff }, check: [{ evidence: ["S1"] }] } });
+  });
+
+  it("refuse a diff that does not rest on the source, or with no source at all", () => {
+    expect(acceptAnswer({ ...good(), patch: { ...patch, evidence: ["F"] } }, withSource)).toMatchObject({ ok: false });
+    expect(acceptAnswer({ ...good(), patch }, briefOf(input()))).toMatchObject({ ok: false });
+    expect(acceptAnswer({ ...good(), check: [sentence("x", "E9")] }, withSource)).toMatchObject({ ok: false });
   });
 });

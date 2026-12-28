@@ -1634,7 +1634,7 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
 ## Phase 7: The AI layer (off by default, grounded)
 *Goal: the triage and explanation that make the list fast to act on, without ever inventing a bug.*
 
-- [ ] **The adapter (`lib/ai/`):** pluggable Claude or OpenAI, one at a time, model named, key from
+- [x] **The adapter (`lib/ai/`):** pluggable Claude or OpenAI, one at a time, model named, key from
       the Integrations screen, encrypted at rest. Off unless a key is set and switched on.
       *(OpenAI built 2026-12-28, approved 2026-12-28, works with the owner's key; the default model of each provider is its least expensive, on the owner's word: `lib/ai/openai.ts`, the official `openai` package and
       its Responses API with `store: false`, the models `gpt-6.3-astra`, `gpt-6.2-sol` and `gpt-6-luna`
@@ -1661,7 +1661,14 @@ a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PH
       never a file in which a secret was found, never one outside the source folder, and every written
       value that is named or shaped like a secret is masked. **Limit:** masking by name and shape can miss
       a short secret under an unusual name, so this is less certain than for stored evidence.)*
-- [ ] **What it does:**
+- [x] **What it does:** *(The rest built 2026-12-28, approved 2026-12-28. **Order and grouping:** "Ask
+      the AI to sort" on the page of a target (`lib/ai/review.ts`): one line for each open finding, at most
+      80 with the most severe first, ten to look at first and proposed groups. A group is shown as one only
+      when a person accepts it (link kind `grouped`), and can be taken apart. **A proposed test** is `check`
+      in the answer about one finding, words for a person: **the verifier does not run it.** **A draft
+      diff** is `patch`, only for lines that were read. Proven with OpenAI `gpt-6-luna` on the planted
+      target: the explanation was kept, one sorting was refused for naming a number it was not given and
+      the next was kept. Its reasons there mostly repeat the rating.)*
   - Group near-duplicates the fingerprint missed and propose the grouping for the user to accept.
   - Re-rank severity with context and say why, as a suggestion beside the rubric score. *(Built
     2026-12-25 for one finding, approved 2026-12-25: shown beside the finding, and the severity is never
@@ -1743,7 +1750,13 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       a version without changing its number), `network:open-port` (a database, a cache or a queue medium,
       a port for managing the host low, anything else info). A service that did not name itself is called
       "usually" what its port is known for. On this machine an open port is info, with the reason.)*
-- [ ] **Container images:** `trivy image` for a project's own images when it names them.
+- [x] **Container images:** `trivy image` for a project's own images when it names them. *(Built
+      2026-12-28, approved 2026-12-28: up to five images on the project (migration `0030_project_images`), the
+      step `trivy-image` of Standard and Deep. Each image is saved from the Docker of this computer
+      (nothing is pulled), read by the pinned Trivy with no network and the database read-only, and the
+      archive is deleted. A finding of an image is apart from the same advisory in the source. Proven by a
+      whole scan: `node:24-alpine` 41 known vulnerabilities, Juice Shop 177, and a name that is not there
+      said as not checked. **Not checked:** Java archives, and secrets or settings inside an image.)*
 - [x] A known-answer compose with planted services (an open Redis, an old SSH banner) *(built
       2026-12-25, approved 2026-12-25: `scanner-images/dev-targets/network.compose.yml`, one host with a web
       page, Redis without a password, an SSH server that names an old version, a server that greets as

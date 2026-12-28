@@ -18,7 +18,7 @@ export const OPEN_STATUSES = ["new", "triaged", "confirmed"] as const;
  * It is shown under that one and not counted by itself. `inScan`: only when the one in front was seen
  * by that scan too, so the page of an older scan never loses a weakness to a finding it did not make.
  */
-const BEHIND: LinkKind[] = ["duplicates", "correlates"];
+const BEHIND: LinkKind[] = ["duplicates", "correlates", "grouped"];
 
 function standsBehind(inScan?: string): SQL {
   const seen = inScan ? sql` and ${findingLinks.relatedFindingId} in (select ${observations.findingId} from ${observations} where ${observations.scanId} = ${inScan})` : sql``;
@@ -55,6 +55,7 @@ export function listProjects(db: Db) {
       name: projects.name,
       stack: projects.stack,
       repoPath: projects.repoPath,
+      images: projects.images,
       targets: sql<number>`(select count(*)::int from ${targets} where ${targets.projectId} = ${projects.id})`,
     })
     .from(projects)

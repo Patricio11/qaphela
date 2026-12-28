@@ -79,6 +79,8 @@ export function AiSettingsPanel({ settings }: { settings: AiSettingsView }) {
           spellCheck={false}
           mono
           value={key}
+          // Dots only: nothing of the saved key, not even encrypted, is ever handed to the page.
+          placeholder={keyOfThis ? "\u2022".repeat(32) : undefined}
           onChange={(event) => setKey(event.target.value)}
           hint={keyOfThis ? "A key is saved, encrypted. It is not shown again." : settings.hasKey ? "Saving a key here replaces the one that is saved, and switches the AI off." : "The key is encrypted before it is stored and is not shown again."}
         />

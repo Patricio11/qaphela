@@ -53,7 +53,8 @@ export type IdentityKind = (typeof IDENTITY_KINDS)[number];
  * `leads_to`: what the first finding gives is what the second needs (`lib/engine/paths.ts`).
  * `fixed_together`: two weaknesses of one piece of code, repaired in one visit (`lib/engine/fixed-together.ts`). Neither goes behind the other.
  */
-export const LINK_KINDS = ["correlates", "confirms", "duplicates", "fixed_together", "leads_to"] as const;
+// "grouped": a person accepted that two findings are shown as one. No scan makes or removes it.
+export const LINK_KINDS = ["correlates", "confirms", "duplicates", "fixed_together", "leads_to", "grouped"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
 /**
@@ -161,6 +162,18 @@ export type AiSentence = { text: string; evidence: string[] };
  * What the AI layer wrote about a finding (ROADMAP.md, Phase 7). A suggestion beside what the tools said: it changes
  * no severity, no status and no word of the finding. `readAt`: when a person said that they read it. Until then it is marked "AI".
  */
+/** What a model proposed about the open findings of one target. Kept beside the target and nowhere else. */
+export type AiReview = {
+  first: { id: string; why: string }[];
+  groups: { ids: string[]; why: string; accepted: boolean }[];
+  /** How many open findings the model was shown, and how many there were. */
+  shown: number;
+  open: number;
+  provider: string;
+  model: string;
+  generatedAt: string;
+};
+
 export type AiNote = {
   explanation?: string;
   suggestedSeverity?: Severity;
@@ -175,6 +188,10 @@ export type AiNote = {
   severity?: { suggested: Severity; why: AiSentence[] } | null;
   /** For a finding of the source: whether the model reads the lines around it as reachable. A suggestion. */
   reachability?: { verdict: "reachable" | "cleaned" | "unclear"; why: AiSentence[] } | null;
+  /** How a person could find out whether it is real. Never run by the platform. */
+  check?: AiSentence[];
+  /** A draft diff of the lines of the source that were read. Never applied by the platform. */
+  patch?: { diff: string; evidence: string[] } | null;
   /** The evidence as it was numbered for the model: which tool rule each number is. */
   evidence?: { id: string; tool: string; ruleId: string }[];
   provider?: string;

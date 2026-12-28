@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { AiReviewPanel } from "@/components/ai/ai-review";
+import { reviewView } from "@/lib/ai/review";
+import { aiSettings } from "@/lib/ai/settings";
 import { Page, TopBar } from "@/components/shell/top-bar";
 import { CheckIdentityButton, HandSignInButtons, IdentityDialog, RemoveIdentityDialog } from "@/components/targets/identity-form";
 import { RemoveAllowanceButton } from "@/components/scans/allow-place";
@@ -75,6 +78,8 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
   const [proofRequired, proofWanted] = await Promise.all([ownershipRequired(getDb()), proofAsked(getDb(), target)]);
   const changes = await changeOffer(getDb(), target, systemClock.now());
   const ready = vaultReady();
+  const ai = await aiSettings(getDb());
+  const review = await reviewView(getDb(), target.aiReview);
   // To a container it goes over a network inside Docker, and no other.
   const inClear = sendsInClear(target.baseUrl) && !byContainer(target);
 
@@ -92,6 +97,7 @@ export default async function TargetPage({ params }: { params: Promise<{ id: str
         <ScanButton targetId={target.id} name={target.name} busy={lastScan ? isLive(lastScan.status) : false} offer={changes && "offer" in changes ? changes.offer : undefined} />
       </TopBar>
       <Page>
+        {ai.enabled || review ? <AiReviewPanel targetId={target.id} review={review} /> : null}
         <Panel>
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 px-5 py-4">
             <dt className="text-ink-3">Base URL</dt>

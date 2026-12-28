@@ -70,6 +70,8 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
           fix: finding.ai.fix ?? [],
           severity: finding.ai.severity ?? null,
           reachability: finding.ai.reachability ?? null,
+          check: finding.ai.check ?? [],
+          patch: finding.ai.patch ?? null,
           evidence: (finding.ai.evidence ?? []).map((item) => ({ id: item.id, word: item.tool === "source" ? `the source of ${item.ruleId}` : `${item.tool}, rule ${item.ruleId}` })),
           model: finding.ai.model,
           generatedAt: finding.ai.generatedAt,
@@ -212,7 +214,8 @@ export default async function FindingPage({ params }: { params: Promise<{ id: st
                       </p>
                       <p className="text-[13px] text-ink-2">
                         From <span className="font-mono">{other.tools.join(", ")}</span>, which rates it <span className="capitalize">{other.severity}</span>
-                        {other.about ? `. The same because both are about ${other.about}.` : "."}
+                        {other.about && other.kind !== "grouped" ? `. The same because both are about ${other.about}.` : "."}
+                        {other.kind === "grouped" ? " A person put them together, on a proposal of the AI." : ""}
                         {other.kind === "correlates" ? " It was read in the source, and this finding was seen on the running target: each says what the other could not." : ""}
                       </p>
                       {other.evidence.map((item) => (

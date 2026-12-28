@@ -1,0 +1,1 @@
+ALTER TABLE "targets" ADD COLUMN "ai_review" jsonb;
