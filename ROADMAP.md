@@ -1907,7 +1907,8 @@ over-time report shows the fix history for a target, and a mapped report lists w
       *(Built and approved 2026-12-29: `npm run accuracy`, in `tests/accuracy`. 23 whole scans, 14 applications
       with planted mistakes and 9 without, in about 25 minutes. The numbers, what was missed and what is not
       measured go into `docs/ACCURACY.md`, which the command writes with `-- --accept`. The first accepted
-      numbers are still to come: until then a run is compared with nothing. The right answers are taken from what each
+      numbers, of 2026-12-29: 123 of 123 planted mistakes found and no false alarm. With one rule renamed on
+      purpose the command said what was missing and what was reported wrongly, and ended with an error. The right answers are taken from what each
       fixture says it plants, never from what a scan reported. What nobody explained counts as a false alarm.
       A scan with a step that failed is never a good result.
       **Its first runs found two false alarms, both repaired:** ZAP took account numbers for timestamps, and took

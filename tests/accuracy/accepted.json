@@ -1,0 +1,791 @@
+{
+  "day": "2026-12-29",
+  "results": {
+    "access-weak": {
+      "score": {
+        "found": [
+          {
+            "what": "An order of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A file of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A statement chosen by a request header",
+            "category": "access_control"
+          },
+          {
+            "what": "An invoice through a forgotten old version of the API",
+            "category": "access_control"
+          },
+          {
+            "what": "An export that only the source names",
+            "category": "access_control"
+          },
+          {
+            "what": "The administrator's list of users",
+            "category": "access_control"
+          },
+          {
+            "what": "A private address in a shared profile",
+            "category": "access_control"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 578
+    },
+    "access-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 574
+    },
+    "sessions-weak": {
+      "score": {
+        "found": [
+          {
+            "what": "A page opened by X-Original-URL",
+            "category": "access_control"
+          },
+          {
+            "what": "A page opened by a Referer or a forwarded address",
+            "category": "access_control"
+          },
+          {
+            "what": "A header that changes the cached page",
+            "category": "config"
+          },
+          {
+            "what": "Links built from the Host header",
+            "category": "config"
+          },
+          {
+            "what": "Any site may read answers with the session",
+            "category": "headers"
+          },
+          {
+            "what": "The session cookie can be read by a script",
+            "category": "headers"
+          },
+          {
+            "what": "The session cookie goes along from other sites",
+            "category": "headers"
+          },
+          {
+            "what": "The session stays the same when signing in",
+            "category": "auth"
+          },
+          {
+            "what": "Signing out ends nothing",
+            "category": "auth"
+          },
+          {
+            "what": "A made-up token is accepted",
+            "category": "auth"
+          },
+          {
+            "what": "A token never ends",
+            "category": "auth"
+          },
+          {
+            "what": "The password is accepted with every request",
+            "category": "auth"
+          },
+          {
+            "what": "A token in the address opens a page",
+            "category": "auth"
+          },
+          {
+            "what": "A header names the machine behind the site",
+            "category": "info_leak"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 170
+    },
+    "sessions-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 2,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 183
+    },
+    "till-weak": {
+      "score": {
+        "found": [
+          {
+            "what": "The payment history opens for a visitor",
+            "category": "access_control"
+          },
+          {
+            "what": "The payouts open for an ordinary account",
+            "category": "access_control"
+          },
+          {
+            "what": "The sales of another organisation",
+            "category": "access_control"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 241
+    },
+    "till-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 6,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 241
+    },
+    "setup-careless": {
+      "score": {
+        "found": [
+          {
+            "what": "The .git folder",
+            "category": "config"
+          },
+          {
+            "what": "A file of settings with passwords",
+            "category": "config"
+          },
+          {
+            "what": "A folder that lists its files",
+            "category": "config"
+          },
+          {
+            "what": "An error page with a stack trace",
+            "category": "info_leak"
+          },
+          {
+            "what": "Public source maps",
+            "category": "info_leak"
+          },
+          {
+            "what": "A log that a test tool left behind",
+            "category": "config"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 80
+    },
+    "setup-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 83
+    },
+    "setup-answers-everything": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 80
+    },
+    "data-open": {
+      "score": {
+        "found": [
+          {
+            "what": "The list of customers",
+            "category": "info_leak"
+          },
+          {
+            "what": "The record of one customer",
+            "category": "info_leak"
+          },
+          {
+            "what": "An export of orders with card numbers",
+            "category": "info_leak"
+          },
+          {
+            "what": "A status page with a password hash and a key",
+            "category": "info_leak"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [
+          "A visitor who is not signed in is handed personal information. Is it meant to be public? (/api/staff)"
+        ],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 121
+    },
+    "data-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [
+          "A visitor who is not signed in is handed personal information. Is it meant to be public? (/api/staff)"
+        ],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 129
+    },
+    "attacks-weak": {
+      "score": {
+        "found": [
+          {
+            "what": "A search that runs a script from the address",
+            "category": "xss"
+          },
+          {
+            "what": "A page that fetches any address it is given",
+            "category": "ssrf"
+          },
+          {
+            "what": "An API that breaks on an unexpected number",
+            "category": "other"
+          },
+          {
+            "what": "The configuration of the repository",
+            "category": "config"
+          },
+          {
+            "what": "The Server header names the version",
+            "category": "info_leak"
+          },
+          {
+            "what": "The cookie can be read by a script",
+            "category": "headers"
+          },
+          {
+            "what": "The cookie goes along from other sites",
+            "category": "headers"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 14,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 324
+    },
+    "lookalikes": {
+      "score": {
+        "found": [
+          {
+            "what": "A search that runs a script from the address",
+            "category": "xss"
+          },
+          {
+            "what": "The configuration of the repository",
+            "category": "config"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 7,
+        "refuted": 1
+      },
+      "problems": [],
+      "seconds": 231
+    },
+    "shop-weak": {
+      "score": {
+        "found": [
+          {
+            "what": "SQL injection in a text",
+            "category": "injection"
+          },
+          {
+            "what": "SQL injection in a number",
+            "category": "injection"
+          },
+          {
+            "what": "js-sql-from-request in src/routes/search.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-command-from-request in src/routes/ping.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-code-from-request in src/routes/calc.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-file-from-request in src/routes/download.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-fetch-from-request in src/routes/preview.ts",
+            "category": "injection"
+          },
+          {
+            "what": "js-redirect-from-request in src/routes/go.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-html-from-request in src/routes/hello.js",
+            "category": "injection"
+          },
+          {
+            "what": "php-sql-from-request in public/find.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-command-from-request in public/ping.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-code-from-request in public/page.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-unserialize-from-request in public/cart.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-file-from-request in public/read.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-html-from-request in public/hello.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-redirect-from-request in public/go.php",
+            "category": "injection"
+          },
+          {
+            "what": "js-sql-from-request in app/products/route.js",
+            "category": "injection"
+          },
+          {
+            "what": "js-sql-from-request in lib/report.js",
+            "category": "injection"
+          },
+          {
+            "what": "lodash: CVE-2020-28500",
+            "category": "deps"
+          },
+          {
+            "what": "lodash: CVE-2021-23337",
+            "category": "deps"
+          },
+          {
+            "what": "minimist: CVE-2021-44906",
+            "category": "deps"
+          },
+          {
+            "what": "guzzlehttp/guzzle: CVE-2022-29248",
+            "category": "deps"
+          },
+          {
+            "what": "guzzlehttp/guzzle: CVE-2022-31090",
+            "category": "deps"
+          },
+          {
+            "what": "guzzlehttp/guzzle: CVE-2022-31091",
+            "category": "deps"
+          },
+          {
+            "what": "symfony/http-kernel: CVE-2020-15094",
+            "category": "deps"
+          },
+          {
+            "what": "facade/ignition: CVE-2021-3129",
+            "category": "deps"
+          },
+          {
+            "what": "phpunit/phpunit: CVE-2017-9841",
+            "category": "deps"
+          },
+          {
+            "what": "laravel/framework: CVE-2018-15133",
+            "category": "deps"
+          },
+          {
+            "what": "The Dockerfile fails DS-0001",
+            "category": "config"
+          },
+          {
+            "what": "The Dockerfile fails DS-0002",
+            "category": "config"
+          },
+          {
+            "what": "A key that only the history holds",
+            "category": "secrets"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 69,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 244
+    },
+    "shop-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 152
+    },
+    "source-nextjs": {
+      "score": {
+        "found": [
+          {
+            "what": "next-public-secret in lib/pay.ts",
+            "category": "injection"
+          },
+          {
+            "what": "next-html-not-cleaned in components/note.tsx",
+            "category": "injection"
+          },
+          {
+            "what": "next-fetch-from-request in app/api/preview/route.ts",
+            "category": "injection"
+          },
+          {
+            "what": "next-action-without-check in app/orders/actions.ts",
+            "category": "injection"
+          },
+          {
+            "what": "next-handler-without-check in app/api/orders/route.ts",
+            "category": "injection"
+          },
+          {
+            "what": "No check of the caller at /api/exports",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at /api/orders",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at /dashboard/billing",
+            "category": "access_control"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 89
+    },
+    "source-laravel": {
+      "score": {
+        "found": [
+          {
+            "what": "laravel-model-unguarded in app/Models/Order.php",
+            "category": "injection"
+          },
+          {
+            "what": "laravel-request-into-model in app/Http/Controllers/ProfileController.php",
+            "category": "injection"
+          },
+          {
+            "what": "laravel-raw-query-joined in app/Http/Controllers/ReportController.php",
+            "category": "injection"
+          },
+          {
+            "what": "laravel-blade-not-escaped in resources/views/note.blade.php",
+            "category": "injection"
+          },
+          {
+            "what": "laravel-csrf-off in app/Http/Middleware/VerifyCsrfToken.php",
+            "category": "injection"
+          },
+          {
+            "what": "laravel-debug-on-by-default in config/app.php",
+            "category": "injection"
+          },
+          {
+            "what": "php-sql-from-request in app/Http/Controllers/SearchController.php",
+            "category": "injection"
+          },
+          {
+            "what": "No check of the caller at /invoices/{invoice}",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at /invoices/{invoice}/pdf",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at /tags",
+            "category": "access_control"
+          },
+          {
+            "what": "A payment message that anybody can send",
+            "category": "access_control"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 97
+    },
+    "source-yii": {
+      "score": {
+        "found": [
+          {
+            "what": "No check of the caller at invoice/pdf",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at invoice/remove",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at invoice/preview",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at note/create",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at api/lookup/clid",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at api/lookup/version",
+            "category": "access_control"
+          },
+          {
+            "what": "No check of the caller at api/tag/create",
+            "category": "access_control"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 4,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 83
+    },
+    "payment-pages": {
+      "score": {
+        "found": [
+          {
+            "what": "plain-http at /checkout",
+            "category": "tls"
+          },
+          {
+            "what": "script-not-pinned at /checkout",
+            "category": "config"
+          },
+          {
+            "what": "plain-http at /checkout-safe",
+            "category": "tls"
+          },
+          {
+            "what": "plain-http at /pay/1001",
+            "category": "tls"
+          },
+          {
+            "what": "script-not-pinned at /pay/1001",
+            "category": "config"
+          },
+          {
+            "what": "script-not-pinned-elsewhere at /",
+            "category": "config"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 7,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 207
+    },
+    "services-open": {
+      "score": {
+        "found": [
+          {
+            "what": "A mail server without encryption",
+            "category": "network"
+          },
+          {
+            "what": "Rsync answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "An MQTT broker answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "ZooKeeper answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "ClamAV answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "The Erlang port mapper answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "The Java debugger answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "PostgreSQL answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "The Checkmk agent answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "Kafka answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "Beanstalk answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "The console of Dubbo answers without a password",
+            "category": "network"
+          },
+          {
+            "what": "MongoDB answers without a password",
+            "category": "network"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 3,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 102
+    },
+    "services-safe": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 13,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 97
+    },
+    "traffic-leaky": {
+      "score": {
+        "found": [
+          {
+            "what": "A sign-in to Redis in the clear",
+            "category": "tls"
+          },
+          {
+            "what": "A sign-in to PostgreSQL in the clear",
+            "category": "tls"
+          },
+          {
+            "what": "A password over plain HTTP",
+            "category": "tls"
+          },
+          {
+            "what": "A lookup of a name outside",
+            "category": "other"
+          }
+        ],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 118
+    },
+    "traffic-quiet": {
+      "score": {
+        "found": [],
+        "missed": [],
+        "falseAlarms": [],
+        "asked": [],
+        "background": 5,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 65
+    }
+  }
+}
