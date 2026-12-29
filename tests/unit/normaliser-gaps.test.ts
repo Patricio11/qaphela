@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { checkOf, normaliseTestssl } from "@/lib/engine/normalisers/testssl";
-import { zapCategory, zapShownCategory } from "@/lib/engine/normalisers/zap";
+import { normaliseZap, zapCategory, zapShownCategory } from "@/lib/engine/normalisers/zap";
+import { isSaId, luhn } from "@/lib/engine/sensitive";
+import type { ZapAlert } from "@/lib/runners/zap";
 import type { TestsslEntry } from "@/lib/runners/testssl";
 
 /**
@@ -56,6 +58,34 @@ describe("testssl: a line about one certificate of several", () => {
   it("a check that is not known gets a title without a date in it", () => {
     const [draft] = normaliseTestssl([line("some_new_check <#1>", "LOW", "renew before 2027-01-04 09:30, or 2027-02-01")], { host: "shop.example.test", port: 443 });
     expect(draft?.title).toBe("TLS check some_new_check: renew before a date, or a date");
+  });
+});
+
+describe("ZAP: a number that looks like a time", () => {
+  it("is no finding, and the alert beside it still is", () => {
+    const alert = (pluginId: number, name: string): ZapAlert => ({ pluginId, alertRef: String(pluginId), name, risk: 1, confidence: 1, description: "", solution: "", references: [], cwe: 497, count: 1, instances: [{ uri: "https://shop.example.test/api/customers", method: "GET", param: "", attack: "", evidence: "1674130131", otherInfo: "", requestHeader: "", requestBody: "", responseHeader: "HTTP/1.1 200 OK", responseBody: "" }] });
+    const { drafts } = normaliseZap([alert(10096, "Timestamp Disclosure"), alert(2, "Private IP Disclosure")], { origins: [{ host: "shop.example.test", port: 443 }], pathPrefixes: ["/"] });
+    expect(drafts.map((draft) => draft.title)).toEqual(["Private IP Disclosure"]);
+  });
+});
+
+describe("ZAP: a card number that is an identity number", () => {
+  const seen = (...evidence: string[]): ZapAlert => ({ pluginId: 10062, alertRef: "10062", name: "PII Disclosure", risk: 3, confidence: 3, description: "", solution: "", references: [], cwe: 359, count: evidence.length, instances: evidence.map((one) => ({ uri: "https://shop.example.test/api/customers", method: "GET", param: "", attack: "", evidence: one, otherInfo: "", requestHeader: "", requestBody: "", responseHeader: "HTTP/1.1 200 OK", responseBody: "" })) });
+  const found = (alert: ZapAlert) => normaliseZap([alert], { origins: [{ host: "shop.example.test", port: 443 }], pathPrefixes: ["/"] }).drafts.length;
+  // Made up: 18 August 1967, and the public test number of a card scheme.
+  const start = "670818500008";
+  const id = [...Array(10).keys()].map((digit) => `${start}${digit}`).find(luhn) ?? "";
+
+  it("is not reported as a leaked card", () => {
+    expect(isSaId(id)).toBe(true);
+    expect(found(seen(id))).toBe(0);
+  });
+
+  it("does not hide a real card, alone or beside it", () => {
+    expect(found(seen("4111111111111111"))).toBe(1);
+    expect(found(seen(id, "4111111111111111"))).toBe(1);
+    // Thirteen digits that start the same way and hold no date.
+    expect(found(seen("6799990139001"))).toBe(1);
   });
 });
 

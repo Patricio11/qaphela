@@ -212,7 +212,8 @@ export const PLANTED_GAPS = [
  *   /notes                     outside the group, its form request asks             nothing to report
  *   /tags                      outside the group, its form request says yes to all  reported
  *   /reports                   outside the group, its controller names `auth`       nothing to report
- *   /webhooks/payment          open on purpose                                      nothing to report
+ *   /webhooks/payment          open on purpose                                      nothing to report by this check
+ *                              It writes and asks for no proof of the sender, which another check reports (lib/engine/notify-gap.ts).
  *   /                          only reads, and lies beside nothing guarded          nothing to report
  */
 const LARAVEL_ROUTES = {

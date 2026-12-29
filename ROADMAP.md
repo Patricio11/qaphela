@@ -1902,8 +1902,19 @@ over-time report shows the fix history for a target, and a mapped report lists w
       every screen (`DESIGN.md`).
 - [ ] 360px and 820px passes, measured by a test that walks every route and fails on sideways
       scroll. Dark theme pass. Print pass on a report. Keyboard pass and an accessibility sweep.
-- [ ] **Accuracy as a tracked number:** one command scans every known-answer target and writes
+- [x] **Accuracy as a tracked number:** one command scans every known-answer target and writes
       precision and recall per category against the expected list. A drop fails the run.
+      *(Built and approved 2026-12-29: `npm run accuracy`, in `tests/accuracy`. 23 whole scans, 14 applications
+      with planted mistakes and 9 without, in about 25 minutes. The numbers, what was missed and what is not
+      measured go into `docs/ACCURACY.md`, which the command writes with `-- --accept`. The first accepted
+      numbers are still to come: until then a run is compared with nothing. The right answers are taken from what each
+      fixture says it plants, never from what a scan reported. What nobody explained counts as a false alarm.
+      A scan with a step that failed is never a good result.
+      **Its first runs found two false alarms, both repaired:** ZAP took account numbers for timestamps, and took
+      the identity number of a South African born in 1967 for a Maestro card, rated High and sure.
+      **Not in it:** the tests that change something, TLS, container images, attack paths, whether a severity is
+      right, and real applications such as Juice Shop and crAPI, of which nobody has a complete list. The numbers
+      are of mistakes we planted ourselves, so they are no promise for an unknown application.)*
 - [ ] A written demo script in `docs/DEMO.md`: register a target, scan, triage, fix, re-scan, see
       the diff, export.
 - [ ] `docs/completed/PART_A_COMPLETE.md` including the accuracy and false-positive numbers.

@@ -17,6 +17,7 @@
     "db:migrate": "tsx --env-file=.env db/migrate.ts",
     "db:reset": "tsx --env-file=.env db/reset.ts",
     "images:build": "tsx scanner-images/build.ts",
+    "accuracy": "tsx --env-file=.env tests/accuracy/run.ts",
     "nuclei:left-out": "tsx scripts/nuclei-left-out.ts",
     "nuclei:families": "tsx scripts/nuclei-families.ts",
     "nuclei:review": "tsx scripts/nuclei-review.ts"

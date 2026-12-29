@@ -418,6 +418,13 @@ login screen until Phase 11.
     `0.40.0`. What an open one means: `KNOWN` in `lib/engine/normalisers/network.ts`. A new question needs a person's
     review, a planted service and a safe twin (`scanner-images/dev-targets/services.compose.yml`), and never carries a
     password. Try it on the real product: a stand-in would have hidden that a JVM hangs up after 200 ms. No migration.
+  - **2026-12-29, approved: the accuracy scorecard.** `npm run accuracy` scans 23 known-answer targets (about
+    25 minutes, `-- --only shop,headers` for some) and fails when a planted mistake is no longer found, when there is
+    a new false alarm, or when a step failed. Run it after a change to a check, a normaliser or a scanner image.
+    `-- --accept` takes the last run as the accepted one and writes `docs/ACCURACY.md`. A new check gets its planted
+    mistake and its safe twin in `tests/accuracy/known-answers.ts`. Look at the target before anything is added to
+    `background` or `asked`: an answer copied from a scan can only agree with it. The scans run in the process of the
+    command, so do not start the worker meanwhile. Its projects are named `Accuracy: ...` and are made anew each time.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is

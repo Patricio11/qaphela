@@ -3,6 +3,7 @@ import { inScope, type Scope } from "@/lib/scope";
 import { fingerprint, routeTemplate } from "../fingerprint";
 import { cvesIn } from "../kev";
 import { redactHttpMessage, redactSecrets } from "../redact";
+import { isSaId } from "../sensitive";
 import { PROXY_MARKER_HEADER } from "../sitemap";
 import type { Category, Confidence, Evidence, ObservationDraft, Severity } from "../types";
 
@@ -21,13 +22,14 @@ import type { Category, Confidence, Evidence, ObservationDraft, Severity } from 
 
 const TOOL = "zap";
 
-/** Alerts that describe the scan, not the target. Not stored. */
+/** Alerts that describe the scan and not the target, or that name no weakness. Not stored. */
 const NOT_FINDINGS = new Set([
   10109, // Modern Web Application
   10112, // Session Management Response Identified
   10049, // Storable and Cacheable Content / Non-Storable Content
   10050, // Retrieved from Cache
   10104, // User Agent Fuzzer
+  10096, // Timestamp Disclosure: any number of ten digits in the right range. It took account numbers for times, and a real time gives nothing away.
 ]);
 
 /** ZAP rates these High from a version string in a header. That is a lead, not a proven flaw. */
@@ -90,6 +92,15 @@ function confidenceOf(alert: ZapAlert): Confidence {
 const SESSION_IN_URL = 3;
 /** Engine.IO (the transport under socket.io) puts its connection id in the query string as `sid`, by design. */
 const isEngineIoSid = (instance: ZapInstance) => instance.param.toLowerCase() === "sid" && /\/(socket|engine)\.io\//i.test(instance.uri);
+
+/** ZAP rule 10062, "PII Disclosure", which looks for card numbers. */
+const CARD_SEEN = 10062;
+/**
+ * A South African identity number has the check digit of a card, and one of somebody born in 1967 starts as a
+ * Maestro card does. ZAP then reports a leaked card, High and sure. What a visitor is handed of identity
+ * numbers is for the check `exposure` (lib/runners/exposure.ts), which knows the one from the other.
+ */
+const isIdentityNumber = (alert: ZapAlert, instance: ZapInstance) => alert.pluginId === CARD_SEEN && isSaId(instance.evidence.replace(/[ -]/g, ""));
 
 function severityOf(alert: ZapAlert, instance: ZapInstance): { severity: Severity; reasons: string[] } {
   const risk = Math.min(Math.max(alert.risk, 0), 3);
@@ -169,7 +180,7 @@ export function normaliseZap(alerts: ZapAlert[], scope: Scope): ZapNormaliseResu
     const instances = alert.instances.filter((instance) => {
       const keep = inScope(scope, instance.uri).allowed && !fromProxy(instance);
       if (!keep) dropped++;
-      return keep;
+      return keep && !isIdentityNumber(alert, instance);
     });
     const first = instances[0];
     if (!first) continue;
