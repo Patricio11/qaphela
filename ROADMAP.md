@@ -1768,10 +1768,22 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       Limits: a target on a network with a way out is not read, so an outside connection is seen by the
       name it looks up and not by a bare address; a service it does not know (Oracle, Kafka, RabbitMQ) is
       listed as a connection only; a finding is not retested alone; and no real application was read yet.
-- [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
+- [x] **`nuclei` network templates** against the detected services (non-intrusive set by default).
       *(The list was reviewed and accepted by the owner on 2026-12-29: `docs/NUCLEI_NETWORK_TEMPLATES.md`.
       11 checks that only read, and 2 that see whether a service asks for a password without sending one.
-      The proxy sends them, and not nuclei. Not built yet.)*
+      The proxy sends them, and not nuclei.)*
+      *(Built 2026-12-29, approved 2026-12-29, image `0.40.0`: `scanner-images/egress-proxy/hellos.ts` holds the
+      questions and reads the answers, and only an answer in the service's own protocol counts. Findings
+      `network:no-password:<service>` and `network:mail-without-tls`. Standard asks 71 ports.
+      **Proven by two whole Standard scans** of `scanner-images/dev-targets/services.compose.yml`: all 13 planted
+      mistakes found on the open host, and nothing but open ports on its safe twin, which also has a web
+      server on the ports of Docker and Elasticsearch and an echo server on that of Dubbo. No planted
+      secret was in the database. **Repaired on the way:** any web server on port 2375 was reported as an open
+      Docker API, critical; a web server on the port of a database was called "usually" that database; and a
+      service that answers in its own protocol is now named for certain.
+      Limits: Dubbo and the Checkmk agent are stand-ins; the 4 services asked before are proven with real
+      Redis and Docker answers, and with written ones for Memcached and Elasticsearch; each question is
+      asked only on the usual port of its service, and not through TLS.)*
 - [x] Observations of category `network`: an unexpected open port, a database or cache reachable without
       authentication, an outdated protocol. **"A service with a known CVE" is skipped for now** (2026-12-29,
       on the owner's word): it would rest on the version a service names, and a distribution repairs a

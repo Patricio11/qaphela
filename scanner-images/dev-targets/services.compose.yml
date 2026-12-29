@@ -1,0 +1,167 @@
+# Known-answer services for the questions of the port check (ROADMAP.md, Phase 8). Deliberately weak: never
+# expose them. They are the real products, except Dubbo and the Checkmk agent, which are stand-ins.
+#
+# `open-host` is one host with a web page and, beside it, one planted mistake on each port:
+#   25     Postfix without STARTTLS                      -> network:mail-without-tls (low)
+#   873    rsync that lists its folders                  -> network:no-password:rsync (medium)
+#   1883   Mosquitto that takes anybody                  -> network:no-password:mqtt (high)
+#   2181   ZooKeeper that answers envi                   -> network:no-password:zookeeper (high)
+#   3310   ClamAV on the network                         -> network:no-password:clamav (medium)
+#   4369   the Erlang port mapper, with one program      -> network:no-password:epmd (low)
+#   5005   a Java program with its debugger open         -> network:no-password:jdwp (critical)
+#   5432   PostgreSQL that trusts every address          -> network:no-password:postgres (high)
+#   6556   a Checkmk agent (stand-in)                    -> network:no-password:checkmk (medium)
+#   9092   Kafka without a sign-in, with one topic       -> network:no-password:kafka (high)
+#   11300  beanstalkd                                    -> network:no-password:beanstalkd (high)
+#   20880  the console of Dubbo (stand-in)               -> network:no-password:dubbo (high)
+#   27017  MongoDB without access control                -> network:no-password:mongodb (high)
+#
+# `safe-host` is its twin and must give nothing but open ports: the same products with a password, with TLS or
+# with the question switched off, those that have no password on the loopback address only, and a plain web server on
+# the ports of Docker and Elasticsearch, a server that repeats what it is sent on the port of Dubbo.
+#
+# The password here is made up for this file. Needs about 4 GB of memory.
+#
+#   docker compose -f scanner-images/dev-targets/services.compose.yml up -d --build --wait
+#   docker compose -f scanner-images/dev-targets/services.compose.yml down
+name: qaphela-planted-services
+x-node: &node
+  # node:24-alpine, the digest the egress proxy is built on.
+  image: node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+  networks: [planted-services]
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+x-tools: &tools
+  image: qaphela-planted-services
+  build:
+    dockerfile_inline: |
+      FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+      RUN apk add --no-cache rsync beanstalkd clamav-daemon erlang27 postfix postfix-pcre openssl
+      RUN mkdir -p /srv/planted && echo "d41d8cd98f00b204e9800998ecf8427e:1:Planted" > /var/lib/clamav/planted.hdb
+x-open: &open
+  network_mode: "service:open-host"
+  depends_on: { open-host: { condition: service_healthy } }
+x-safe: &safe
+  network_mode: "service:safe-host"
+  depends_on: { safe-host: { condition: service_healthy } }
+x-java: &java
+  image: eclipse-temurin@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13
+services:
+  open-host:
+    <<: *node
+    container_name: open-host
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http"), net = require("node:net");
+        http.createServer((q, s) => s.end("<!doctype html><title>Planted</title><p>A page with open services beside it.</p>")).listen(80);
+        net.createServer((c) => { c.on("error", () => {}); c.end("<<<check_mk>>>\nVersion: 2.3.0p1\nAgentOS: linux\nHostname: planted-only-secret-host\n<<<df>>>\n/dev/sda1 ext4\n"); }).listen(6556);
+        net.createServer((c) => { c.on("error", () => {}); c.on("data", (d) => String(d).startsWith("help") && c.write("Please input \"help [command]\" show detail.\r\n status [-l] - Show status.\r\n invoke [service.]method(args) - Invoke the service method.\r\n trace [service] [method] [times] - Trace the service.\r\ndubbo>")); }).listen(20880);
+  safe-host:
+    <<: *node
+    container_name: safe-host
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http"), net = require("node:net");
+        for (const port of [80, 2375, 9200]) http.createServer((q, s) => s.end("<!doctype html><title>Planted</title><p>A page.</p>")).listen(port);
+        net.createServer((c) => { c.on("error", () => {}); c.pipe(c); }).listen(20880);
+  open-tools:
+    <<: [*open, *tools]
+    command:
+      - sh
+      - -c
+      - |
+        printf 'use chroot = no\n[backup]\npath = /srv/planted\ncomment = nightly\n' > /etc/rsyncd.conf; rsync --daemon
+        beanstalkd -l 0.0.0.0 &
+        printf 'TCPSocket 3310\nTCPAddr 0.0.0.0\nForeground yes\nUser root\nDatabaseDirectory /var/lib/clamav\n' > /tmp/clamd.conf; clamd -c /tmp/clamd.conf &
+        erl -noshell -sname planted &
+        postconf -e inet_interfaces=all maillog_file=/dev/stdout; exec postfix start-fg
+  safe-tools:
+    <<: [*safe, *tools]
+    environment: { ERL_EPMD_ADDRESS: 127.0.0.1 }
+    command:
+      - sh
+      - -c
+      - |
+        printf 'use chroot = no\n[backup]\npath = /srv/planted\nlist = no\n' > /etc/rsyncd.conf; rsync --daemon
+        beanstalkd -l 127.0.0.1 &
+        printf 'TCPSocket 3310\nTCPAddr 127.0.0.1\nForeground yes\nUser root\nDatabaseDirectory /var/lib/clamav\n' > /tmp/clamd.conf; clamd -c /tmp/clamd.conf &
+        erl -noshell -sname planted &
+        openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=planted -keyout /tmp/k -out /tmp/c 2>/dev/null
+        postconf -e inet_interfaces=all maillog_file=/dev/stdout smtpd_tls_security_level=may smtpd_tls_cert_file=/tmp/c smtpd_tls_key_file=/tmp/k; exec postfix start-fg
+  open-java:
+    <<: [*open, *java]
+    command: &debugged ["sh", "-c", "echo 'public class A { public static void main(String[] a) throws Exception { Thread.sleep(Long.MAX_VALUE); } }' > /tmp/A.java; exec java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=$$DEBUG /tmp/A.java"]
+    environment: { DEBUG: "*:5005" }
+  safe-java:
+    <<: [*safe, *java]
+    command: *debugged
+    environment: { DEBUG: "127.0.0.1:5005" }
+  open-zookeeper:
+    <<: *open
+    image: &zookeeper zookeeper@sha256:0601c90128c8031369f926c6c8e65700434ab2b1bb25718f86636202ca23c5d6
+    environment: { ZOO_4LW_COMMANDS_WHITELIST: "srvr, envi", ZOO_ADMINSERVER_ENABLED: "false" }
+  safe-zookeeper:
+    <<: *safe
+    image: *zookeeper
+    environment: { ZOO_ADMINSERVER_ENABLED: "false" }
+  open-mqtt:
+    <<: *open
+    image: &mosquitto eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+  safe-mqtt:
+    <<: *safe
+    image: *mosquitto
+    command: ["sh", "-c", "printf 'listener 1883\\nallow_anonymous false\\n' > /tmp/m.conf; exec mosquitto -c /tmp/m.conf"]
+  open-mongodb:
+    <<: *open
+    image: &mongodb mongo@sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236
+  safe-mongodb:
+    <<: *safe
+    image: *mongodb
+    environment: { MONGO_INITDB_ROOT_USERNAME: root, MONGO_INITDB_ROOT_PASSWORD: planted-only }
+  open-postgres:
+    <<: *open
+    image: &postgres postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    environment: { POSTGRES_HOST_AUTH_METHOD: trust }
+  safe-postgres:
+    <<: *safe
+    image: *postgres
+    environment: { POSTGRES_PASSWORD: planted-only }
+  open-kafka:
+    <<: *open
+    image: &kafka apache/kafka@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40
+    healthcheck:
+      # Healthy once the planted topic is there.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic planted-orders"]
+      interval: 5s
+      timeout: 20s
+      retries: 12
+  safe-kafka:
+    <<: *safe
+    image: *kafka
+    environment:
+      # The start script insists on it. The sign-in itself is the last line below.
+      KAFKA_OPTS: "-Djava.security.auth.login.config=/dev/null"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: SASL_PLAINTEXT://:9092,CONTROLLER://localhost:9093
+      KAFKA_ADVERTISED_LISTENERS: SASL_PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: SASL_PLAINTEXT
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LISTENER_NAME_SASL__PLAINTEXT_PLAIN_SASL_JAAS_CONFIG: org.apache.kafka.common.security.plain.PlainLoginModule required username="planted" password="planted-only" user_planted="planted-only";
+networks:
+  planted-services:
+    name: qaphela-planted-services
+    internal: true

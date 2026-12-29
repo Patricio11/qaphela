@@ -412,8 +412,12 @@ login screen until Phase 11.
     of the target is internal. No value leaves that container: change `facts.ts` with that in mind. While Qaphela's
     own probes run inside the target (`stillContained`), the capture is held. No migration.
   - **2026-12-29, decided by the owner:** naabu is dropped, and a service with a known CVE is skipped for now.
-    **Open in Phase 8:** the nuclei network templates, whose list was accepted that day
-    (`docs/NUCLEI_NETWORK_TEMPLATES.md`; not built yet), and 8B (needs a throwaway cloud account).
+    **Open in Phase 8:** 8B (needs a throwaway cloud account).
+  - **2026-12-29, approved: 13 more services are asked one question by the port check**, from the list the owner
+    accepted (`docs/NUCLEI_NETWORK_TEMPLATES.md`). Questions and readers: `scanner-images/egress-proxy/hellos.ts`, image
+    `0.40.0`. What an open one means: `KNOWN` in `lib/engine/normalisers/network.ts`. A new question needs a person's
+    review, a planted service and a safe twin (`scanner-images/dev-targets/services.compose.yml`), and never carries a
+    password. Try it on the real product: a stand-in would have hidden that a JVM hangs up after 200 ms. No migration.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is

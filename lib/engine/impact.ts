@@ -233,7 +233,7 @@ const HOW: Record<string, (rule: string) => string> = {
   schemathesis: () => "Schemathesis sent read-only requests made from the OpenAPI specification of the target and compared each answer with what the specification promises.",
   testssl: () => "testssl.sh opened TLS connections to the port and read what the server offers: protocols, ciphers and its certificate.",
   network: (rule) =>
-    `${OWN} proxy opened one TCP connection to the port, on the host of the target, and read what the service said by itself.${rule.includes("no-password") ? " It then sent one line that only reads, and the service answered it without asking for a password." : ""} Nothing was sent that signs in, guesses a password or changes anything.`,
+    `${OWN} proxy opened one TCP connection to the port, on the host of the target, and read what the service said by itself.${rule.includes("no-password") ? " It then asked one question that only reads, and the service answered it without asking for a password." : rule.includes("mail-without-tls") ? " It then asked the mail server what it offers." : ""} No password was sent or guessed, and nothing was changed.`,
   traffic: () => `${OWN} capture read what the container of the target sent while the scan ran, from inside its own network, with TShark. It only listened. Passwords and contents were taken out before anything left the container that read them, and no packet was kept.`,
   oob: () => "The out-of-band probe gave the target the address of a listener of Qaphela's own, inside the scan, and the listener was called.",
 };

@@ -1,11 +1,17 @@
 import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { COMMON_PORTS, named, normaliseNetwork, portsFor, servesAnybody } from "@/lib/engine/normalisers/network";
+import { COMMON_PORTS, named, normaliseNetwork, portsFor } from "@/lib/engine/normalisers/network";
 import { ownAddresses } from "@/lib/scan/egress";
-import { addressesToAsk, checkPorts, HELLOS, MOST_PORTS, portList, type PortFact, type PortsFacts, privateAddresses, shown } from "@/scanner-images/egress-proxy/ports";
+import { HELLOS } from "@/scanner-images/egress-proxy/hellos";
+import { addressesToAsk, checkPorts, MOST_PORTS, portList, type PortFact, type PortsFacts, privateAddresses, shown } from "@/scanner-images/egress-proxy/ports";
 
 const facts = (...open: PortFact[]): PortsFacts => ({ host: "shop.example", asked: 60, open, silent: 0, leftOut: 0 });
 const port = (number: number, banner = "", hello: PortFact["hello"] = null): PortFact => ({ port: number, banner, hello });
+/** A service that was asked, with what it answered, read as the proxy reads it. */
+const asked = (number: number, answer: string): PortFact => {
+  const { said, ...reading } = HELLOS[number]!.read(answer);
+  return port(number, "", { kind: HELLOS[number]!.kind, ...reading, answer: said });
+};
 const there = { ownPorts: [443], local: false };
 
 describe("what listens beside the application, as findings", () => {
@@ -14,20 +20,20 @@ describe("what listens beside the application, as findings", () => {
   });
 
   it("reports Redis that answers PING without a password, as seen and high", () => {
-    const [draft, ...rest] = normaliseNetwork(facts(port(6379, "", { kind: "redis", answer: "+PONG" })), there);
+    const [draft, ...rest] = normaliseNetwork(facts(asked(6379, "+PONG\r\n")), there);
     expect(rest).toEqual([]);
     expect(draft).toMatchObject({ ruleId: "network:no-password:redis", category: "network", severity: "high", confidence: "high", cwe: "CWE-306", location: { kind: "host", value: "shop.example", port: 6379, protocol: "tcp" } });
     expect(draft?.evidence).toEqual({ kind: "text", text: expect.stringContaining("Sent: PING\nAnswer: +PONG") });
   });
 
   it("and the safe twin: Redis that asks for a password is an open port and no more", () => {
-    const [draft] = normaliseNetwork(facts(port(6379, "", { kind: "redis", answer: "-NOAUTH Authentication required." })), there);
+    const [draft] = normaliseNetwork(facts(asked(6379, "-NOAUTH Authentication required.\r\n")), there);
     expect(draft).toMatchObject({ ruleId: "network:open-port", severity: "medium" });
-    expect(draft?.description).toContain("so it does ask who is there");
+    expect(draft?.description).toContain("So it does ask who is there");
   });
 
   it("rates the Docker API without a password critical", () => {
-    const [draft] = normaliseNetwork(facts(port(2375, "", { kind: "docker", answer: 'HTTP/1.0 200 OK\\nContent-Type: application/json\\n\\n{"ApiVersion":"1.51"}' })), there);
+    const [draft] = normaliseNetwork(facts(asked(2375, 'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{"ApiVersion":"1.51"}')), there);
     expect(draft).toMatchObject({ ruleId: "network:no-password:docker", severity: "critical" });
   });
 
@@ -61,7 +67,7 @@ describe("what listens beside the application, as findings", () => {
   });
 
   it("on this machine an open port is information, and says why; a service without a password stays high", () => {
-    const [redis, postgres] = normaliseNetwork(facts(port(5432), port(6379, "", { kind: "redis", answer: "+PONG" })), { ownPorts: [80], local: true }).sort((a, b) => a.ruleId.localeCompare(b.ruleId));
+    const [redis, postgres] = normaliseNetwork(facts(port(5432), asked(6379, "+PONG\r\n")), { ownPorts: [80], local: true }).sort((a, b) => a.ruleId.localeCompare(b.ruleId));
     expect(redis).toMatchObject({ severity: "high" });
     expect(postgres).toMatchObject({ severity: "info" });
     expect(postgres?.severityReasons.join(" ")).toContain("same machine");
@@ -78,9 +84,6 @@ describe("what listens beside the application, as findings", () => {
     expect(named("SSH-2.0-dropbear_2022.83")).toMatchObject({ name: "SSH", version: "dropbear_2022.83" });
     expect(named("220 mail.example ESMTP Postfix")).toMatchObject({ name: "SMTP" });
     expect(named("hello")).toBeNull();
-    expect(servesAnybody("memcached", "VERSION 1.6.21")).toBe(true);
-    expect(servesAnybody("memcached", "ERROR")).toBe(false);
-    expect(servesAnybody("elasticsearch", "HTTP/1.0 401 Unauthorized")).toBe(false);
   });
 
   it("asks more ports on Deep, each once", () => {
@@ -131,7 +134,7 @@ describe("the port check of the proxy", () => {
   it("sends its one line only to the port where that service is expected", async () => {
     // The stand-in listens on a port of its own, so the line is sent to it through a connection that is named 6379.
     const result = await run([6379], { connect: () => net.connect(redis, "127.0.0.1") });
-    expect(result.open).toEqual([{ port: 6379, banner: "", hello: { kind: "redis", answer: "+PONG" } }]);
+    expect(result.open).toEqual([{ port: 6379, banner: "", hello: { kind: "redis", is: true, open: true, answer: "+PONG" } }]);
     expect(got).toEqual([HELLOS[6379]?.send]);
   });
 
@@ -162,7 +165,7 @@ describe("the port check of the proxy", () => {
 
 describe("whether anybody else reaches a port of this computer", () => {
   const here = { ownPorts: [443], local: true };
-  const redis = (reach?: PortFact["reach"]): PortFact => ({ ...port(6379, "", { kind: "redis", answer: "+PONG" }), ...(reach ? { reach } : {}) });
+  const redis = (reach?: PortFact["reach"]): PortFact => ({ ...asked(6379, "+PONG\r\n"), ...(reach ? { reach } : {}) });
 
   it("rates a service on this computer only as low and says so", () => {
     const [draft] = normaliseNetwork(facts(redis("this-computer")), here);

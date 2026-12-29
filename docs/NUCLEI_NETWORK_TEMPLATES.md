@@ -1,7 +1,7 @@
 # Nuclei network templates: the reviewed list
 
 **Status: reviewed and accepted by the owner on 2026-12-29, as advised: the proxy sends the checks, all 11 of list A,
-and B1 and B2 of list B. B3 and B4 are left out. A check runs in a scan only once it is proven on a planted service.**
+and B1 and B2 of list B. B3 and B4 are left out. Built 2026-12-29, approved 2026-12-29: see "What building it changed" at the end.**
 
 Phase 8 of the roadmap asks for nuclei's network templates against the services a scan finds. This is the short
 list, with what each template sends, what an answer proves, and what is advised.
@@ -128,3 +128,20 @@ ports check has, and is proven on both before it is in a scan.
 | B2 | `javascript/misconfiguration/mqtt-uauth-broker.yaml` | `fd94658dd0bcd3854a30b478a2af7fe4f808990d64c4339ebc10d7eabc8d9761` |
 | B3 | `network/misconfig/clickhouse-unauth.yaml` | `15d193b420245d3049409b00a089e8ec0a5bf3baaff22b79a0c5db82490f0a1c` |
 | B4 | `network/default-login/ftp-anonymous-login.yaml` | `dbeb276a5c3b911bb474c2da1b33e938c42708f424bf6b4969c1d68373977f6f` |
+
+## What building it changed
+
+The questions and how each answer is read are in `scanner-images/egress-proxy/hellos.ts`. They were tried against the
+real products, open and safe, except Dubbo and Checkmk, which are stand-ins that answer as the template expects.
+
+- **A4, the Java debugger:** a JVM (Java 21) hangs up about 200 ms after the connection opens, so the question is sent
+  at once and not after waiting for a greeting. One zero byte follows it, the start of a command that is never
+  finished, because a service that repeats whatever it is sent would otherwise look the same. The program kept
+  running, wrote one line to its log and listened again.
+- **A3, Kafka:** the question is written in a newer version of the protocol (version 4, Kafka 0.11 and later) than
+  the template's, and forbids that asking makes a topic. It was answered by Kafka 4.1. It is a finding only when at
+  least one topic is named.
+- **A2, ZooKeeper:** 3.9 refuses `envi` as expected, and is then an open port that is named for certain.
+- **A9, Checkmk:** the agent reports unasked, so mostly nothing is sent. No line of the report but its first is kept.
+- **B1, PostgreSQL:** the connection names itself `qaphela`, so that whoever reads the log knows where it came from.
+- **Kept out of every finding:** what the answers hold beyond one line, such as the settings ZooKeeper shows.

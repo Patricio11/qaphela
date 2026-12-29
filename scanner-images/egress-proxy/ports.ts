@@ -1,4 +1,5 @@
 import net from "node:net";
+import { type Hello, HELLOS } from "./hellos.ts";
 
 /**
  * What listens beside the web application, on a registered host (ROADMAP.md, Phase 8). No dependency.
@@ -8,27 +9,17 @@ import net from "node:net";
  * the port. No tool in a container is handed a way to another host.
  *
  * For every port: one connection. Where it opens, what the service says by itself is read (an SSH or
- * FTP server names itself). A service that waits for the client is sent one line that only reads, and
- * only on the port where that service is expected: PING to Redis, `version` to Memcached, a GET to
- * Elasticsearch and to the Docker API. Nothing is sent that writes, signs in or guesses a password.
+ * FTP server names itself). Some services are then asked one question that only reads, each only on the
+ * port where it is expected: which, and how the answer is read, is in hellos.ts. Nothing is sent that
+ * writes, that carries a password or that guesses one.
  */
-
-export type Hello = "redis" | "memcached" | "elasticsearch" | "docker";
-
-/** The one line sent to a service that does not speak first, by the port it is expected on. */
-export const HELLOS: Record<number, { kind: Hello; send: string }> = {
-  6379: { kind: "redis", send: "PING\r\n" },
-  11211: { kind: "memcached", send: "version\r\n" },
-  9200: { kind: "elasticsearch", send: "GET / HTTP/1.0\r\n\r\n" },
-  2375: { kind: "docker", send: "GET /version HTTP/1.0\r\n\r\n" },
-};
 
 export interface PortFact {
   port: number;
   /** What the service said before anything was sent to it. Empty: nothing, in the time it was given. */
   banner: string;
-  /** The line that was sent, by its kind, and the start of the answer. Null: nothing was sent. */
-  hello: { kind: Hello; answer: string } | null;
+  /** What was asked, by its kind, and what the answer was read as. Null: nothing was asked and the service is none of these. */
+  hello: { kind: Hello; is: boolean; open: boolean | null; answer: string } | null;
   /**
    * Asked for a target on this computer only. The proxy reaches such a target through Docker, which
    * also reaches what listens on the loopback address alone, so an open port does not say that anybody
@@ -76,6 +67,10 @@ export interface PortsInput {
 export const MOST_PORTS = 2000;
 const AT_ONCE = 12;
 const READ_MAX = 512;
+/** The most that is read of an answer. Longer ones are read as far as this. */
+const ANSWER_MAX = 16_384;
+/** How long a service is given to take the last word. */
+const BYE_MS = 300;
 export const SHOWN_MAX = 200;
 
 /** What a service said, as text a person can read: printable ASCII, everything else a dot, cut. */
@@ -157,49 +152,80 @@ function probe(input: PortsInput, port: number): Promise<Probe> {
   const bannerMs = input.bannerMs ?? 1500;
   return new Promise((resolve) => {
     const socket = (input.connect ?? ((p, h) => net.connect(p, h)))(port, input.upstreamHost);
-    let opened = false;
+    const hello = HELLOS[port];
+    let phase: "connecting" | "greeting" | "answer" | "echo" = "connecting";
     let done = false;
     let read: Buffer = Buffer.alloc(0);
-    let banner: string | null = null;
+    let banner = "";
     let timer: ReturnType<typeof setTimeout>;
-    const hello = HELLOS[port];
+    const wait = (next: () => void, ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(next, ms);
+    };
     const end = (result: Probe) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      socket.destroy();
+      if (phase === "answer" && hello?.bye && !socket.destroyed && socket.writable) {
+        socket.end(Buffer.from(hello.bye, "latin1"));
+        setTimeout(() => socket.destroy(), BYE_MS).unref();
+      } else socket.destroy();
       resolve(result);
     };
-    const finish = () => {
-      if (banner === null) return end({ state: "open", fact: { port, banner: shown(read), hello: null } });
-      end({ state: "open", fact: { port, banner, hello: hello ? { kind: hello.kind, answer: shown(read) } : null } });
+    const found = (fact: Omit<PortFact, "port">) => end({ state: "open", fact: { port, ...fact } });
+    const answered = () => {
+      if (!hello) return found({ banner, hello: null });
+      const { said, ...reading } = hello.read(read.toString("latin1"));
+      if (phase === "answer" && reading.open && hello.echo !== undefined && !socket.destroyed) {
+        phase = "echo";
+        socket.write(Buffer.from(hello.echo, "latin1"));
+        return wait(answered, bannerMs);
+      }
+      // Asked at once, it had no time to speak first: what it said instead of an answer is its greeting.
+      if (hello.atOnce && !reading.is) banner = shown(read);
+      found({ banner, hello: { kind: hello.kind, ...reading, answer: said } });
     };
-    /** The service said nothing by itself, or said it: now the one line, where there is one for this port. */
-    const afterBanner = () => {
-      if (banner !== null) return finish();
-      banner = shown(read);
-      if (!hello || banner !== "") return finish();
+    const ask = () => {
+      if (!hello) return;
+      phase = "answer";
       read = Buffer.alloc(0);
-      socket.write(hello.send);
-      timer = setTimeout(finish, bannerMs);
+      socket.write(Buffer.from(hello.send, "latin1"));
+      wait(answered, bannerMs);
     };
+    /** The service said nothing by itself, or said it: now the question, where there is one for this port. */
+    const greeted = (gone = false) => {
+      const said = read.toString("latin1");
+      banner = shown(read);
+      if (!hello) return found({ banner, hello: null });
+      if (hello.after ? !hello.after.test(said) : said !== "") {
+        // Some say unasked what the question is for. Then the line made from it stands in place of what they said.
+        const { said: answer, ...reading } = hello.read(said);
+        return found(reading.is ? { banner: "", hello: { kind: hello.kind, ...reading, answer } } : { banner, hello: null });
+      }
+      if (gone) return found({ banner, hello: null });
+      ask();
+    };
+    const over = () => (phase === "connecting" ? end({ state: "closed" }) : phase === "greeting" ? greeted(true) : answered());
     timer = setTimeout(() => end({ state: "silent" }), connectMs);
     socket.once("connect", () => {
-      opened = true;
-      clearTimeout(timer);
+      if (hello?.atOnce) return ask();
+      phase = "greeting";
       // A service that waits for the client is given less time to speak first.
-      timer = setTimeout(afterBanner, hello ? Math.min(bannerMs, 400) : bannerMs);
+      wait(() => greeted(), hello && !hello.after ? Math.min(bannerMs, 400) : bannerMs);
     });
     socket.on("data", (chunk: Buffer) => {
-      read = Buffer.concat([read, chunk]);
-      if (read.length >= READ_MAX || read.includes(0x0a)) {
-        clearTimeout(timer);
-        // One line is a banner. A little longer, for an answer of more than one line.
-        timer = setTimeout(banner === null ? afterBanner : finish, 80);
-      }
+      if (done) return;
+      const most = phase === "greeting" ? READ_MAX : ANSWER_MAX;
+      read = Buffer.concat([read, chunk]).subarray(0, most);
+      if (phase === "echo") return answered();
+      if (phase === "answer") {
+        if (read.length >= most || hello?.whole?.(read.toString("latin1"))) return answered();
+        // One line, and a little longer for an answer of more than one.
+        if (!hello?.whole && read.includes(0x0a)) wait(answered, 80);
+      } else if (read.length >= most || read.includes(0x0a)) wait(() => greeted(), 80);
     });
-    socket.on("error", () => (opened ? finish() : end({ state: "closed" })));
-    socket.on("close", () => (opened ? finish() : end({ state: "closed" })));
+    socket.on("error", over);
+    socket.on("close", over);
   });
 }
 
