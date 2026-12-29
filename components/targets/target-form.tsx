@@ -155,7 +155,7 @@ export function TargetDialog({ target, trigger }: { target?: TargetFormValues; t
           <div role="group" aria-label="Write tests" className="flex flex-col gap-3 rounded-panel border border-sev-medium bg-sev-medium-soft px-4 py-3">
             <p className="text-ink">
               <span className="font-medium">Disposable target.</span> Leave this off unless losing everything on the target would not matter. It is separate from the profile: Deep does not turn it on. It permits nothing by itself: the
-              tests also need a container whose containment was verified, requests you confirm one by one, and your approval for each scan.
+              tests also need a container whose containment was verified, requests you confirm one by one, and your approval for each scan. For a container on an internal Docker network a scan then also reads what the container itself sends, such as a password sent without encryption.
             </p>
             <Checkbox label={DISPOSABLE_CONFIRMATION} checked={disposable} onCheckedChange={tickDisposable} error={errors.disposable} />
           </div>

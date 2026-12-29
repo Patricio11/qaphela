@@ -17,7 +17,7 @@ import { PROFILE_INFO } from "@/lib/targets/validate";
 import { cleanUrl, isSecretName } from "@/lib/traffic/clean";
 import { cleanUpCanaries } from "@/lib/writes/canaries";
 import { changeLedger } from "@/lib/writes/changes";
-import { disposableProblem, recoveryProblemOn, recoveryRefusal, writePermission } from "@/lib/writes/permission";
+import { disposableProblem, recoveryProblemOn, readsTraffic, recoveryRefusal, writePermission } from "@/lib/writes/permission";
 import { confirmedPayment, identitiesOf } from "@/lib/writes/payment";
 import { paymentProblemOn, paymentRefusal } from "@/lib/writes/payment-permission";
 import { confirmedRecovery, leftToken, signInNames } from "@/lib/writes/recovery";
@@ -39,6 +39,7 @@ import { linkPaths } from "./paths";
 import { linkSourceToRunning } from "./correlate";
 import { linkSameWeakness } from "./same-weakness";
 import { comparePlans, imagesFor, planFor, stepsFor } from "./plan";
+import { startTraffic } from "./traffic";
 import { readSourceKept, sayKept } from "./source-kept";
 import type { SourceReading } from "./source-routes";
 import { routeCoverage } from "@/lib/engine/route-coverage";
@@ -113,7 +114,7 @@ export async function createScan(db: Db, clock: Clock, input: { targetId: string
   if (notOwn) throw new ScanRequestError(NOT_PROVEN(new URL(target.baseUrl).host, notOwn));
   // Level 2: only on Deep, only with the yes of a person on this target, and only where somebody signs in.
   const activeSignedIn = PROFILE_INFO[target.profile].intrusive && target.activeSignedInAt !== null && identities.length > 0;
-  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(activeSignedIn ? { activeSignedIn: true as const } : {}), ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
+  const config: ScanConfig = { ...(approved ? { approval: approved.value } : {}), identities, ...(activeSignedIn ? { activeSignedIn: true as const } : {}), ...(readsTraffic(target) ? { traffic: true as const } : {}), ...(recipes.length > 0 ? { writeRecipes: recipes } : {}), ...(recovery ? { recovery } : {}), ...(payment ? { paymentFlow: payment.settings } : {}) };
   if (target.profile !== "recon") {
     const { templates, digest } = selectTemplates(target.profile, target.scope);
     config.probes = { templates: templates.length, digest };
@@ -521,7 +522,22 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
           const [still] = await db.select({ at: targets.uncontainedAt }).from(targets).where(eq(targets.id, targetId)).limit(1);
           return still?.at?.toISOString() === scan.targetSnapshot?.uncontained?.at ? null : "The declaration that this is a test system outside Docker was taken back or changed while the scan ran.";
         };
-      } else if (approval && !closed) state.stillContained = async () => checkProblem(approval, await look([started.service.id]));
+      } else if (approval && !closed)
+        state.stillContained = async () => {
+          // The check sends probes from inside the container of the target. They are not what the target sends.
+          const reading = state.traffic && "id" in state.traffic ? state.traffic : null;
+          await reading?.hold();
+          try {
+            return checkProblem(approval, await look([started.service.id, ...(reading ? [reading.id] : [])]));
+          } finally {
+            await reading?.goOn();
+          }
+        };
+      if (scan.config.traffic) {
+        // Asked again now: the target may have been changed while the scan waited.
+        state.traffic = !route ? { refused: "The target is not reached as a container." } : !now || !readsTraffic(now) ? { refused: "The target is no longer a container that is marked as disposable." } : await startTraffic({ docker, scanId, route, proxyId: started.service.id });
+        proxyStep.logger.system("refused" in state.traffic ? `Traffic of the target: not read. ${state.traffic.refused}` : "Traffic of the target: read from now on, from inside its own network. Only what it sends is looked at, passwords and contents never leave the container that reads them, and the packets are not kept.");
+      }
       if (started.localNames.length > 0) proxyStep.logger.system(`${started.localNames.join(", ")}: this computer, as its hosts file says. Fixed for this scan.`);
       egress = started.entries;
       recordings.push(started.exchanges);
@@ -544,6 +560,7 @@ export async function runScan(deps: ScanDeps & { workerStartedAt: Date }, scanId
       const ofTheTarget = tool.identity !== undefined || tool.tool === "httpx" || tool.tool === "katana";
       proxy.record(ofTheTarget);
       turns.push({ from: egress.length, probes: !ofTheTarget });
+      if (state.traffic && "id" in state.traffic) state.traffic.during({ title: tool.title, madeUp: !ofTheTarget && !SENDS_NOTHING.has(tool.tool) });
       let looked: string[] | null = null;
       const env: ToolEnv = {
         ctx,

@@ -1237,7 +1237,7 @@ but the stand-in was ever called.
 worker and real containers: one scan found all eleven planted cases on the vulnerable copy and none on the
 fixed one, and a pair with a route out was refused before anything was ordered. What was called is read from
 what Docker says of the network and from three records, the proxy's, the stand-in's and the shop's. It is not
-a capture of packets: that needs the TShark image of Phase 8. `docs/completed/PHASE_6_COMPLETE.md`.)*
+a capture of packets: the image for that was built in Phase 8 on 2026-12-29 and has not been run on this pair yet. `docs/completed/PHASE_6_COMPLETE.md`.)*
 
 ### 6C. What a penetration test report added (added 2026-12-21)
 *A report of a penetration test of a payment system was read whole and held against what a scan would have said.*
@@ -1744,12 +1744,29 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       licence counts software built to run it and parse its results as a derivative work, which
       matters as soon as Qaphela is given to anyone else. Compare openly licensed fingerprinting
       tools first, and take legal advice before choosing nmap.
-- [ ] **Traffic of a disposable target (TShark):** for a target that runs in Docker on this machine and
+- [x] **Traffic of a disposable target (TShark):** for a target that runs in Docker on this machine and
       is marked disposable, capture what the target itself sends: DNS, unexpected outbound
       connections, plain-text credentials and database traffic, joined to the scan step that caused
       them. The capture container needs a network privilege the sandbox removes, so it is its own
       image, attached only to that target's network, with no route out. Captures are redacted, size
       limited and deleted after they are parsed. Scan traffic does not need this: the proxy sees it.
+      *(Built and approved 2026-12-29.)* The image `scanner-images/capture` (`0.1.0`) stands in the
+      network of the target's container, the only place where this can be read, with the capability
+      NET_RAW and no other. `startCapture` in `lib/docker/run.ts` is the one function that gives it, and it
+      refuses where any network of the target is not internal, because the capture would have the target's
+      way out. The step `traffic` is the last of a scan and is in the plan only for a container that is
+      marked disposable. Passwords, queries and contents are taken out inside that container
+      (`facts.ts`), the packets are in its memory only, in two files of 8 MB that are written over, and
+      are gone with it. Findings: `traffic:plain-database` and `traffic:plain-credentials` (low, because only
+      containers beside it can listen there), and `traffic:outside-name` (information; low, with low
+      confidence, where only a scanner's own requests brought it about). Each names the steps during
+      which it was seen, which is when and not proof of why.
+      Proven 2026-12-29 by two whole scans of `scanner-images/dev-targets/traffic.compose.yml`: all four
+      planted cases found, none on the twin that uses TLS, and none of the planted passwords anywhere in
+      the database. A target that restarts makes the step fail, so nothing counts as gone.
+      Limits: a target on a network with a way out is not read, so an outside connection is seen by the
+      name it looks up and not by a bare address; a service it does not know (Oracle, Kafka, RabbitMQ) is
+      listed as a connection only; a finding is not retested alone; and no real application was read yet.
 - [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
 - [ ] Observations of category `network`: an unexpected open port, a service with a known CVE, a
       database or cache reachable without authentication, an outdated protocol.

@@ -135,6 +135,13 @@ export const IMAGES = {
     context: "pay-standin",
     purpose: "Payment checks: a stand-in payment provider that charges no card, for a disposable target without a route out",
   } satisfies LocalImage as LocalImage,
+  capture: {
+    kind: "local",
+    key: "capture",
+    ref: "qaphela/capture:0.1.0",
+    context: "capture",
+    purpose: "DAST: what a disposable target in Docker itself sends, read with TShark and cleaned before it leaves the container",
+  } satisfies LocalImage as LocalImage,
   egressProxy: {
     kind: "local",
     key: "egressProxy",

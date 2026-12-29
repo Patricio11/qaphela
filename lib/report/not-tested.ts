@@ -176,7 +176,7 @@ export function notTested(input: NotTestedInput): NotTestedGroup[] {
 
 /** What no scan tests. A line leaves this list in the commit that builds the check for it. */
 export const NEVER = [
-  "Network services over UDP, on a port outside the list a scan asks, or on a host that is not the target's own; the version of a service, beyond what it names itself; and the traffic the target itself sends (not built yet: Phase 8 of the roadmap).",
+  "Network services over UDP, on a port outside the list a scan asks, or on a host that is not the target's own; the version of a service, beyond what it names itself; and the traffic the target itself sends, except where the target is a container on an internal Docker network and is marked as disposable.",
   "Inside a container image of the project: Java archives, secrets and settings. Its packages are checked where the project names the image.",
   "The cloud account that the application runs in: who administers it, its keys, its storage and its logging (not built yet: Phase 8B).",
   "How much traffic the target withstands. Qaphela never floods a target.",

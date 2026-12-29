@@ -33,6 +33,14 @@ export function disposableProblem(target: WriteTarget): string | null {
 }
 
 /**
+ * Is what this target sends by itself read while a scan runs (ROADMAP, Phase 8)? Only of a container that is
+ * reached by its name and that a person marked as disposable. It only listens, so it needs no approval of its
+ * own. Whether the networks of the container have a way out is asked when it starts (`startCapture`).
+ */
+export const readsTraffic = (target: Pick<WriteTarget, "baseUrl" | "containerName" | "disposableConfirmedAt">): boolean =>
+  Boolean(target.disposableConfirmedAt && target.containerName) && URL.canParse(target.baseUrl) && !isLocalHost(new URL(target.baseUrl).hostname);
+
+/**
  * Level 3 (ROADMAP 6C): is this a target whose changes run outside a container that Qaphela can check? Yes
  * where a person declared it a test system and it is not reached by the name of a container. A target that
  * is a container keeps every rule of a container, whatever was declared.

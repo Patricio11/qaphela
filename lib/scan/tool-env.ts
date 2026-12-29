@@ -3,6 +3,7 @@ import type { IdentityRef, PackRun, PaymentRun, ScanConfig } from "@/db/schema";
 import { type RunOptions, type RunResult, runContainer } from "@/lib/docker/run";
 import type { Reached } from "@/lib/engine/access";
 import type { ImportIndex } from "@/lib/engine/imports";
+import type { TrafficCapture } from "./traffic";
 import type { KevList } from "@/lib/engine/kev";
 import type { RoleReport } from "@/lib/engine/roles";
 import type { PickedPack } from "@/lib/engine/stack";
@@ -72,6 +73,8 @@ export interface ScanState {
   packs?: PackRun[];
   /** The payment pages of the target with their scripts, where the step for them ran. */
   payment?: PaymentRun;
+  /** What reads the traffic of the target, or why nothing does. Absent: this scan does not read it. */
+  traffic?: TrafficCapture | { refused: string };
   /** The packs that fit this scan, worked out once by the first step that asks (lib/scan/stack.ts). */
   stack?: Promise<PickedPack[]>;
 }

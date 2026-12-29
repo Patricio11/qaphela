@@ -234,6 +234,7 @@ const HOW: Record<string, (rule: string) => string> = {
   testssl: () => "testssl.sh opened TLS connections to the port and read what the server offers: protocols, ciphers and its certificate.",
   network: (rule) =>
     `${OWN} proxy opened one TCP connection to the port, on the host of the target, and read what the service said by itself.${rule.includes("no-password") ? " It then sent one line that only reads, and the service answered it without asking for a password." : ""} Nothing was sent that signs in, guesses a password or changes anything.`,
+  traffic: () => `${OWN} capture read what the container of the target sent while the scan ran, from inside its own network, with TShark. It only listened. Passwords and contents were taken out before anything left the container that read them, and no packet was kept.`,
   oob: () => "The out-of-band probe gave the target the address of a listener of Qaphela's own, inside the scan, and the listener was called.",
 };
 
@@ -252,6 +253,9 @@ export interface Sighting {
   identity: string | null;
 }
 
+/** Whether somebody asked the target when this was seen. The second look goes by what the first said, and what the target sends by itself nobody asked for. */
+const asks = (one: Sighting) => one.tool !== "verifier" && one.tool !== "traffic";
+
 /** How the finding was found, a sentence for each tool that reported it, then who was asking and whether it was tested again. */
 export function foundLines(sightings: readonly Sighting[], finding: { verification: Verification; restsOn?: RestsOn | null }): string[] {
   const lines: string[] = [];
@@ -259,7 +263,7 @@ export function foundLines(sightings: readonly Sighting[], finding: { verificati
     const rules = [...new Set(sightings.filter((one) => one.tool === tool).map((one) => ruleOf(tool, one.ruleId)))].sort();
     lines.push(HOW[tool]?.(rules.join(", ")) ?? `The tool ${tool} reported it by its rule ${rules.join(", ")}.`);
   }
-  const who = [...new Set(sightings.filter((one) => one.tool !== "verifier").map((one) => one.identity))];
+  const who = [...new Set(sightings.filter(asks).map((one) => one.identity))];
   const names = who.filter((one): one is string => one !== null).sort();
   if (who.includes(null) && names.length === 0) lines.push("It was seen as a visitor: nobody was signed in.");
   else if (who.includes(null)) lines.push(`It was seen as a visitor, and also signed in as ${names.join(", ")}.`);
@@ -293,7 +297,7 @@ export const ABUSE: Record<Category, string> = {
 
 /** How it could be abused: the kind in general, then what is known of who can reach it, and that the worth of it here is not guessed. */
 export function abuseLines(finding: { category: Category }, sightings: readonly Sighting[], reaches: number): string[] {
-  const who = sightings.filter((one) => one.tool !== "verifier").map((one) => one.identity);
+  const who = sightings.filter(asks).map((one) => one.identity);
   const names = [...new Set(who.filter((one): one is string => one !== null))].sort();
   const reachable = who.includes(null)
     ? "A visitor who is not signed in saw it, so whoever can reach the address can try the same."

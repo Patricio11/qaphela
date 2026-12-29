@@ -1,0 +1,121 @@
+# Known-answer target for the traffic step (ROADMAP.md, Phase 8). Deliberately weak: never expose it.
+#
+# `leaky-app` is a web page that, when its pages are opened, sends from its own container:
+#   /         signs in to Redis in the clear                  -> traffic:plain-database, with the password seen
+#   /orders   signs in to a PostgreSQL stand-in in the clear  -> traffic:plain-database, with the password seen
+#   /report   asks an API over plain HTTP with a password     -> traffic:plain-credentials
+#             and looks up a name outside its networks        -> traffic:outside-name
+#
+# `quiet-app` is the safe twin. It does the same kind of work and must give no finding: it looks up
+# only a name of its own network, and speaks to its database over TLS (with a key both sides share,
+# so that no certificate or private key is kept in this repository).
+#
+# Every password here is made up for this file. A test looks for them in what a scan stored: none may be there.
+#
+#   docker compose -f scanner-images/dev-targets/traffic.compose.yml up -d --wait
+#   docker compose -f scanner-images/dev-targets/traffic.compose.yml down
+name: qaphela-planted-traffic
+x-node: &node
+  # node:24-alpine, the digest the egress proxy is built on.
+  image: node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+  user: "0:0"
+  cap_drop:
+    - ALL
+  cap_add:
+    - NET_BIND_SERVICE
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+x-health: &health
+  test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  interval: 2s
+  timeout: 3s
+  retries: 20
+services:
+  leaky-app:
+    <<: *node
+    container_name: leaky-app
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http"), net = require("node:net"), dns = require("node:dns/promises");
+        const quiet = () => {};
+        const redis = () => { const c = net.connect(6379, "leaky-cache"); c.on("error", quiet); c.on("data", quiet);
+          c.write("*2\r\n$$4\r\nAUTH\r\n$$20\r\nplanted-cache-secret\r\n"); setTimeout(() => c.write("*2\r\n$$3\r\nGET\r\n$$4\r\ncart\r\n"), 100); setTimeout(() => c.end(), 400); };
+        const text = (s) => Buffer.from(s + "\0");
+        const message = (type, body) => { const head = Buffer.alloc(5); head.write(type); head.writeInt32BE(body.length + 4, 1); return Buffer.concat([head, body]); };
+        const orders = () => { const c = net.connect(5432, "leaky-db"); c.on("error", quiet);
+          const start = Buffer.concat([Buffer.from([0, 3, 0, 0]), text("user"), text("shop"), text("database"), text("orders"), Buffer.from([0])]);
+          const size = Buffer.alloc(4); size.writeInt32BE(start.length + 4); c.write(Buffer.concat([size, start]));
+          c.once("data", () => { c.write(message("p", text("planted-orders-secret"))); c.once("data", () => { c.write(message("Q", text("select * from orders where customer = 'planted-customer'"))); setTimeout(() => c.end(), 300); }); }); };
+        const report = () => { dns.lookup("metrics.outside-planted.example").catch(quiet);
+          http.request({ host: "leaky-api", port: 8080, path: "/v1/report?key=planted-query-secret", method: "POST", headers: { authorization: "Basic " + Buffer.from("reports:planted-basic-secret").toString("base64"), "content-type": "application/x-www-form-urlencoded" } }, (r) => r.resume()).on("error", quiet).end("password=planted-form-secret&month=12"); };
+        const pages = { "/": [redis, "Shop"], "/orders": [orders, "Orders"], "/report": [report, "Report"] };
+        http.createServer((q, s) => { const page = pages[q.url.split("?")[0]];
+          if (q.url === "/health") return s.end("ok");
+          if (!page) { s.statusCode = 404; return s.end("Not found"); }
+          page[0](); s.setHeader("content-type", "text/html");
+          s.end("<!doctype html><title>" + page[1] + "</title><h1>" + page[1] + "</h1><a href=/>Shop</a> <a href=/orders>Orders</a> <a href=/report>Report</a>"); }).listen(80);
+    networks: [leaky]
+    healthcheck: *health
+    depends_on: [leaky-cache, leaky-db, leaky-api]
+  leaky-cache:
+    # redis:7.4-alpine, pinned by digest.
+    image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--requirepass", "planted-cache-secret", "--save", "", "--appendonly", "no"]
+    user: "redis"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    networks: [leaky]
+  leaky-db:
+    <<: *node
+    # Speaks just enough of PostgreSQL: asks for the password in the clear, takes any, answers one empty query.
+    command:
+      - node
+      - -e
+      - |
+        const net = require("node:net");
+        net.createServer((c) => { c.on("error", () => {}); let step = 0;
+          c.on("data", () => { step++;
+            if (step === 1) c.write(Buffer.from([82, 0, 0, 0, 8, 0, 0, 0, 3]));
+            else if (step === 2) c.write(Buffer.from([82, 0, 0, 0, 8, 0, 0, 0, 0, 90, 0, 0, 0, 5, 73]));
+            else c.write(Buffer.from([73, 0, 0, 0, 4, 90, 0, 0, 0, 5, 73])); }); }).listen(5432);
+    networks: [leaky]
+  leaky-api:
+    <<: *node
+    command: ["node", "-e", "require('node:http').createServer((q, s) => { q.resume(); s.end('{}'); }).listen(8080)"]
+    networks: [leaky]
+  quiet-app:
+    <<: *node
+    container_name: quiet-app
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http"), tls = require("node:tls");
+        const psk = { psk: Buffer.from("706c616e746564", "hex"), identity: "quiet" };
+        const orders = () => { const c = tls.connect({ host: "quiet-db", port: 5432, pskCallback: () => psk, checkServerIdentity: () => undefined, ciphers: "PSK", maxVersion: "TLSv1.2" }, () => { c.write("planted-quiet-secret"); setTimeout(() => c.end(), 200); }); c.on("error", (e) => console.error(e.message)); };
+        http.createServer((q, s) => { if (q.url === "/health") return s.end("ok"); if (q.url !== "/") { s.statusCode = 404; return s.end("Not found"); }
+          orders(); s.setHeader("content-type", "text/html"); s.end("<!doctype html><title>Quiet</title><h1>Quiet</h1>"); }).listen(80);
+    networks: [quiet]
+    healthcheck: *health
+    depends_on: [quiet-db]
+  quiet-db:
+    <<: *node
+    command: ["node", "-e", "require('node:tls').createServer({ pskCallback: () => Buffer.from('706c616e746564', 'hex'), ciphers: 'PSK', maxVersion: 'TLSv1.2' }, (c) => { c.on('error', () => {}); c.on('data', () => c.write('ok')); }).on('tlsClientError', (e) => console.error(e.message)).listen(5432)"]
+    networks: [quiet]
+networks:
+  leaky:
+    name: qaphela-planted-leaky
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  quiet:
+    name: qaphela-planted-quiet
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

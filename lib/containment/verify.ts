@@ -160,6 +160,8 @@ export interface Route {
   /** The target's own host, and where it is. */
   host: string;
   ip: string;
+  /** The id of the container of the target. */
+  container: string;
   /** Every name on those networks, for the test mailbox. */
   names: Record<string, string>;
   /** Nothing from these may use the proxy. The target stands there. */
@@ -189,5 +191,5 @@ export async function routeTo(docker: Docker, target: { baseUrl: string; contain
       if (at?.ip) for (const name of at.names) names[name.toLowerCase()] ??= at.ip;
     }
   }
-  return { networks, host, ip: own[1].ip, names: { ...names, [host]: own[1].ip }, subnets: facts.networks.filter((one) => networks.includes(one.name)).flatMap((one) => one.subnets) };
+  return { networks, host, ip: own[1].ip, container: found.id, names: { ...names, [host]: own[1].ip }, subnets: facts.networks.filter((one) => networks.includes(one.name)).flatMap((one) => one.subnets) };
 }

@@ -255,7 +255,7 @@ describe("what the worker says of a budget that was reached", () => {
     expect(BUDGET_SKIP(12000)).toBe("Not run: the scan had sent the 12,000 requests it may send to this target. The target was not checked for what this step looks for.");
   });
   it("knows only steps of the plan as steps that send nothing", () => {
-    const tools = new Set(stepsFor("deep", {}).map((step) => step.tool));
+    const tools = new Set(stepsFor("deep", { traffic: true }).map((step) => step.tool));
     for (const tool of SENDS_NOTHING) expect(tools.has(tool)).toBe(true);
     for (const tool of ["httpx", "katana", "zap", "nuclei", "verify"]) expect(SENDS_NOTHING.has(tool)).toBe(false);
   });

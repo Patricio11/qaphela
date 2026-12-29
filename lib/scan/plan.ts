@@ -27,6 +27,7 @@ import { opengrepStep } from "./tools/sast";
 import { schemathesisStep } from "./tools/schemathesis";
 import { sessionStep } from "./tools/session";
 import { testsslStep } from "./tools/testssl";
+import { trafficStep } from "./tools/traffic";
 import { verifyStep } from "./tools/verify";
 import { writesStep } from "./tools/writes";
 import { zapStep } from "./tools/zap";
@@ -114,7 +115,7 @@ export interface PlannedStep extends StepPlan {
  * confirmed something for them on a disposable target, and only then. So are the templates that make something
  * new. They come last of all: what they leave is then in nothing that this scan reads.
  */
-export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "activeSignedIn" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "retest"> = {}): PlannedStep[] {
+export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" | "activeSignedIn" | "writeRecipes" | "recovery" | "paymentFlow" | "changeTemplates" | "traffic" | "retest"> = {}): PlannedStep[] {
   // A retest: the crawl, then only the steps that reported its finding and the ones those work from, in their usual order.
   // It signs in only as the people it names. A recipe, the recovery check, the payment settings or a template is passed on only for a step
   // that the retest names: a retest of a step that reads changes nothing, whatever else its configuration holds.
@@ -150,7 +151,9 @@ export function planFor(profile: Profile, config: Pick<ScanConfig, "identities" 
   const routeVisitor: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "route-visitor", title: "Ask as a visitor for the routes that the rules of the source report as unchecked", imageRef: IMAGES.egressProxy.ref, critical: false, run: routeVisitorStep }] : [];
   // After every scanner: it tests again what they reported. Before the templates that change the target.
   const verify: PlannedStep[] = SCANNING.includes(profile) ? [{ tool: "verify", title: "Test again, by a second method, what the scanners reported", imageRef: IMAGES.katana.ref, critical: false, run: verifyStep }] : [];
-  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...routeVisitor, ...writes, ...paymentFlow, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates];
+  // The very last: it tells what the target sent while every step before it ran. Not in a retest, which runs too few of them to say that something is no longer sent.
+  const traffic: PlannedStep[] = config.traffic ? [{ tool: "traffic", title: "Look at what the target itself sent while the scan ran", imageRef: IMAGES.capture.ref, critical: false, run: trafficStep }] : [];
+  return [...anonymous(false), ...signedIn, ...access, ...exposure, headers, ...setup, ...payment, ...routeVisitor, ...writes, ...paymentFlow, ...sessions, ...recovery, ...anonymous(true), ...verify, ...templates, ...traffic];
 }
 
 /** The tools of the steps a retest keeps of a scan's plan. No crawl when it only reads the source. */
@@ -166,10 +169,11 @@ export function stepsFor(profile: Profile, config: Parameters<typeof planFor>[1]
 }
 
 /** Every image a scan on this profile needs, each once. A retest needs those of its own steps only. */
-export function imagesFor(profile: Profile, config: Pick<ScanConfig, "retest"> = {}): PinnedImage[] {
+export function imagesFor(profile: Profile, config: Pick<ScanConfig, "retest" | "traffic"> = {}): PinnedImage[] {
   const images = new Map<string, PinnedImage>([[IMAGES.egressProxy.key, IMAGES.egressProxy]]);
   const kept = config.retest ? retestTools(config.retest) : null;
   for (const tool of toolsFor(profile)) if (!kept || kept.has(tool.tool)) images.set(tool.image.key, tool.image);
+  if (config.traffic && !kept) images.set(IMAGES.capture.key, IMAGES.capture);
   // The templates that change the target run in the image of nuclei, which a retest of them alone would not have.
   if (kept?.has("change-templates")) images.set(IMAGES.nuclei.key, IMAGES.nuclei);
   return [...images.values()];

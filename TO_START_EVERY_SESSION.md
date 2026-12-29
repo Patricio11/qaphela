@@ -405,6 +405,12 @@ login screen until Phase 11.
   - **2026-12-28, approved 2026-12-29: nine faults of that commit and of the port check repaired**, each with a test.
     What puts one finding behind another is decided in `db/behind.ts` alone. A step that sends nothing says what it
     looked at with `env.looked`. Details under Phases 7 and 8 of the roadmap. No migration; egress proxy image `0.39.0`.
+  - **2026-12-29, approved: the traffic of a disposable target.** The step `traffic` tells what the container
+    of a target itself sends: a database or a sign-in without encryption, and names it looks up outside its networks.
+    `lib/scan/traffic.ts`, `lib/engine/normalisers/traffic.ts`, image `qaphela/capture:0.1.0` (`npm run images:build`).
+    It is the only container with a capability (NET_RAW), given by `startCapture` alone, and only where every network
+    of the target is internal. No value leaves that container: change `facts.ts` with that in mind. While Qaphela's
+    own probes run inside the target (`stillContained`), the capture is held. No migration.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is

@@ -20,6 +20,10 @@ import { getDocker } from "./client";
  * the public databases of advisories (lib/scan/vuln-db.ts). It is given nothing of the project and
  * nothing of the target, and it is the only one that may write to the volume the databases are kept in.
  *
+ * One kind of container keeps a capability: the one that reads what a disposable target sends
+ * (`startCapture`). It has that one and no other, and is started only where Docker gives the target
+ * itself no way out, because it stands in the network of the target.
+ *
  * Every container and network carries the scan label, and cleanupScan() removes whatever carries
  * it. Callers run it in a `finally`, so a failed or killed scan leaves nothing behind.
  */
@@ -74,7 +78,7 @@ export interface RunResult {
 
 const NOBODY = "65534:65534";
 
-function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
+function createOptions(o: SandboxOptions, capabilities: string[] = []): Docker.ContainerCreateOptions {
   const tmpfsMb = o.tmpfsMb ?? 64;
   return {
     Image: o.image,
@@ -91,6 +95,7 @@ function createOptions(o: SandboxOptions): Docker.ContainerCreateOptions {
       NetworkMode: o.network ?? "none",
       ReadonlyRootfs: true,
       CapDrop: ["ALL"],
+      ...(capabilities.length > 0 ? { CapAdd: capabilities } : {}),
       SecurityOpt: ["no-new-privileges"],
       Memory: (o.memoryMb ?? 512) * 1024 * 1024,
       NanoCpus: Math.round((o.cpus ?? 1) * 1e9),
@@ -285,9 +290,35 @@ export interface ServiceOptions extends SandboxOptions {
 /** Startup lines kept for `waitForLine` to look back over. A service can print for an hour after that. */
 const SEEN_LINES = 200;
 
+/** Why nothing may stand in the network of this container to read it, or null. Asked of Docker now. */
+export async function captureProblem(containerId: string, docker: Docker = getDocker()): Promise<string | null> {
+  const info = await docker.getContainer(containerId).inspect();
+  if (!info.State.Running) return "the container of the target is not running";
+  const names = Object.keys(info.NetworkSettings.Networks);
+  if (names.length === 0) return "the container of the target is on no network";
+  const networks = await Promise.all(names.map((name) => docker.getNetwork(name).inspect() as Promise<{ Internal?: boolean; Driver?: string }>));
+  const open = names.filter((_, at) => networks[at]?.Internal !== true || networks[at]?.Driver !== "bridge");
+  return open.length === 0 ? null : `the network ${open.join(", ")} of the target has a way out, and what reads there would have it too. In the compose file, the network needs "internal: true"`;
+}
+
+/**
+ * Start the container that reads what the container of a target sends. It stands in the network of that
+ * container, which is the only place where that can be read. It gets the capability to read packets,
+ * which no other container of Qaphela has, and needs root inside for it: a capability does not reach
+ * another user without a file that carries it. It is not started where the target has a way out.
+ */
+export async function startCapture(options: Pick<ServiceOptions, "scanId" | "image" | "env" | "onLog"> & { targetContainerId: string }, docker: Docker = getDocker()): Promise<ServiceHandle> {
+  const { targetContainerId, ...rest } = options;
+  const problem = await captureProblem(targetContainerId, docker);
+  if (problem) throw new Error(`Not started: ${problem}.`);
+  return launch({ ...rest, role: "capture", network: `container:${targetContainerId}`, user: "0:0", memoryMb: 384, pidsLimit: 64, stdin: true, unlogged: true }, docker, ["NET_RAW"]);
+}
+
 /** Start a long-lived container (the egress proxy, later ZAP) in the sandbox. */
-export async function startService(options: ServiceOptions, docker: Docker = getDocker()): Promise<ServiceHandle> {
-  const create = createOptions(options);
+export const startService = (options: ServiceOptions, docker: Docker = getDocker()): Promise<ServiceHandle> => launch(options, docker);
+
+async function launch(options: ServiceOptions, docker: Docker, capabilities: string[] = []): Promise<ServiceHandle> {
+  const create = createOptions(options, capabilities);
   if (options.stdin) Object.assign(create, { OpenStdin: true, AttachStdin: true, StdinOnce: false });
   if (options.unlogged) create.HostConfig = { ...create.HostConfig, LogConfig: { Type: "none", Config: {} } };
   if (options.publishPort) {

@@ -32,6 +32,8 @@ import type { FindingLocation } from "./types";
  *   writes, recovery,       they change the target. They are run again too, but only with a person's
  *   change-templates,       yes for that one retest (`CHANGES_THE_TARGET`).
  *   payment-flow
+ *   traffic                 it tells what the target sent while every step of a scan ran. A retest runs
+ *                           too few of them to say that something is no longer sent.
  *   verify                  it tests again what the scanners of the same scan reported, and reports
  *                           nothing by itself.
  */
