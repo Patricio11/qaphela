@@ -125,7 +125,7 @@ Finding {                      the persistent issue; one row per (target, finger
 Observation {                  one tool saying one thing in one scan
   id, project_id, finding_id, scan_id, step_id
   tool               httpx | katana | zap | nuclei | testssl | opengrep | trivy | osv | syft |
-                     gitleaks | schemathesis | naabu | config | access | verifier
+                     gitleaks | schemathesis | network | config | access | verifier
   rule_id            the tool's own id (a nuclei template id, an opengrep rule, a CVE)
   tool_severity      what the tool said, before the rubric
   evidence           request/response, or code snippet, or package@version (secrets redacted)
@@ -1720,7 +1720,7 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       ports of services, Deep every port up to 1024 as well. It keeps to the rate and the request budget
       of the scan. **Why not naabu:** a tool in a container would need a relay that takes a port from
       the tool, and the version detection of naabu (`-sV`) uses the probe file of nmap, whose licence is
-      the reason nmap is on hold. Naabu stays open below, for the day a scan asks all 65,535 ports.
+      the reason nmap is on hold. Naabu was dropped on 2026-12-29, see below.
       Proven in the real proxy image against `scanner-images/dev-targets/network.compose.yml`: it found
       the open Redis, the old SSH banner and the FTP greeting, kept the safe twin to an open port, and
       refused a host outside the scope and a list that is no list of ports. `tests/unit/network.test.ts`,
@@ -1739,8 +1739,9 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       inside this computer (WSL, containers, virtual machines) are not asked, and IPv6 is not either.
       Limits: TCP only; a service on a port outside the list is not looked for; the version of a
       service is only what it names itself.
-- [ ] **`naabu`** for open ports on the registered hosts only, then service and version detection on
-      what is open, through the proxy's scoped TCP relay. Rate-limited. **`nmap` is on hold:** its
+- **Dropped 2026-12-29, on the owner's word: `naabu`.** The proxy's own port check does its work without
+      handing a tool a way to a port. If a scan ever has to ask all 65,535 ports, the proxy's list is made
+      longer. **`nmap` is on hold:** its
       licence counts software built to run it and parse its results as a derivative work, which
       matters as soon as Qaphela is given to anyone else. Compare openly licensed fingerprinting
       tools first, and take legal advice before choosing nmap.
@@ -1768,8 +1769,14 @@ traceable to its evidence, and with AI off the product is whole and the list is 
       name it looks up and not by a bare address; a service it does not know (Oracle, Kafka, RabbitMQ) is
       listed as a connection only; a finding is not retested alone; and no real application was read yet.
 - [ ] **`nuclei` network templates** against the detected services (non-intrusive set by default).
-- [ ] Observations of category `network`: an unexpected open port, a service with a known CVE, a
-      database or cache reachable without authentication, an outdated protocol.
+      *(The list was reviewed and accepted by the owner on 2026-12-29: `docs/NUCLEI_NETWORK_TEMPLATES.md`.
+      11 checks that only read, and 2 that see whether a service asks for a password without sending one.
+      The proxy sends them, and not nuclei. Not built yet.)*
+- [x] Observations of category `network`: an unexpected open port, a database or cache reachable without
+      authentication, an outdated protocol. **"A service with a known CVE" is skipped for now** (2026-12-29,
+      on the owner's word): it would rest on the version a service names, and a distribution repairs a
+      version without changing its number, so it would often be wrong. The report says that the version of
+      a service is not checked beyond what it names itself.
       *(Built 2026-12-25, approved 2026-12-25, without "a service with a known CVE":
       `lib/engine/normalisers/network.ts`. `network:no-password:<service>` (seen: high, the Docker API
       critical), `network:plain-protocol` (FTP, Telnet, POP3, IMAP, SSH protocol 1), `network:old-ssh`
@@ -2050,7 +2057,7 @@ that is not on its own list, and the review's findings are closed or written dow
 | gitleaks | secrets | leaked keys and credentials in the repo and its history (redacted) | 4 |
 | config (our own) | DAST | headers, cookie flags and CORS (3); exposed .git/.env, listings, debug pages (4) | 3, 4 |
 | headless browser, our own conditions (verify) | verifier | confirm or refute a candidate; never used for discovery. `dalfox` and `sqlmap` were weighed and left out (Phase 5) | 5 |
-| naabu, a service fingerprinter (to be chosen) | network | open ports and service versions on registered hosts | 8 |
+| network (our own, in the egress proxy) | network | open ports of the target's host, and services that answer without a password | 8 |
 | TShark | network | what a disposable Docker target itself sends | 8 |
 
 Each is a Docker image pinned **by digest**, run in the sandbox through `lib/runners/`, reaching
@@ -2060,7 +2067,8 @@ the target only through the egress proxy, normalised by `lib/engine/`.
 advisories trivy and osv-scanner already report), CodeQL (its licence does not cover private code
 without a paid plan), Semgrep's rulepacks (internal use only), Burp as an engine (licensed per
 person; its recorded traffic can be imported), ZAP's access control add-on (no sign that it works with
-the Automation Framework we run ZAP under), and nmap until its licence question is settled.
+the Automation Framework we run ZAP under), naabu (the proxy asks the ports itself), and nmap until its
+licence question is settled.
 
 ## B. Scan profiles
 

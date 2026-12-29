@@ -411,6 +411,9 @@ login screen until Phase 11.
     It is the only container with a capability (NET_RAW), given by `startCapture` alone, and only where every network
     of the target is internal. No value leaves that container: change `facts.ts` with that in mind. While Qaphela's
     own probes run inside the target (`stillContained`), the capture is held. No migration.
+  - **2026-12-29, decided by the owner:** naabu is dropped, and a service with a known CVE is skipped for now.
+    **Open in Phase 8:** the nuclei network templates, whose list was accepted that day
+    (`docs/NUCLEI_NETWORK_TEMPLATES.md`; not built yet), and 8B (needs a throwaway cloud account).
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is
@@ -645,8 +648,8 @@ Windows host stays clean.
     testing from an OpenAPI spec), our own out-of-band listener and access control engine.
   - *SAST and supply chain:* Opengrep with our own rules (JS, TS and PHP), `trivy` and
     `osv-scanner` (dependencies and config), `syft` (the SBOM), `gitleaks` (secrets).
-  - *Network:* `naabu` and a service fingerprinter, on registered hosts only. `nmap` is on hold for
-    its licence (roadmap Phase 8).
+  - *Network:* our own port check in the egress proxy, on the target's host only. `naabu` was dropped, and
+    `nmap` is on hold for its licence (roadmap Phase 8).
   - *Verifiers only:* a headless browser and our own conditions (`lib/engine/verify.ts`). `dalfox` and `sqlmap` were
     weighed and left out in Phase 5.
   - *Config checks (our own code):* security headers, cookie flags, CORS, exposed `.git` and
