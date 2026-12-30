@@ -1914,8 +1914,26 @@ over-time report shows the fix history for a target, and a mapped report lists w
       **Its first runs found two false alarms, both repaired:** ZAP took account numbers for timestamps, and took
       the identity number of a South African born in 1967 for a Maestro card, rated High and sure.
       **Not in it:** the tests that change something, TLS, container images, attack paths, whether a severity is
-      right, and real applications such as Juice Shop and crAPI, of which nobody has a complete list. The numbers
+      right, and real applications such as crAPI, of which nobody has a complete list. The numbers
       are of mistakes we planted ourselves, so they are no promise for an unknown application.)*
+- [x] **Accuracy on a real application of others:** OWASP Juice Shop v20.5.0, measured against a list of right answers
+      that was written before the scan and not changed after it.
+      *(Built and approved 2026-12-30: `npm run accuracy -- --only juice,juice-code`, about 90 minutes. The 118
+      published challenges are 68 weaknesses, or left out with a reason. **Deep, signed in as two customers: 4 of 44
+      found from outside, 9 of 68 with the source.** The numbers have a section of their own in `docs/ACCURACY.md`.)*
+- [ ] **What Juice Shop showed, in the order of what it should give.** Each repair needs a planted mistake and a safe
+      twin of our own first, so that it is not made for Juice Shop alone.
+  - [ ] The crawl finds 11 API addresses and never the basket, the users or the feedback: the addresses in the scripts
+        of the page are put together from parts and are not read. The access table and the signed-in attacks can only
+        look at what the crawl found (3 addresses for one customer, 1 for the other).
+  - [ ] The source rules do not know Express: no routes, no missing sign-in check, no rule for MongoDB. The SQL rule
+        misses `models.sequelize.query`, because it takes only a name that is exactly `sequelize`. The redirect rule
+        misses a request that is taken apart in the brackets of the function (`({ query }, res)`).
+  - [ ] Folders that list their files: `/ftp` was found and not asked. Addresses that do not exist took places among
+        the 10 folders, an address without a slash at its end is not taken for a folder, and the list that Express
+        writes ("listing directory") is not known.
+  - [ ] Fewer reports that help nobody: 63 values in tests, 36 in example files, a stream of events taken for a page,
+        public numbers taken for secrets.
 - [ ] A written demo script in `docs/DEMO.md`: register a target, scan, triage, fix, re-scan, see
       the diff, export.
 - [ ] `docs/completed/PART_A_COMPLETE.md` including the accuracy and false-positive numbers.

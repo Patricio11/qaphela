@@ -1,4 +1,5 @@
 import type { Category } from "@/lib/engine/types";
+import { VERDICTS, type Verdict, verdictOf } from "./juice-judged";
 import { byCategory, percent, precision, recall, type Results, total } from "./score";
 
 /** The accuracy report as Markdown, for docs/ACCURACY.md. Pure. */
@@ -21,7 +22,49 @@ const NAMES: Record<Category, string> = {
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ");
 const list = (items: string[], none: string) => (items.length > 0 ? items.map((item) => `- ${item}`) : [none]);
 
-export function report(results: Results, targets: { id: string; about: string }[], notMeasured: string[], day: string): string {
+/** Real applications of others: never in the headline, and what is not on their list is judged and not called a false alarm. */
+function apartSection(apart: Apart): string[] {
+  const scored = apart.targets.flatMap((target) => (apart.results[target.id] ? [{ ...target, ...apart.results[target.id]! }] : []));
+  if (scored.length === 0) return [];
+  return [
+    "## A real application: OWASP Juice Shop",
+    "",
+    `Measured on ${apart.day} with \`npm run accuracy -- --only juice,juice-code\`. These numbers are not in the ones above. Juice Shop is a web shop full of known weaknesses, made by others. The list of right answers was written from its published challenges and its source before the first of these scans, and has weaknesses on it that Qaphela has no check for.`,
+    "",
+    "| Scan | What it is | On the list | Found | Share found | Reported beside the list | Seconds |",
+    "|---|---|---|---|---|---|---|",
+    ...scored.map(({ id, about, score: one, seconds }) => {
+      const planted = one.found.length + one.missed.length;
+      return `| ${id} | ${cell(about)} | ${planted} | ${one.found.length} | ${percent(planted === 0 ? null : one.found.length / planted)} | ${one.falseAlarms.length} | ${seconds} |`;
+    }),
+    "",
+    "What was reported beside the list, judged against the source by the AI assistant that also wrote the list. It was judged in groups, not every one was opened, and no person has checked it yet:",
+    "",
+    `| Judged as | ${scored.map((one) => one.id).join(" | ")} |`,
+    `|---|${scored.map(() => "---|").join("")}`,
+    ...(Object.keys(VERDICTS) as Verdict[]).map((verdict) => `| ${VERDICTS[verdict]} | ${scored.map((one) => one.score.falseAlarms.filter((alarm) => verdictOf(alarm) === verdict).length).join(" | ")} |`),
+    "",
+    ...scored.flatMap((one) => [
+      `### ${one.id}`,
+      "",
+      ...one.problems.map((problem) => `- Did not finish as it should: ${problem}`),
+      `Found: ${one.score.found.map((f) => f.what).join("; ") || "nothing"}.`,
+      "",
+      "Missed:",
+      "",
+      ...list(one.score.missed.map((m) => m.what), "Nothing."),
+      "",
+    ]),
+  ];
+}
+
+export interface Apart {
+  results: Results;
+  targets: { id: string; about: string }[];
+  day: string;
+}
+
+export function report(results: Results, targets: { id: string; about: string }[], notMeasured: string[], day: string, apart?: Apart): string {
   const scored = targets.flatMap((target) => (results[target.id] ? [{ ...target, ...results[target.id]! }] : []));
   const lines = byCategory(scored.map((one) => one.score));
   const all = total(lines.values());
@@ -59,6 +102,7 @@ export function report(results: Results, targets: { id: string; about: string }[
     ...list(scored.flatMap((one) => one.score.falseAlarms.map((a) => `${one.id}: ${a.title}, ${a.severity} (\`${a.at}\`)`)), "None."),
     "",
     ...(scored.some((one) => one.problems.length > 0) ? ["## Scans that did not finish as they should", "", ...scored.flatMap((one) => one.problems.map((problem) => `- ${one.id}: ${problem}`)), ""] : []),
+    ...(apart ? apartSection(apart) : []),
     "## Not measured",
     "",
     ...notMeasured.map((item) => `- ${item}`),

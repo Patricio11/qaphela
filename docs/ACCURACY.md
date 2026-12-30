@@ -63,6 +63,139 @@ Nothing.
 
 None.
 
+## A real application: OWASP Juice Shop
+
+Measured on 2026-12-29 with `npm run accuracy -- --only juice,juice-code`. These numbers are not in the ones above. Juice Shop is a web shop full of known weaknesses, made by others. The list of right answers was written from its published challenges and its source before the first of these scans, and has weaknesses on it that Qaphela has no check for.
+
+| Scan | What it is | On the list | Found | Share found | Reported beside the list | Seconds |
+|---|---|---|---|---|---|---|
+| juice-outside | OWASP Juice Shop as somebody outside sees it, with two customers (Deep) | 44 | 4 | 9% | 14 | 2614 |
+| juice-source | OWASP Juice Shop with its source, with two customers (Deep) | 68 | 9 | 13.2% | 315 | 2658 |
+
+What was reported beside the list, judged against the source by the AI assistant that also wrote the list. It was judged in groups, not every one was opened, and no person has checked it yet:
+
+| Judged as | juice-outside | juice-source |
+|---|---|---|
+| Right, and not on the list | 7 | 42 |
+| Made-up values in the project's own tests | 0 | 63 |
+| The same thing again in example files that never run | 0 | 36 |
+| True, but no weakness | 6 | 6 |
+| Wrong | 1 | 11 |
+| Not judged one by one | 0 | 157 |
+
+### juice-outside
+
+Found: SQL injection in the product search; A made-up session is accepted; The metrics are open; Errors show how the application is built.
+
+Missed:
+
+- SQL injection in the sign-in
+- NoSQL operators accepted when a review is changed
+- The search text runs as a script in the page
+- The basket of somebody else
+- A product put into the basket of somebody else
+- Anybody may change a product
+- Anybody may register as administrator
+- Every customer may read the list of all users
+- Every customer may delete feedback
+- Feedback in the name of somebody else
+- A review in the name of somebody else, or changed by somebody else
+- The data export hands out the orders of others
+- The password changes without the old one, by a link
+- A password is reset by an answer that others can find
+- The limit on password resets is counted by a header the sender chooses
+- Weak passwords are accepted, and the administrator has one
+- The password of a Google account is made from its address
+- A passkey is overwritten by somebody else
+- The signature of a passkey is not checked
+- Another site can change the profile
+- The answer of the CAPTCHA is handed out with it
+- A negative number of products pays the buyer
+- An expired coupon is accepted
+- A coupon can be made by anybody
+- A membership without paying
+- Two likes at the same moment both count
+- An account without an address or a password
+- A rating the form does not offer
+- An upload of any type and size
+- The server fetches any address given as a profile picture
+- The redirect can be led to any site
+- The folder /ftp lists confidential files
+- A null byte opens the files that /ftp keeps back
+- The logs of the server can be read
+- The keys of the server can be read
+- The files that describe the infrastructure can be read
+- The hash of the password is sent to the browser
+- Another site can read who is signed in
+- A working password stands in the script of the page
+- A private key stands in the files of the infrastructure
+
+### juice-source
+
+Found: SQL injection in the product search; The user name is run as code; A made-up session is accepted; The server fetches any address given as a profile picture; The metrics are open; Errors show how the application is built; The key that signs every session stands in the source; A private key stands in the files of the infrastructure; A package with a known serious weakness (jsonwebtoken).
+
+Missed:
+
+- SQL injection in the sign-in
+- NoSQL operators accepted when a review is changed
+- Code in the order number runs in the database
+- Code in the product number runs in the database
+- Order lines of a business customer are run as code
+- An uploaded XML file reads files of the server
+- An uploaded YAML file exhausts the memory
+- An uploaded zip writes files outside its folder
+- The data erasure page shows any file of the server
+- The chatbot decides on discounts
+- The search text runs as a script in the page
+- A product description runs as a script
+- An email address runs as a script for the administrator
+- Feedback runs as a script
+- The last sign-in address runs as a script
+- The user name runs as a script on the profile page
+- The subtitles of the video run as a script
+- The basket of somebody else
+- A product put into the basket of somebody else
+- Anybody may change a product
+- Anybody may register as administrator
+- Every customer may read the list of all users
+- Every customer may delete feedback
+- Feedback in the name of somebody else
+- A review in the name of somebody else, or changed by somebody else
+- The data export hands out the orders of others
+- The debug output of the chatbot is open to customers
+- The password changes without the old one, by a link
+- A password is reset by an answer that others can find
+- The limit on password resets is counted by a header the sender chooses
+- Weak passwords are accepted, and the administrator has one
+- The password of a Google account is made from its address
+- A passkey is overwritten by somebody else
+- The signature of a passkey is not checked
+- The key of the second factor is stored in the clear
+- Another site can change the profile
+- The answer of the CAPTCHA is handed out with it
+- A negative number of products pays the buyer
+- An expired coupon is accepted
+- A coupon can be made by anybody
+- A membership without paying
+- Two likes at the same moment both count
+- An account without an address or a password
+- A rating the form does not offer
+- An upload of any type and size
+- The redirect can be led to any site
+- The folder /ftp lists confidential files
+- A null byte opens the files that /ftp keeps back
+- The logs of the server can be read
+- The keys of the server can be read
+- The files that describe the infrastructure can be read
+- The hash of the password is sent to the browser
+- Another site can read who is signed in
+- A working password stands in the script of the page
+- Passwords are kept as plain MD5
+- An old database image in the infrastructure (mongo 4.4)
+- A package of a stranger under a familiar name in the front end (ngy-cookie)
+- A package of a stranger under a familiar name in the old list (epilogue-js)
+- A package that stole credentials in the old list (eslint-scope)
+
 ## Not measured
 
 - The two pages of the access application on which only a person can decide (/admin/stats and /baskets/{id}). Qaphela asks about them in the access table and reports no finding.
@@ -71,4 +204,5 @@ None.
 - Container images, whose list of known weaknesses changes every day.
 - Attack paths, the AI layer, and whether a severity is the right one.
 - Ports of this computer that a scan of an application on localhost sees: they depend on what else runs here.
-- OWASP Juice Shop, crAPI and real applications: nobody has a complete list of what is wrong with them, so a number would be a guess.
+- crAPI and real applications of customers: nobody has a complete list of what is wrong with them, so a number would be a guess.
+- What is wrong with OWASP Juice Shop beside its published challenges, and whether it is open to each advisory about its packages.

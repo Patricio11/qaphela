@@ -29,6 +29,8 @@ import { report } from "./report";
 import { percent, recall, byCategory, total, type Reported, type Result, type Results, score, worse } from "./score";
 
 const ACCEPTED = "tests/accuracy/accepted.json";
+/** Real applications of others have a file of their own, with a day of its own. */
+const ACCEPTED_APART = "tests/accuracy/accepted-apart.json";
 const LATEST = "scan-output/accuracy-latest.json";
 const PAGE = "docs/ACCURACY.md";
 const say = (message: string) => console.log(message);
@@ -61,9 +63,9 @@ async function scanOne(known: KnownTarget): Promise<Result> {
     const { hostname, port } = new URL(known.baseUrl);
     const [target] = await db
       .insert(targets)
-      .values({ projectId: project!.id, name: known.id, baseUrl: known.baseUrl, scope: { origins: [{ host: hostname, port: Number(port || 80) }], pathPrefixes: ["/"] }, profile: known.profile, containerName: known.container ?? null, disposableConfirmedAt: known.readsTraffic ? now : null, createdBy: LOCAL_USER_ID, createdAt: now, updatedAt: now })
+      .values({ projectId: project!.id, name: known.id, baseUrl: known.baseUrl, scope: { origins: [{ host: hostname, port: Number(port || 80) }], pathPrefixes: ["/"] }, profile: known.profile, containerName: known.container ?? null, disposableConfirmedAt: known.readsTraffic ? now : null, ...(known.attacksSignedIn ? { activeSignedInAt: now, activeSignedInBy: LOCAL_USER_ID } : {}), createdBy: LOCAL_USER_ID, createdAt: now, updatedAt: now })
       .returning();
-    await logAction(db, systemClock, { action: "target.created", subjectType: "target", subjectId: target!.id, userId: LOCAL_USER_ID, projectId: project!.id, detail: { baseUrl: known.baseUrl, accuracy: true } });
+    await logAction(db, systemClock, { action: "target.created", subjectType: "target", subjectId: target!.id, userId: LOCAL_USER_ID, projectId: project!.id, detail: { baseUrl: known.baseUrl, accuracy: true, ...(known.attacksSignedIn ? { activeSignedIn: true } : {}) } });
     for (const identity of known.identities ?? []) {
       const saved = await saveIdentity(db, systemClock, { targetId: target!.id, userId: LOCAL_USER_ID, input: { ...BLANK, ...identity } });
       if (!saved.ok) throw new Error(`${known.id}: the identity ${identity.label} was refused: ${JSON.stringify(saved)}`);
@@ -93,6 +95,8 @@ async function scanOne(known: KnownTarget): Promise<Result> {
       // An application on localhost shares its address with every other service of this computer. They are not part of it.
       .filter((row) => !(hostname === "localhost" && row.rules.every((rule) => rule.startsWith("network:"))));
     const seconds = Math.round(((scan?.finishedAt?.getTime() ?? 0) - (scan?.startedAt?.getTime() ?? 0)) / 1000);
+    // Everything that was reported, to be read by a person: of an application of others nobody has the whole list.
+    if (known.attacksSignedIn) writeFileSync(`scan-output/accuracy-${known.id}-reported.json`, JSON.stringify(reported, null, 1));
     return { score: score(known, reported), problems, seconds: Math.max(0, seconds) };
   } finally {
     source?.remove();
@@ -118,19 +122,27 @@ async function scanGroup(group: KnownGroup, results: Results): Promise<void> {
   }
 }
 
-const everyTarget = KNOWN.flatMap((group) => group.targets);
+const everyTarget = KNOWN.filter((group) => !group.apart).flatMap((group) => group.targets);
+const apartTargets = KNOWN.filter((group) => group.apart).flatMap((group) => group.targets);
 
 function accept(): void {
   const latest = read(LATEST);
   if (Object.keys(latest.results).length === 0) throw new Error("There is no result to accept. Run `npm run accuracy` first.");
   const broken = Object.entries(latest.results).filter(([, one]) => one.problems.length > 0);
   if (broken.length > 0) throw new Error(`Not accepted: ${broken.map(([id]) => id).join(", ")} did not finish, and a scan that did not look proves nothing.`);
-  const merged = { ...read(ACCEPTED).results, ...latest.results };
-  // In the order of the list, and only what is still on it.
-  const results: Results = Object.fromEntries(everyTarget.flatMap(({ id }) => (merged[id] ? [[id, merged[id]]] : [])));
-  writeFileSync(ACCEPTED, `${JSON.stringify({ day: latest.day, results }, null, 2)}\n`);
-  writeFileSync(PAGE, report(results, everyTarget, NOT_MEASURED, latest.day));
-  say(`Accepted ${Object.keys(latest.results).length} of ${everyTarget.length} targets. ${ACCEPTED} and ${PAGE} are written.`);
+  // In the order of the list, and only what is still on it. A file that this run says nothing about keeps its day.
+  const take = (file: string, targets: KnownTarget[]) => {
+    const before = read(file);
+    if (!targets.some(({ id }) => latest.results[id])) return before;
+    const merged = { ...before.results, ...latest.results };
+    const results: Results = Object.fromEntries(targets.flatMap(({ id }) => (merged[id] ? [[id, merged[id]]] : [])));
+    writeFileSync(file, `${JSON.stringify({ day: latest.day, results }, null, 2)}\n`);
+    return { day: latest.day, results };
+  };
+  const planted = take(ACCEPTED, everyTarget);
+  const apart = take(ACCEPTED_APART, apartTargets);
+  writeFileSync(PAGE, report(planted.results, everyTarget, NOT_MEASURED, planted.day, { ...apart, targets: apartTargets }));
+  say(`Accepted ${Object.keys(latest.results).length} of ${everyTarget.length + apartTargets.length} targets. ${PAGE} is written.`);
 }
 
 async function main(): Promise<number> {
@@ -143,16 +155,18 @@ async function main(): Promise<number> {
   if (unknown.length > 0 || only?.length === 0) throw new Error(`No such target or group: ${unknown.join(", ") || "none was named"}. There are: ${KNOWN.map((group) => `${group.id} (${group.targets.map((target) => target.id).join(", ")})`).join("; ")}.`);
   const atOnce = Number(option("at-once") ?? 3);
   if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > 6) throw new Error("--at-once takes a number from 1 to 6.");
-  const groups = KNOWN.map((group) => ({ ...group, targets: group.targets.filter((target) => !only || only.includes(group.id) || only.includes(target.id)) })).filter((group) => group.targets.length > 0);
+  const groups = KNOWN.map((group) => ({ ...group, targets: group.targets.filter((target) => (only ? only.includes(group.id) || only.includes(target.id) : !group.apart)) })).filter((group) => group.targets.length > 0);
 
   const results: Results = {};
-  const waiting = [...groups];
+  const waiting = groups.filter((group) => !group.apart);
   say(`Scanning ${groups.flatMap((group) => group.targets).length} known-answer targets, ${atOnce} at a time.`);
   await Promise.all(
     Array.from({ length: atOnce }, async () => {
       for (let group = waiting.shift(); group; group = waiting.shift()) await scanGroup(group, results);
     }),
   );
+  // One at a time: they stand on one port, and Juice Shop alone may take 6 GB.
+  for (const group of groups.filter((one) => one.apart)) await scanGroup(group, results);
   const day = systemClock.now().toISOString().slice(0, 10);
   mkdirSync("scan-output", { recursive: true });
   writeFileSync(LATEST, JSON.stringify({ day, results }, null, 2));
@@ -161,7 +175,7 @@ async function main(): Promise<number> {
   for (const [category, line] of lines) say(`${category.padEnd(16)} ${line.found} of ${line.planted} found (${percent(recall(line))}), ${line.falseAlarms} false alarms`);
   const all = total(lines.values());
   say(`${"all".padEnd(16)} ${all.found} of ${all.planted} found (${percent(recall(all))}), ${all.falseAlarms} false alarms`);
-  const wrong = worse(read(ACCEPTED).results, results);
+  const wrong = worse({ ...read(ACCEPTED).results, ...read(ACCEPTED_APART).results }, results);
   if (wrong.length === 0) say("Nothing is worse than the accepted results.");
   else say(`\n${wrong.length} thing(s) to look at that are not in the accepted results:\n${wrong.map((one) => `  ${one}`).join("\n")}`);
   return wrong.length === 0 ? 0 : 1;

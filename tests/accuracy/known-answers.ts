@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +17,7 @@ import { createSqlApp } from "../fixtures/sql-app.mjs";
 import { createVerifyApp } from "../fixtures/verify-app.mjs";
 import { VULNERABLE_ADVISORIES, VULNERABLE_CHECKS, VULNERABLE_KEY_FILE, VULNERABLE_SAST, writeVulnerableRepo } from "../fixtures/vulnerable-repo.mjs";
 import { PLANTED_YII_GAPS, writeYiiGapRepo } from "../fixtures/yii-gap-repo.mjs";
+import { JUICE_COMMIT, juiceOutside, juiceWithSource } from "./juice-shop";
 import type { Answer, Answers } from "./score";
 
 /**
@@ -40,12 +41,16 @@ export interface KnownTarget extends Answers {
   container?: string;
   /** What its own container sends is read too. Only for a container that is thrown away. */
   readsTraffic?: boolean;
+  /** Attack requests are sent as the signed-in accounts too. Only for an application that is thrown away. */
+  attacksSignedIn?: boolean;
 }
 
 /** Targets that start and stop together. They are scanned one after another, and groups beside each other. */
 export interface KnownGroup {
   id: string;
   targets: KnownTarget[];
+  /** Scanned only when it is named, alone, and never part of the numbers of the planted targets. */
+  apart?: true;
   start: () => Promise<() => Promise<void>>;
 }
 
@@ -390,6 +395,44 @@ export const KNOWN: KnownGroup[] = [
   },
 ];
 
+/** Two customers of Juice Shop, all made up. The container forgets them when it stops. */
+const JUICE_PEOPLE = [
+  { label: "gannet", email: "gannet@juice.test", password: "Gannet-Pw-5518", text: "Gannet Pier 7315", product: 1 },
+  { label: "curlew", email: "curlew@juice.test", password: "Curlew-Pw-9027", text: "Curlew Sands 2640", product: 6 },
+];
+const JUICE_AT = "http://localhost:4380";
+const juiceShop = async () => {
+  const run = (...args: string[]) => void execFileSync("docker", ["compose", "-f", "scanner-images/dev-targets/docker-compose.yml", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+  run("up", "-d", "--wait", "--force-recreate");
+  const call = async (where: string, body: unknown, token?: string) => {
+    const response = await fetch(JUICE_AT + where, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(`Juice Shop answered ${response.status} at ${where}`);
+    return (await response.json()) as { authentication: { token: string; bid: number } };
+  };
+  for (const { email, password, text, product } of JUICE_PEOPLE) {
+    await call("/api/Users", { email, password, passwordRepeat: password, securityQuestion: { id: 1 }, securityAnswer: "none" });
+    const { token, bid } = (await call("/rest/user/login", { email, password })).authentication;
+    await call("/api/Addresss", { country: "Testland", fullName: text, mobileNum: 5550100, zipCode: "0001", streetAddress: "1 Test Street", city: "Testville", state: "None" }, token);
+    await call("/api/BasketItems", { ProductId: product, BasketId: bid, quantity: 1 }, token);
+  }
+  return async () => run("down");
+};
+/** The source of the same version, fetched once and kept in the folder for temporary files: our own type check would read it inside this project. */
+const juiceSource = (root: string) => {
+  const kept = path.join(tmpdir(), "qaphela-juice-shop-source");
+  const git = (...args: string[]) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "core.longpaths=true", "-c", "advice.detachedHead=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  if (!existsSync(kept)) git("clone", "--quiet", "--depth", "1", "--branch", "v20.5.0", "https://github.com/juice-shop/juice-shop.git", kept);
+  if (git("-C", kept, "rev-parse", "HEAD") !== JUICE_COMMIT) throw new Error(`The source in ${kept} is not the version the answers are for.`);
+  git("clone", "--quiet", "--no-hardlinks", kept, root);
+};
+const juicePeople = JUICE_PEOPLE.map(({ label, email, password, text }) => json(label, "customer", password, { username: email, loginPath: "/rest/user/login", checkPath: "/api/Addresss", markers: text }));
+
+/** Real applications of others. Their numbers stand apart: these mistakes were not planted by us. */
+KNOWN.push(
+  { id: "juice", apart: true, start: juiceShop, targets: [{ id: "juice-outside", about: "OWASP Juice Shop as somebody outside sees it, with two customers (Deep)", baseUrl: `${JUICE_AT}/`, profile: "deep", identities: juicePeople, attacksSignedIn: true, planted: juiceOutside() }] },
+  { id: "juice-code", apart: true, start: juiceShop, targets: [{ id: "juice-source", about: "OWASP Juice Shop with its source, with two customers (Deep)", baseUrl: `${JUICE_AT}/`, profile: "deep", identities: juicePeople, attacksSignedIn: true, source: juiceSource, planted: juiceWithSource() }] },
+);
+
 /** What the numbers do not speak for. Printed with every report. */
 export const NOT_MEASURED = [
   "The two pages of the access application on which only a person can decide (/admin/stats and /baskets/{id}). Qaphela asks about them in the access table and reports no finding.",
@@ -398,7 +441,8 @@ export const NOT_MEASURED = [
   "Container images, whose list of known weaknesses changes every day.",
   "Attack paths, the AI layer, and whether a severity is the right one.",
   "Ports of this computer that a scan of an application on localhost sees: they depend on what else runs here.",
-  "OWASP Juice Shop, crAPI and real applications: nobody has a complete list of what is wrong with them, so a number would be a guess.",
+  "crAPI and real applications of customers: nobody has a complete list of what is wrong with them, so a number would be a guess.",
+  "What is wrong with OWASP Juice Shop beside its published challenges, and whether it is open to each advisory about its packages.",
 ];
 
 /** A folder for the source of a target, and how to remove it. */

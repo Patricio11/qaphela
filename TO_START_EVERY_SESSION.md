@@ -425,6 +425,11 @@ login screen until Phase 11.
     mistake and its safe twin in `tests/accuracy/known-answers.ts`. Look at the target before anything is added to
     `background` or `asked`: an answer copied from a scan can only agree with it. The scans run in the process of the
     command, so do not start the worker meanwhile. Its projects are named `Accuracy: ...` and are made anew each time.
+  - **2026-12-30, approved: Juice Shop is measured.** `npm run accuracy -- --only juice,juice-code` (about 90
+    minutes, only when named). 4 of 44 weaknesses found from outside and 9 of 68 with the source. The key is
+    `tests/accuracy/juice-shop.ts`: written before the first scan, so do not change it to fit a result, and tell it
+    openly when an answer in it proves wrong. What is reported beside it is judged in `juice-judged.ts`. What to
+    repair first stands in ROADMAP.md, Phase 10.
   To know: on this computer something inside WSL listens on 127.0.0.1:6379, so a scan of any target on
   `localhost` will name that port, and report it high if it answers PING as Redis without a password. That
   would be a true finding about this computer and not about the target's code, and since 2026-12-28 it is

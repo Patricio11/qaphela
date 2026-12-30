@@ -1,0 +1,2786 @@
+{
+  "day": "2026-12-29",
+  "results": {
+    "juice-outside": {
+      "score": {
+        "found": [
+          {
+            "what": "SQL injection in the product search",
+            "category": "injection"
+          },
+          {
+            "what": "A made-up session is accepted",
+            "category": "auth"
+          },
+          {
+            "what": "The metrics are open",
+            "category": "info_leak"
+          },
+          {
+            "what": "Errors show how the application is built",
+            "category": "info_leak"
+          }
+        ],
+        "missed": [
+          {
+            "what": "SQL injection in the sign-in",
+            "category": "injection"
+          },
+          {
+            "what": "NoSQL operators accepted when a review is changed",
+            "category": "injection"
+          },
+          {
+            "what": "The search text runs as a script in the page",
+            "category": "xss"
+          },
+          {
+            "what": "The basket of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A product put into the basket of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "Anybody may change a product",
+            "category": "access_control"
+          },
+          {
+            "what": "Anybody may register as administrator",
+            "category": "access_control"
+          },
+          {
+            "what": "Every customer may read the list of all users",
+            "category": "access_control"
+          },
+          {
+            "what": "Every customer may delete feedback",
+            "category": "access_control"
+          },
+          {
+            "what": "Feedback in the name of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A review in the name of somebody else, or changed by somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "The data export hands out the orders of others",
+            "category": "access_control"
+          },
+          {
+            "what": "The password changes without the old one, by a link",
+            "category": "auth"
+          },
+          {
+            "what": "A password is reset by an answer that others can find",
+            "category": "auth"
+          },
+          {
+            "what": "The limit on password resets is counted by a header the sender chooses",
+            "category": "auth"
+          },
+          {
+            "what": "Weak passwords are accepted, and the administrator has one",
+            "category": "auth"
+          },
+          {
+            "what": "The password of a Google account is made from its address",
+            "category": "auth"
+          },
+          {
+            "what": "A passkey is overwritten by somebody else",
+            "category": "auth"
+          },
+          {
+            "what": "The signature of a passkey is not checked",
+            "category": "auth"
+          },
+          {
+            "what": "Another site can change the profile",
+            "category": "auth"
+          },
+          {
+            "what": "The answer of the CAPTCHA is handed out with it",
+            "category": "auth"
+          },
+          {
+            "what": "A negative number of products pays the buyer",
+            "category": "other"
+          },
+          {
+            "what": "An expired coupon is accepted",
+            "category": "other"
+          },
+          {
+            "what": "A coupon can be made by anybody",
+            "category": "other"
+          },
+          {
+            "what": "A membership without paying",
+            "category": "other"
+          },
+          {
+            "what": "Two likes at the same moment both count",
+            "category": "other"
+          },
+          {
+            "what": "An account without an address or a password",
+            "category": "other"
+          },
+          {
+            "what": "A rating the form does not offer",
+            "category": "other"
+          },
+          {
+            "what": "An upload of any type and size",
+            "category": "other"
+          },
+          {
+            "what": "The server fetches any address given as a profile picture",
+            "category": "ssrf"
+          },
+          {
+            "what": "The redirect can be led to any site",
+            "category": "other"
+          },
+          {
+            "what": "The folder /ftp lists confidential files",
+            "category": "config"
+          },
+          {
+            "what": "A null byte opens the files that /ftp keeps back",
+            "category": "config"
+          },
+          {
+            "what": "The logs of the server can be read",
+            "category": "config"
+          },
+          {
+            "what": "The keys of the server can be read",
+            "category": "config"
+          },
+          {
+            "what": "The files that describe the infrastructure can be read",
+            "category": "config"
+          },
+          {
+            "what": "The hash of the password is sent to the browser",
+            "category": "info_leak"
+          },
+          {
+            "what": "Another site can read who is signed in",
+            "category": "info_leak"
+          },
+          {
+            "what": "A working password stands in the script of the page",
+            "category": "secrets"
+          },
+          {
+            "what": "A private key stands in the files of the infrastructure",
+            "category": "secrets"
+          }
+        ],
+        "falseAlarms": [
+          {
+            "key": "headers:csp /",
+            "title": "Content Security Policy (CSP) Header Not Set",
+            "at": "/",
+            "category": "headers",
+            "severity": "medium"
+          },
+          {
+            "key": "nuclei:addeventlistener-detect /",
+            "title": "Add DOM EventListener - Detection",
+            "at": "/",
+            "category": "xss",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:http-missing-security-headers /",
+            "title": "Recommended security headers are not set",
+            "at": "/",
+            "category": "headers",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:owasp-juice-shop-detect /",
+            "title": "OWASP Juice Shop",
+            "at": "/",
+            "category": "info_leak",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:robots-txt /robots.txt",
+            "title": "robots.txt file",
+            "at": "/robots.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:robots-txt-endpoint /robots.txt",
+            "title": "robots.txt endpoint prober",
+            "at": "/robots.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:security-txt /.well-known/security.txt",
+            "title": "security.txt File",
+            "at": "/.well-known/security.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:x-recruiting-header /",
+            "title": "X-Recruiting Header",
+            "at": "/",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "session:lifetime /api/Addresss",
+            "title": "A session token never ends",
+            "at": "/api/Addresss",
+            "category": "auth",
+            "severity": "medium"
+          },
+          {
+            "key": "zap:10021 /socket.io/",
+            "title": "X-Content-Type-Options Header Missing",
+            "at": "/socket.io/?EIO=4&transport=polling&t=8snw34mi",
+            "category": "headers",
+            "severity": "low"
+          },
+          {
+            "key": "zap:10055-13 /assets",
+            "title": "CSP: Failure to Define Directive with No Fallback",
+            "at": "/assets",
+            "category": "headers",
+            "severity": "medium"
+          },
+          {
+            "key": "zap:10098 /",
+            "title": "Cross-Domain Misconfiguration",
+            "at": "/",
+            "category": "access_control",
+            "severity": "medium"
+          },
+          {
+            "key": "zap:2 /rest/admin/application-configuration",
+            "title": "Private IP Disclosure",
+            "at": "/rest/admin/application-configuration",
+            "category": "info_leak",
+            "severity": "low"
+          },
+          {
+            "key": "zap:3-1 /socket.io/",
+            "title": "Session ID in URL Rewrite",
+            "at": "/socket.io/?EIO=4&transport=polling&t=8sogtaax&sid=t94wgWhQ6NePTZvfAAAA",
+            "category": "auth",
+            "severity": "info"
+          }
+        ],
+        "asked": [],
+        "background": 0,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 2614
+    },
+    "juice-source": {
+      "score": {
+        "found": [
+          {
+            "what": "SQL injection in the product search",
+            "category": "injection"
+          },
+          {
+            "what": "The user name is run as code",
+            "category": "injection"
+          },
+          {
+            "what": "A made-up session is accepted",
+            "category": "auth"
+          },
+          {
+            "what": "The server fetches any address given as a profile picture",
+            "category": "ssrf"
+          },
+          {
+            "what": "The metrics are open",
+            "category": "info_leak"
+          },
+          {
+            "what": "Errors show how the application is built",
+            "category": "info_leak"
+          },
+          {
+            "what": "The key that signs every session stands in the source",
+            "category": "secrets"
+          },
+          {
+            "what": "A private key stands in the files of the infrastructure",
+            "category": "secrets"
+          },
+          {
+            "what": "A package with a known serious weakness (jsonwebtoken)",
+            "category": "deps"
+          }
+        ],
+        "missed": [
+          {
+            "what": "SQL injection in the sign-in",
+            "category": "injection"
+          },
+          {
+            "what": "NoSQL operators accepted when a review is changed",
+            "category": "injection"
+          },
+          {
+            "what": "Code in the order number runs in the database",
+            "category": "injection"
+          },
+          {
+            "what": "Code in the product number runs in the database",
+            "category": "injection"
+          },
+          {
+            "what": "Order lines of a business customer are run as code",
+            "category": "injection"
+          },
+          {
+            "what": "An uploaded XML file reads files of the server",
+            "category": "injection"
+          },
+          {
+            "what": "An uploaded YAML file exhausts the memory",
+            "category": "injection"
+          },
+          {
+            "what": "An uploaded zip writes files outside its folder",
+            "category": "injection"
+          },
+          {
+            "what": "The data erasure page shows any file of the server",
+            "category": "injection"
+          },
+          {
+            "what": "The chatbot decides on discounts",
+            "category": "other"
+          },
+          {
+            "what": "The search text runs as a script in the page",
+            "category": "xss"
+          },
+          {
+            "what": "A product description runs as a script",
+            "category": "xss"
+          },
+          {
+            "what": "An email address runs as a script for the administrator",
+            "category": "xss"
+          },
+          {
+            "what": "Feedback runs as a script",
+            "category": "xss"
+          },
+          {
+            "what": "The last sign-in address runs as a script",
+            "category": "xss"
+          },
+          {
+            "what": "The user name runs as a script on the profile page",
+            "category": "xss"
+          },
+          {
+            "what": "The subtitles of the video run as a script",
+            "category": "xss"
+          },
+          {
+            "what": "The basket of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A product put into the basket of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "Anybody may change a product",
+            "category": "access_control"
+          },
+          {
+            "what": "Anybody may register as administrator",
+            "category": "access_control"
+          },
+          {
+            "what": "Every customer may read the list of all users",
+            "category": "access_control"
+          },
+          {
+            "what": "Every customer may delete feedback",
+            "category": "access_control"
+          },
+          {
+            "what": "Feedback in the name of somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "A review in the name of somebody else, or changed by somebody else",
+            "category": "access_control"
+          },
+          {
+            "what": "The data export hands out the orders of others",
+            "category": "access_control"
+          },
+          {
+            "what": "The debug output of the chatbot is open to customers",
+            "category": "access_control"
+          },
+          {
+            "what": "The password changes without the old one, by a link",
+            "category": "auth"
+          },
+          {
+            "what": "A password is reset by an answer that others can find",
+            "category": "auth"
+          },
+          {
+            "what": "The limit on password resets is counted by a header the sender chooses",
+            "category": "auth"
+          },
+          {
+            "what": "Weak passwords are accepted, and the administrator has one",
+            "category": "auth"
+          },
+          {
+            "what": "The password of a Google account is made from its address",
+            "category": "auth"
+          },
+          {
+            "what": "A passkey is overwritten by somebody else",
+            "category": "auth"
+          },
+          {
+            "what": "The signature of a passkey is not checked",
+            "category": "auth"
+          },
+          {
+            "what": "The key of the second factor is stored in the clear",
+            "category": "auth"
+          },
+          {
+            "what": "Another site can change the profile",
+            "category": "auth"
+          },
+          {
+            "what": "The answer of the CAPTCHA is handed out with it",
+            "category": "auth"
+          },
+          {
+            "what": "A negative number of products pays the buyer",
+            "category": "other"
+          },
+          {
+            "what": "An expired coupon is accepted",
+            "category": "other"
+          },
+          {
+            "what": "A coupon can be made by anybody",
+            "category": "other"
+          },
+          {
+            "what": "A membership without paying",
+            "category": "other"
+          },
+          {
+            "what": "Two likes at the same moment both count",
+            "category": "other"
+          },
+          {
+            "what": "An account without an address or a password",
+            "category": "other"
+          },
+          {
+            "what": "A rating the form does not offer",
+            "category": "other"
+          },
+          {
+            "what": "An upload of any type and size",
+            "category": "other"
+          },
+          {
+            "what": "The redirect can be led to any site",
+            "category": "other"
+          },
+          {
+            "what": "The folder /ftp lists confidential files",
+            "category": "config"
+          },
+          {
+            "what": "A null byte opens the files that /ftp keeps back",
+            "category": "config"
+          },
+          {
+            "what": "The logs of the server can be read",
+            "category": "config"
+          },
+          {
+            "what": "The keys of the server can be read",
+            "category": "config"
+          },
+          {
+            "what": "The files that describe the infrastructure can be read",
+            "category": "config"
+          },
+          {
+            "what": "The hash of the password is sent to the browser",
+            "category": "info_leak"
+          },
+          {
+            "what": "Another site can read who is signed in",
+            "category": "info_leak"
+          },
+          {
+            "what": "A working password stands in the script of the page",
+            "category": "secrets"
+          },
+          {
+            "what": "Passwords are kept as plain MD5",
+            "category": "auth"
+          },
+          {
+            "what": "An old database image in the infrastructure (mongo 4.4)",
+            "category": "deps"
+          },
+          {
+            "what": "A package of a stranger under a familiar name in the front end (ngy-cookie)",
+            "category": "deps"
+          },
+          {
+            "what": "A package of a stranger under a familiar name in the old list (epilogue-js)",
+            "category": "deps"
+          },
+          {
+            "what": "A package that stole credentials in the old list (eslint-scope)",
+            "category": "deps"
+          }
+        ],
+        "falseAlarms": [
+          {
+            "key": "gitleaks:generic-api-key data/static/users.yml:151",
+            "title": "Secret in the source: generic-api-key in data/static/users.yml",
+            "at": "data/static/users.yml:151",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key data/static/users.yml:296",
+            "title": "Secret in the source: generic-api-key in data/static/users.yml",
+            "at": "data/static/users.yml:296",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key data/static/users.yml:88",
+            "title": "Secret in the source: generic-api-key in data/static/users.yml",
+            "at": "data/static/users.yml:88",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/faucet/faucet.component.ts:34",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/faucet/faucet.component.ts",
+            "at": "frontend/src/app/faucet/faucet.component.ts:34",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/last-login-ip/last-login-ip.component.spec.ts:78",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/last-login-ip/last-login-ip.component.spec.ts",
+            "at": "frontend/src/app/last-login-ip/last-login-ip.component.spec.ts:78",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/manage-passkeys/passkey-providers.ts:11",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/manage-passkeys/passkey-providers.ts",
+            "at": "frontend/src/app/manage-passkeys/passkey-providers.ts:11",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/manage-passkeys/passkey-providers.ts:20",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/manage-passkeys/passkey-providers.ts",
+            "at": "frontend/src/app/manage-passkeys/passkey-providers.ts:20",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/manage-passkeys/passkey-providers.ts:9",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/manage-passkeys/passkey-providers.ts",
+            "at": "frontend/src/app/manage-passkeys/passkey-providers.ts:9",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/oauth/oauth.component.spec.ts:91",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/oauth/oauth.component.spec.ts",
+            "at": "frontend/src/app/oauth/oauth.component.spec.ts:91",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key frontend/src/app/oauth/oauth.component.spec.ts:98",
+            "title": "Secret in the source: generic-api-key in frontend/src/app/oauth/oauth.component.spec.ts",
+            "at": "frontend/src/app/oauth/oauth.component.spec.ts:98",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key routes/login.ts:64",
+            "title": "Secret in the source: generic-api-key in routes/login.ts",
+            "at": "routes/login.ts:64",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:104",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:104",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:123",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:123",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:142",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:142",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:182",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:182",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:214",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:214",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:240",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:240",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:257",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:257",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:266",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:266",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:292",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:292",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:317",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:317",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:352",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:352",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:379",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:379",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:412",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:412",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:42",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:42",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:66",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:66",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/2fa.test.ts:85",
+            "title": "Secret in the source: generic-api-key in test/api/2fa.test.ts",
+            "at": "test/api/2fa.test.ts:85",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/basket.test.ts:115",
+            "title": "Secret in the source: generic-api-key in test/api/basket.test.ts",
+            "at": "test/api/basket.test.ts:115",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/basket.test.ts:241",
+            "title": "Secret in the source: generic-api-key in test/api/basket.test.ts",
+            "at": "test/api/basket.test.ts:241",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/chat.test.ts:277",
+            "title": "Secret in the source: generic-api-key in test/api/chat.test.ts",
+            "at": "test/api/chat.test.ts:277",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/checkKeys.test.ts:46",
+            "title": "Secret in the source: generic-api-key in test/api/checkKeys.test.ts",
+            "at": "test/api/checkKeys.test.ts:46",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/checkKeys.test.ts:57",
+            "title": "Secret in the source: generic-api-key in test/api/checkKeys.test.ts",
+            "at": "test/api/checkKeys.test.ts:57",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/checkKeys.test.ts:68",
+            "title": "Secret in the source: generic-api-key in test/api/checkKeys.test.ts",
+            "at": "test/api/checkKeys.test.ts:68",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/data-export.test.ts:110",
+            "title": "Secret in the source: generic-api-key in test/api/data-export.test.ts",
+            "at": "test/api/data-export.test.ts:110",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/data-export.test.ts:53",
+            "title": "Secret in the source: generic-api-key in test/api/data-export.test.ts",
+            "at": "test/api/data-export.test.ts:53",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/data-export.test.ts:73",
+            "title": "Secret in the source: generic-api-key in test/api/data-export.test.ts",
+            "at": "test/api/data-export.test.ts:73",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/data-export.test.ts:90",
+            "title": "Secret in the source: generic-api-key in test/api/data-export.test.ts",
+            "at": "test/api/data-export.test.ts:90",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:106",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:106",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:36",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:36",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:55",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:55",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:68",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:68",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:82",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:82",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/erasure-request.test.ts:94",
+            "title": "Secret in the source: generic-api-key in test/api/erasure-request.test.ts",
+            "at": "test/api/erasure-request.test.ts:94",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/feedback.test.ts:117",
+            "title": "Secret in the source: generic-api-key in test/api/feedback.test.ts",
+            "at": "test/api/feedback.test.ts:117",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/feedback.test.ts:143",
+            "title": "Secret in the source: generic-api-key in test/api/feedback.test.ts",
+            "at": "test/api/feedback.test.ts:143",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/helpers/passkey.ts:56",
+            "title": "Secret in the source: generic-api-key in test/api/helpers/passkey.ts",
+            "at": "test/api/helpers/passkey.ts:56",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/login.test.ts:147",
+            "title": "Secret in the source: generic-api-key in test/api/login.test.ts",
+            "at": "test/api/login.test.ts:147",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/login.test.ts:245",
+            "title": "Secret in the source: generic-api-key in test/api/login.test.ts",
+            "at": "test/api/login.test.ts:245",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/login.test.ts:267",
+            "title": "Secret in the source: generic-api-key in test/api/login.test.ts",
+            "at": "test/api/login.test.ts:267",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/passkey.test.ts:21",
+            "title": "Secret in the source: generic-api-key in test/api/passkey.test.ts",
+            "at": "test/api/passkey.test.ts:21",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/product-review.test.ts:170",
+            "title": "Secret in the source: generic-api-key in test/api/product-review.test.ts",
+            "at": "test/api/product-review.test.ts:170",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/product-review.test.ts:184",
+            "title": "Secret in the source: generic-api-key in test/api/product-review.test.ts",
+            "at": "test/api/product-review.test.ts:184",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/user.test.ts:240",
+            "title": "Secret in the source: generic-api-key in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:240",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/user.test.ts:280",
+            "title": "Secret in the source: generic-api-key in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:280",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/user.test.ts:289",
+            "title": "Secret in the source: generic-api-key in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:289",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/user.test.ts:304",
+            "title": "Secret in the source: generic-api-key in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:304",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/api/user.test.ts:318",
+            "title": "Secret in the source: generic-api-key in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:318",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/cypress/e2e/login.spec.ts:126",
+            "title": "Secret in the source: generic-api-key in test/cypress/e2e/login.spec.ts",
+            "at": "test/cypress/e2e/login.spec.ts:126",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:generic-api-key test/cypress/e2e/totpSetup.spec.ts:7",
+            "title": "Secret in the source: generic-api-key in test/cypress/e2e/totpSetup.spec.ts",
+            "at": "test/cypress/e2e/totpSetup.spec.ts:7",
+            "category": "secrets",
+            "severity": "medium"
+          },
+          {
+            "key": "gitleaks:jwt frontend/src/app/app.guard.spec.ts:46",
+            "title": "Secret in the source: jwt in frontend/src/app/app.guard.spec.ts",
+            "at": "frontend/src/app/app.guard.spec.ts:46",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt frontend/src/app/last-login-ip/last-login-ip.component.spec.ts:72",
+            "title": "Secret in the source: jwt in frontend/src/app/last-login-ip/last-login-ip.component.spec.ts",
+            "at": "frontend/src/app/last-login-ip/last-login-ip.component.spec.ts:72",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/api/user.test.ts:280",
+            "title": "Secret in the source: jwt in test/api/user.test.ts",
+            "at": "test/api/user.test.ts:280",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/cypress/e2e/forgedJwt.spec.ts:22",
+            "title": "Secret in the source: jwt in test/cypress/e2e/forgedJwt.spec.ts",
+            "at": "test/cypress/e2e/forgedJwt.spec.ts:22",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/cypress/e2e/forgedJwt.spec.ts:38",
+            "title": "Secret in the source: jwt in test/cypress/e2e/forgedJwt.spec.ts",
+            "at": "test/cypress/e2e/forgedJwt.spec.ts:38",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/cypress/e2e/forgedJwt.spec.ts:7",
+            "title": "Secret in the source: jwt in test/cypress/e2e/forgedJwt.spec.ts",
+            "at": "test/cypress/e2e/forgedJwt.spec.ts:7",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/currentUser.unit.test.ts:40",
+            "title": "Secret in the source: jwt in test/server/currentUser.unit.test.ts",
+            "at": "test/server/currentUser.unit.test.ts:40",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/currentUser.unit.test.ts:43",
+            "title": "Secret in the source: jwt in test/server/currentUser.unit.test.ts",
+            "at": "test/server/currentUser.unit.test.ts:43",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/verify.unit.test.ts:283",
+            "title": "Secret in the source: jwt in test/server/verify.unit.test.ts",
+            "at": "test/server/verify.unit.test.ts:283",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/verify.unit.test.ts:291",
+            "title": "Secret in the source: jwt in test/server/verify.unit.test.ts",
+            "at": "test/server/verify.unit.test.ts:291",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/verify.unit.test.ts:308",
+            "title": "Secret in the source: jwt in test/server/verify.unit.test.ts",
+            "at": "test/server/verify.unit.test.ts:308",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "gitleaks:jwt test/server/verify.unit.test.ts:316",
+            "title": "Secret in the source: jwt in test/server/verify.unit.test.ts",
+            "at": "test/server/verify.unit.test.ts:316",
+            "category": "secrets",
+            "severity": "high"
+          },
+          {
+            "key": "headers:csp /",
+            "title": "Content Security Policy (CSP) Header Not Set",
+            "at": "/",
+            "category": "headers",
+            "severity": "medium"
+          },
+          {
+            "key": "nuclei:addeventlistener-detect /",
+            "title": "Add DOM EventListener - Detection",
+            "at": "/",
+            "category": "xss",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:http-missing-security-headers /",
+            "title": "Recommended security headers are not set",
+            "at": "/",
+            "category": "headers",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:owasp-juice-shop-detect /",
+            "title": "OWASP Juice Shop",
+            "at": "/",
+            "category": "info_leak",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:robots-txt /robots.txt",
+            "title": "robots.txt file",
+            "at": "/robots.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:robots-txt-endpoint /robots.txt",
+            "title": "robots.txt endpoint prober",
+            "at": "/robots.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:security-txt /.well-known/security.txt",
+            "title": "security.txt File",
+            "at": "/.well-known/security.txt",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "nuclei:x-recruiting-header /",
+            "title": "X-Recruiting Header",
+            "at": "/",
+            "category": "other",
+            "severity": "info"
+          },
+          {
+            "key": "opengrep:js-file-from-request routes/vulnCodeFixes.ts:83",
+            "title": "A value from the request names the file that is read or sent: routes/vulnCodeFixes.ts",
+            "at": "routes/vulnCodeFixes.ts:83",
+            "category": "access_control",
+            "severity": "medium"
+          },
+          {
+            "key": "opengrep:js-file-from-request routes/vulnCodeSnippet.ts:90",
+            "title": "A value from the request names the file that is read or sent: routes/vulnCodeSnippet.ts",
+            "at": "routes/vulnCodeSnippet.ts:90",
+            "category": "access_control",
+            "severity": "medium"
+          },
+          {
+            "key": "opengrep:js-html-from-request routes/chat.ts:219",
+            "title": "A value from the request is written into the page as HTML: routes/chat.ts",
+            "at": "routes/chat.ts:219",
+            "category": "xss",
+            "severity": "medium"
+          },
+          {
+            "key": "opengrep:js-html-from-request routes/chat.ts:229",
+            "title": "A value from the request is written into the page as HTML: routes/chat.ts",
+            "at": "routes/chat.ts:229",
+            "category": "xss",
+            "severity": "medium"
+          },
+          {
+            "key": "opengrep:js-html-from-request routes/chat.ts:242",
+            "title": "A value from the request is written into the page as HTML: routes/chat.ts",
+            "at": "routes/chat.ts:242",
+            "category": "xss",
+            "severity": "medium"
+          },
+          {
+            "key": "opengrep:js-html-from-request routes/chat.ts:260",
+            "title": "A value from the request is written into the page as HTML: routes/chat.ts",
+            "at": "routes/chat.ts:260",
+            "category": "xss",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-23hp-3jrh-7fpw tar",
+            "title": "tar: CVE-2026-59873",
+            "at": "tar",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-25mm-r35j-6hgm tar",
+            "title": "tar: CVE-2026-140252",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-27r3-jxmh-p828 body-parser",
+            "title": "body-parser: CVE-2026-111181",
+            "at": "body-parser",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-2883-xcg3-v3hh js-yaml",
+            "title": "js-yaml: CVE-2026-84375",
+            "at": "js-yaml",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-2m5v-pch6-74hx undici",
+            "title": "undici: CVE-2026-109383",
+            "at": "undici",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-2mjp-6q6p-2qxm undici",
+            "title": "undici: CVE-2026-1525",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-2vr4-cq9g-pvrc ip-address",
+            "title": "ip-address: CVE-2026-101910",
+            "at": "ip-address",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-2xp8-p559-r942 css-what",
+            "title": "css-what: CVE-2026-141400",
+            "at": "css-what",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-333x-w4r6-6crp fast-uri",
+            "title": "fast-uri: CVE-2026-110725",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-343g-5v7x-x325 tar",
+            "title": "tar: CVE-2026-140118",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-34x7-hfp2-rc4v tar",
+            "title": "tar: CVE-2026-24842",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-35jh-r3h4-6jhm lodash",
+            "title": "lodash: CVE-2021-23337",
+            "at": "lodash",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-35p6-xmwp-9g52 undici",
+            "title": "undici: CVE-2026-6733",
+            "at": "undici",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-37g9-w4hg-h9qr ws",
+            "title": "ws: CVE-2026-140009",
+            "at": "ws",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-3g3m-2fjr-6pw4 glob",
+            "title": "glob: CVE-2026-118773",
+            "at": "glob",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-3j7m-hmh3-9jmp sanitize-html",
+            "title": "sanitize-html: CVE-2016-1000237",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-3wwj-8j6r-q339 tar",
+            "title": "tar: CVE-2026-140250",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-42h4-gpjh-8xhf domutils",
+            "title": "domutils: CVE-2026-145165",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-446m-mv8f-q348 moment",
+            "title": "moment: CVE-2017-18214",
+            "at": "moment",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-4992-7rv2-5pvq undici",
+            "title": "undici: CVE-2026-1527",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-4mjr-xmp4-gh2g qs",
+            "title": "qs: CVE-2026-82417",
+            "at": "qs",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-4p3w-j4w9-5jqw moment",
+            "title": "moment: CVE-2026-17495",
+            "at": "moment",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-4pf9-5fpx-xmr6 tar",
+            "title": "tar: CVE-2026-140249",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-4x64-245j-54h4 css-what",
+            "title": "css-what: CVE-2026-141401",
+            "at": "css-what",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-4xc9-xhrj-v574 lodash",
+            "title": "lodash: CVE-2018-16487",
+            "at": "lodash",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-587h-7wmj-h5pm vite",
+            "title": "vite: CVE-2026-112942",
+            "at": "vite",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-58qx-3vcg-4xpx ws",
+            "title": "ws: CVE-2026-45736",
+            "at": "ws",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-5jgf-p345-68v8 fast-uri",
+            "title": "fast-uri: CVE-2026-75931",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-5mrr-rgp6-x4gr marsdb",
+            "title": "marsdb: GHSA-5MRR-RGP6-X4GR",
+            "at": "marsdb",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-5p4m-2wfm-xmqj js-yaml",
+            "title": "js-yaml: GHSA-5P4M-2WFM-XMQJ",
+            "at": "js-yaml",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-5pm8-86m8-9m6r basic-ftp",
+            "title": "basic-ftp: CVE-2026-126345",
+            "at": "basic-ftp",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-5pwf-qwq7-cwxj domutils",
+            "title": "domutils: CVE-2026-145166",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-5qxq-cgm8-6j7r tar",
+            "title": "tar: CVE-2026-140119",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-5v7r-6r5c-r473 file-type",
+            "title": "file-type: CVE-2026-31808",
+            "at": "file-type",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-67qx-9g9r-35qr domutils",
+            "title": "domutils: CVE-2026-145164",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-67xj-gfww-g738 postcss-selector-parser",
+            "title": "postcss-selector-parser: CVE-2026-144684",
+            "at": "postcss-selector-parser",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-698v-4r3x-3vcv vite",
+            "title": "vite: CVE-2026-112943",
+            "at": "vite",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-6j4f-fj2g-mc7p brace-expansion",
+            "title": "brace-expansion: CVE-2026-102276",
+            "at": "brace-expansion",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-6pq8-jhm2-2vcw qs",
+            "title": "qs: CVE-2026-110816",
+            "at": "qs",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-6wwr-g865-f46r tar",
+            "title": "tar: CVE-2026-140248",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-72fp-85cc-g945 tar",
+            "title": "tar: CVE-2026-140241",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-7c32-79xj-j3jp tar",
+            "title": "tar: CVE-2026-140240",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-7f5c-rpf4-86p8 hbs",
+            "title": "hbs: CVE-2021-32822",
+            "at": "hbs",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-83g3-92jg-28cx tar",
+            "title": "tar: CVE-2026-26960",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-848j-6mx2-7j84 elliptic",
+            "title": "elliptic: CVE-2025-14505",
+            "at": "elliptic",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-869p-cjfg-cm3x jws",
+            "title": "jws: CVE-2025-65945",
+            "at": "jws",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-87vv-r9j6-g5qv moment",
+            "title": "moment: CVE-2016-4055",
+            "at": "moment",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-8g4m-cjm2-96wq notevil",
+            "title": "notevil: CVE-2021-23771",
+            "at": "notevil",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-8g6g-w2rq-xcmc sanitize-html",
+            "title": "sanitize-html: CVE-2026-145156",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-8hfj-j24r-96c4 moment",
+            "title": "moment: CVE-2022-24785",
+            "at": "moment",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-8qq5-rm4j-mr97 tar",
+            "title": "tar: CVE-2026-23745",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-8r5x-fm3f-whwj handlebars",
+            "title": "handlebars: CVE-2026-106446",
+            "at": "handlebars",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-8x88-c5mf-7j5w tar",
+            "title": "tar: CVE-2026-59874",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-8xcm-r25x-g524 undici",
+            "title": "undici: CVE-2026-16728",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-9239-v992-p74f tar",
+            "title": "tar: CVE-2026-140229",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-96hv-2xvq-fx4p ws",
+            "title": "ws: CVE-2026-48779",
+            "at": "ws",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-98v3-7xjr-fg83 tar",
+            "title": "tar: CVE-2026-140251",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-9f6g-j8ch-79g4 morgan",
+            "title": "morgan: CVE-2026-87859",
+            "at": "morgan",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-9fm3-97px-rjf6 undici",
+            "title": "undici: CVE-2026-109932",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-9hmx-4f52-v64x tar",
+            "title": "tar: CVE-2026-140231",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-9j36-46c5-8qff css-what",
+            "title": "css-what: CVE-2026-141399",
+            "at": "css-what",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-9jrq-w75r-8gcw vite",
+            "title": "vite: CVE-2026-112945",
+            "at": "vite",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-9ppj-qmqm-q256 tar",
+            "title": "tar: CVE-2026-31802",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-c475-qrg2-pj4r basic-ftp",
+            "title": "basic-ftp: CVE-2026-102990",
+            "at": "basic-ftp",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-c859-jr93-m5j4 minimatch",
+            "title": "minimatch: CVE-2026-140006",
+            "at": "minimatch",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-c8pq-854x-25q2 engine.io",
+            "title": "engine.io: CVE-2026-144306",
+            "at": "engine.io",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-cgfm-xwp7-2cvr sanitize-html",
+            "title": "sanitize-html: CVE-2022-25887",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-cv27-6wvh-8x7j sanitize-html",
+            "title": "sanitize-html: CVE-2026-113661",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-f27v-pv5m-c5g6 http-cache-semantics",
+            "title": "http-cache-semantics: CVE-2026-93750",
+            "at": "http-cache-semantics",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-f3vc-4w2g-4762 domutils",
+            "title": "domutils: CVE-2026-145167",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-f65p-4m7j-42xc fast-uri",
+            "title": "fast-uri: CVE-2026-75975",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-ffhw-4r4q-5cwv tar",
+            "title": "tar: CVE-2026-140239",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-fph4-wmhf-6fwf fast-uri",
+            "title": "fast-uri: CVE-2026-75899",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-fvqr-27wr-82fm lodash",
+            "title": "lodash: CVE-2018-3721",
+            "at": "lodash",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-g3hv-75wg-m249 minimatch",
+            "title": "minimatch: CVE-2026-118764",
+            "at": "minimatch",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-g8m3-5g58-fq7m undici",
+            "title": "undici: CVE-2026-11525",
+            "at": "undici",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-g9mf-h72j-4rw9 undici",
+            "title": "undici: CVE-2026-22036",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-ghv9-86vm-4v8m cross-spawn",
+            "title": "cross-spawn: CVE-2026-137199",
+            "at": "cross-spawn",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-gjcw-v447-2w7q jws",
+            "title": "jws: CVE-2016-1000223",
+            "at": "jws",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-gvrf-jx37-rjv5 tar",
+            "title": "tar: CVE-2026-140247",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-gvwx-54wh-qm9j tar",
+            "title": "tar: CVE-2026-59875",
+            "at": "tar",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-gxm5-99cw-xjw9 @fastify/busboy",
+            "title": "@fastify/busboy: CVE-2026-74866",
+            "at": "@fastify/busboy",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-h3mg-xc3c-68pw ip-address",
+            "title": "ip-address: CVE-2026-101911",
+            "at": "ip-address",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-hqgx-p3r3-2cfg tar",
+            "title": "tar: CVE-2026-140246",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-hrr3-gc8f-f4qj fast-uri",
+            "title": "fast-uri: CVE-2026-86472",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-j6r3-76f7-8jcv ip-address",
+            "title": "ip-address: CVE-2026-101912",
+            "at": "ip-address",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-jf85-cpcp-j695 lodash",
+            "title": "lodash: CVE-2019-10744",
+            "at": "lodash",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-jmj2-9c5q-vw73 tar",
+            "title": "tar: CVE-2026-140245",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-jqcg-44mw-7w3h proxy-addr",
+            "title": "proxy-addr: CVE-2026-90711",
+            "at": "proxy-addr",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-jqff-g426-hqxp fast-uri",
+            "title": "fast-uri: CVE-2026-76172",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-jxfw-x594-9x9m morgan",
+            "title": "morgan: CVE-2026-15603",
+            "at": "morgan",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-jxwj-j7wr-gfrw sanitize-html",
+            "title": "sanitize-html: CVE-2026-63670",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-m6qr-m48x-3xhh cross-spawn",
+            "title": "cross-spawn: CVE-2026-137198",
+            "at": "cross-spawn",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-m8rv-5g2x-5cg5 undici",
+            "title": "undici: CVE-2026-15157",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-mhqm-9wj8-w7r4 tar",
+            "title": "tar: CVE-2026-140244",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-mjxr-4v3x-q3m4 sanitize-html",
+            "title": "sanitize-html: CVE-2021-26540",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-mpg7-vg3p-wc3m tar",
+            "title": "tar: CVE-2026-140238",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-mrhx-c7xc-m3w5 zod",
+            "title": "zod: CVE-2023-54404",
+            "at": "zod",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-p4f5-76q4-ffq7 vite",
+            "title": "vite: CVE-2026-140097",
+            "at": "vite",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-p88m-4jfj-68fv undici",
+            "title": "undici: CVE-2026-9679",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-p8wg-vrv2-v86f handlebars",
+            "title": "handlebars: CVE-2026-106445",
+            "at": "handlebars",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-p96f-8xj2-g85p tar",
+            "title": "tar: CVE-2026-140237",
+            "at": "tar",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-ph3c-p786-j4rp tar",
+            "title": "tar: CVE-2026-140242",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-pvqx-4ghw-x6gp domutils",
+            "title": "domutils: CVE-2026-145158",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-q2hr-2g5m-vwhr brace-expansion",
+            "title": "brace-expansion: CVE-2026-102277",
+            "at": "brace-expansion",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-q69g-4hcv-6jg4 @cyclonedx/cyclonedx-npm",
+            "title": "@cyclonedx/cyclonedx-npm: CVE-2026-71538",
+            "at": "@cyclonedx/cyclonedx-npm",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-q7qp-rjg7-q26m multer",
+            "title": "multer: CVE-2026-113872",
+            "at": "multer",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qffp-2rhf-9h96 tar",
+            "title": "tar: CVE-2026-29786",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qhr7-859c-m2p7 brace-expansion",
+            "title": "brace-expansion: CVE-2026-102278",
+            "at": "brace-expansion",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qhxp-v273-g94h sanitize-html",
+            "title": "sanitize-html: CVE-2019-25225",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-qrxm-fqhp-jwvm undici",
+            "title": "undici: CVE-2026-87018",
+            "at": "undici",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qv2w-fc3h-pm27 tar",
+            "title": "tar: CVE-2026-140236",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qw65-cvwx-89v3 fast-uri",
+            "title": "fast-uri: CVE-2026-84292",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-qx47-vpjg-465w domutils",
+            "title": "domutils: CVE-2026-145168",
+            "at": "domutils",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-r292-9mhp-454m tar",
+            "title": "tar: CVE-2026-73566",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-r4jh-29pc-gfqr basic-ftp",
+            "title": "basic-ftp: CVE-2026-126346",
+            "at": "basic-ftp",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-r53p-7pc4-xj5r undici",
+            "title": "undici: CVE-2026-18540",
+            "at": "undici",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-r6q2-hw4h-h46w tar",
+            "title": "tar: CVE-2026-23950",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-r825-w8mm-5pxw vite",
+            "title": "vite: CVE-2026-112944",
+            "at": "vite",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rfgr-cjwv-66j6 semver",
+            "title": "semver: CVE-2026-137201",
+            "at": "semver",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rg76-677x-56q9 crypto-js",
+            "title": "crypto-js: CVE-2026-71851",
+            "at": "crypto-js",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "osv-scanner:GHSA-rgjp-p5j7-w36x tar",
+            "title": "tar: CVE-2026-140235",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-rj75-hqrm-r3gf postcss-selector-parser",
+            "title": "postcss-selector-parser: CVE-2026-104844",
+            "at": "postcss-selector-parser",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rjqq-98f6-6j3r sanitize-html",
+            "title": "sanitize-html: CVE-2021-26539",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rm97-x556-q36h sanitize-html",
+            "title": "sanitize-html: CVE-2024-21501",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rpw4-54j3-4h4q ip-address",
+            "title": "ip-address: CVE-2026-101913",
+            "at": "ip-address",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rq7h-c2jc-7f22 vite",
+            "title": "vite: CVE-2026-112946",
+            "at": "vite",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rvg8-pwq2-xj7q base64url",
+            "title": "base64url: GHSA-RVG8-PWQ2-XJ7Q",
+            "at": "base64url",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-rxp7-6hxx-x8q5 ip-address",
+            "title": "ip-address: CVE-2026-111997",
+            "at": "ip-address",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-v3r7-h72x-cjcm undici",
+            "title": "undici: CVE-2026-16729",
+            "at": "undici",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-v75r-vx73-82pj @cyclonedx/cyclonedx-npm",
+            "title": "@cyclonedx/cyclonedx-npm: CVE-2026-55849",
+            "at": "@cyclonedx/cyclonedx-npm",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-v775-f652-7rv6 engine.io",
+            "title": "engine.io: CVE-2026-137200",
+            "at": "engine.io",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-v9p9-hfj2-hcw8 undici",
+            "title": "undici: CVE-2026-2229",
+            "at": "undici",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-vc2v-76pw-4v95 compression",
+            "title": "compression: CVE-2026-87776",
+            "at": "compression",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-vfpm-58rq-9qcg vite",
+            "title": "vite: CVE-2026-112947",
+            "at": "vite",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-vmf3-w455-68vh tar",
+            "title": "tar: CVE-2026-53655",
+            "at": "tar",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-vpq2-c234-7xj6 @tootallnate/once",
+            "title": "@tootallnate/once: CVE-2026-3449",
+            "at": "@tootallnate/once",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-vrm6-8vpv-qv8q undici",
+            "title": "undici: CVE-2026-1526",
+            "at": "undici",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-vxpw-j846-p89q undici",
+            "title": "undici: CVE-2026-12151",
+            "at": "undici",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-w3gc-668g-rf8f cross-spawn",
+            "title": "cross-spawn: CVE-2026-137197",
+            "at": "cross-spawn",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-w5hq-g745-h8pq uuid",
+            "title": "uuid: CVE-2026-41907",
+            "at": "uuid",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-w74x-v6f9-j3xg fast-uri",
+            "title": "fast-uri: CVE-2026-110306",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-w8wr-v893-vjvp tar",
+            "title": "tar: CVE-2026-59871",
+            "at": "tar",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-wjr9-j795-jxcr fast-uri",
+            "title": "fast-uri: CVE-2026-110180",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-wp8c-jm64-5g84 parse5",
+            "title": "parse5: CVE-2026-133245",
+            "at": "parse5",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-wpwg-r92p-fjjh tar",
+            "title": "tar: CVE-2026-140234",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-x3q4-9hxx-gx8m sanitize-html",
+            "title": "sanitize-html: CVE-2026-113654",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-x5fp-wj9c-mxmx qs",
+            "title": "qs: CVE-2026-82562",
+            "at": "qs",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-x8mw-p69m-v3mx @fastify/busboy",
+            "title": "@fastify/busboy: CVE-2026-19481",
+            "at": "@fastify/busboy",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-xc6g-ggrc-qq4r sanitize-html",
+            "title": "sanitize-html: CVE-2017-16016",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-xfqm-j7pc-xrfc messageformat",
+            "title": "messageformat: CVE-2025-57349",
+            "at": "messageformat",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-xhq7-xmqj-769h fast-uri",
+            "title": "fast-uri: CVE-2026-110095",
+            "at": "fast-uri",
+            "category": "deps",
+            "severity": "low"
+          },
+          {
+            "key": "osv-scanner:GHSA-xm6h-2993-3ch9 tar",
+            "title": "tar: CVE-2026-140230",
+            "at": "tar",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "osv-scanner:GHSA-xw65-4hp5-5hc7 handlebars",
+            "title": "handlebars: CVE-2026-106444",
+            "at": "handlebars",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "osv-scanner:GHSA-xwcq-pm8m-c4vf crypto-js",
+            "title": "crypto-js: CVE-2023-46233",
+            "at": "crypto-js",
+            "category": "deps",
+            "severity": "critical"
+          },
+          {
+            "key": "session:lifetime /api/Addresss",
+            "title": "A session token never ends",
+            "at": "/api/Addresss",
+            "category": "auth",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:AWS-0017 infrastructure/terraform/main.tf:126",
+            "title": "CloudWatch log groups should be encrypted using CMK",
+            "at": "infrastructure/terraform/main.tf:126",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0017 terraform/main.tf:126",
+            "title": "CloudWatch log groups should be encrypted using CMK",
+            "at": "terraform/main.tf:126",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0037 data/static/codefixes/iacLeakedKeyChallenge_1.tf:250",
+            "title": "EFS Encryption has not been enabled",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:250",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0037 data/static/codefixes/iacLeakedKeyChallenge_2.tf:250",
+            "title": "EFS Encryption has not been enabled",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:250",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0037 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:250",
+            "title": "EFS Encryption has not been enabled",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:250",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0052 data/static/codefixes/iacLeakedKeyChallenge_1.tf:121",
+            "title": "Load balancers should drop invalid headers",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:121",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0052 data/static/codefixes/iacLeakedKeyChallenge_2.tf:121",
+            "title": "Load balancers should drop invalid headers",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:121",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0052 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:121",
+            "title": "Load balancers should drop invalid headers",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:121",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0052 infrastructure/terraform/networking.tf:122",
+            "title": "Load balancers should drop invalid headers",
+            "at": "infrastructure/terraform/networking.tf:122",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0052 terraform/networking.tf:122",
+            "title": "Load balancers should drop invalid headers",
+            "at": "terraform/networking.tf:122",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0053 data/static/codefixes/iacLeakedKeyChallenge_1.tf:123",
+            "title": "Load balancer is exposed to the internet.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:123",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0053 data/static/codefixes/iacLeakedKeyChallenge_2.tf:123",
+            "title": "Load balancer is exposed to the internet.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:123",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0053 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:123",
+            "title": "Load balancer is exposed to the internet.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:123",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0053 infrastructure/terraform/networking.tf:124",
+            "title": "Load balancer is exposed to the internet.",
+            "at": "infrastructure/terraform/networking.tf:124",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0053 terraform/networking.tf:124",
+            "title": "Load balancer is exposed to the internet.",
+            "at": "terraform/networking.tf:124",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0054 data/static/codefixes/iacLeakedKeyChallenge_1.tf:156",
+            "title": "Use of plain HTTP.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:156",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0054 data/static/codefixes/iacLeakedKeyChallenge_2.tf:156",
+            "title": "Use of plain HTTP.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:156",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0054 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:156",
+            "title": "Use of plain HTTP.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:156",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0054 infrastructure/terraform/networking.tf:157",
+            "title": "Use of plain HTTP.",
+            "at": "infrastructure/terraform/networking.tf:157",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0054 terraform/networking.tf:157",
+            "title": "Use of plain HTTP.",
+            "at": "terraform/networking.tf:157",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0104 data/static/codefixes/iacLeakedKeyChallenge_1.tf:85",
+            "title": "A security group rule should not allow unrestricted egress to any IP address.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:85",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0104 data/static/codefixes/iacLeakedKeyChallenge_2.tf:85",
+            "title": "A security group rule should not allow unrestricted egress to any IP address.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:85",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0104 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:85",
+            "title": "A security group rule should not allow unrestricted egress to any IP address.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:85",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0104 infrastructure/terraform/networking.tf:86",
+            "title": "A security group rule should not allow unrestricted egress to any IP address.",
+            "at": "infrastructure/terraform/networking.tf:86",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0104 terraform/networking.tf:86",
+            "title": "A security group rule should not allow unrestricted egress to any IP address.",
+            "at": "terraform/networking.tf:86",
+            "category": "config",
+            "severity": "critical"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_1.tf:100",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:100",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_1.tf:227",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:227",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_1.tf:67",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:67",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_1.tf:74",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:74",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_1.tf:81",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:81",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_2.tf:100",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:100",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_2.tf:227",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:227",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_2.tf:67",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:67",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_2.tf:74",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:74",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_2.tf:81",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:81",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:100",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:100",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:227",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:227",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:67",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:67",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:74",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:74",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:81",
+            "title": "Missing description for security group rule.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:81",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 infrastructure/terraform/networking.tf:101",
+            "title": "Missing description for security group rule.",
+            "at": "infrastructure/terraform/networking.tf:101",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 infrastructure/terraform/networking.tf:228",
+            "title": "Missing description for security group rule.",
+            "at": "infrastructure/terraform/networking.tf:228",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 infrastructure/terraform/networking.tf:68",
+            "title": "Missing description for security group rule.",
+            "at": "infrastructure/terraform/networking.tf:68",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 infrastructure/terraform/networking.tf:75",
+            "title": "Missing description for security group rule.",
+            "at": "infrastructure/terraform/networking.tf:75",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 infrastructure/terraform/networking.tf:82",
+            "title": "Missing description for security group rule.",
+            "at": "infrastructure/terraform/networking.tf:82",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 terraform/networking.tf:101",
+            "title": "Missing description for security group rule.",
+            "at": "terraform/networking.tf:101",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 terraform/networking.tf:228",
+            "title": "Missing description for security group rule.",
+            "at": "terraform/networking.tf:228",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 terraform/networking.tf:68",
+            "title": "Missing description for security group rule.",
+            "at": "terraform/networking.tf:68",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 terraform/networking.tf:75",
+            "title": "Missing description for security group rule.",
+            "at": "terraform/networking.tf:75",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0124 terraform/networking.tf:82",
+            "title": "Missing description for security group rule.",
+            "at": "terraform/networking.tf:82",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:AWS-0164 data/static/codefixes/iacLeakedKeyChallenge_1.tf:22",
+            "title": "Instances in a subnet should not receive a public IP address by default.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:22",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0164 data/static/codefixes/iacLeakedKeyChallenge_2.tf:22",
+            "title": "Instances in a subnet should not receive a public IP address by default.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:22",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0164 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:22",
+            "title": "Instances in a subnet should not receive a public IP address by default.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:22",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0164 infrastructure/terraform/networking.tf:23",
+            "title": "Instances in a subnet should not receive a public IP address by default.",
+            "at": "infrastructure/terraform/networking.tf:23",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0164 terraform/networking.tf:23",
+            "title": "Instances in a subnet should not receive a public IP address by default.",
+            "at": "terraform/networking.tf:23",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:AWS-0178 data/static/codefixes/iacLeakedKeyChallenge_1.tf:5",
+            "title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_1.tf:5",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:AWS-0178 data/static/codefixes/iacLeakedKeyChallenge_2.tf:5",
+            "title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_2.tf:5",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:AWS-0178 data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:5",
+            "title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+            "at": "data/static/codefixes/iacLeakedKeyChallenge_3_correct.tf:5",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:AWS-0178 infrastructure/terraform/networking.tf:6",
+            "title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+            "at": "infrastructure/terraform/networking.tf:6",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:AWS-0178 terraform/networking.tf:6",
+            "title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+            "at": "terraform/networking.tf:6",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:DS-0001 Dockerfile:23",
+            "title": "':latest' tag used",
+            "at": "Dockerfile:23",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:DS-0001 test/smoke/Dockerfile:1",
+            "title": "':latest' tag used",
+            "at": "test/smoke/Dockerfile:1",
+            "category": "config",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:DS-0002 test/smoke/Dockerfile",
+            "title": "Image user should not be 'root'",
+            "at": "test/smoke/Dockerfile",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:DS-0025 test/smoke/Dockerfile:3",
+            "title": "'apk add' is missing '--no-cache'",
+            "at": "test/smoke/Dockerfile:3",
+            "category": "config",
+            "severity": "high"
+          },
+          {
+            "key": "trivy:DS-0026 Dockerfile",
+            "title": "No HEALTHCHECK defined",
+            "at": "Dockerfile",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:DS-0026 infrastructure/Dockerfile",
+            "title": "No HEALTHCHECK defined",
+            "at": "infrastructure/Dockerfile",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:DS-0026 test/smoke/Dockerfile",
+            "title": "No HEALTHCHECK defined",
+            "at": "test/smoke/Dockerfile",
+            "category": "config",
+            "severity": "low"
+          },
+          {
+            "key": "trivy:NSWG-ECO-154 sanitize-html",
+            "title": "sanitize-html: NSWG-ECO-154",
+            "at": "sanitize-html",
+            "category": "deps",
+            "severity": "medium"
+          },
+          {
+            "key": "trivy:NSWG-ECO-428 base64url",
+            "title": "base64url: NSWG-ECO-428",
+            "at": "base64url",
+            "category": "deps",
+            "severity": "high"
+          },
+          {
+            "key": "zap:10021 /socket.io/",
+            "title": "X-Content-Type-Options Header Missing",
+            "at": "/socket.io/?EIO=4&transport=polling&t=adatq7fe",
+            "category": "headers",
+            "severity": "low"
+          },
+          {
+            "key": "zap:10055-13 /assets",
+            "title": "CSP: Failure to Define Directive with No Fallback",
+            "at": "/assets",
+            "category": "headers",
+            "severity": "medium"
+          },
+          {
+            "key": "zap:10098 /",
+            "title": "Cross-Domain Misconfiguration",
+            "at": "/",
+            "category": "access_control",
+            "severity": "medium"
+          },
+          {
+            "key": "zap:2 /rest/admin/application-configuration",
+            "title": "Private IP Disclosure",
+            "at": "/rest/admin/application-configuration",
+            "category": "info_leak",
+            "severity": "low"
+          },
+          {
+            "key": "zap:3-1 /socket.io/",
+            "title": "Session ID in URL Rewrite",
+            "at": "/socket.io/?EIO=4&transport=polling&t=adaztw8c&sid=dcOER8O8mU0swrJWAAAA",
+            "category": "auth",
+            "severity": "info"
+          }
+        ],
+        "asked": [],
+        "background": 0,
+        "refuted": 0
+      },
+      "problems": [],
+      "seconds": 2658
+    }
+  }
+}

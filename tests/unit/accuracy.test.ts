@@ -72,7 +72,9 @@ describe("the known answers", () => {
 
   it("name each target and each mistake once, so that none hides another", () => {
     expect(new Set(targets.map((target) => target.id)).size).toBe(targets.length);
-    expect(new Set(targets.map((target) => target.baseUrl)).size).toBe(targets.length);
+    // Juice Shop is scanned twice on one address, one after the other.
+    const beside = KNOWN.filter((group) => !group.apart).flatMap((group) => group.targets);
+    expect(new Set(beside.map((target) => target.baseUrl)).size).toBe(beside.length);
     for (const target of targets) expect(new Set(target.planted.map((answer) => answer.what)).size, target.id).toBe(target.planted.length);
   });
 

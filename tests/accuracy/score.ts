@@ -21,6 +21,8 @@ export interface Answer {
   /** Fits the place: for an address its path and query, for a file `path:line`, for a host its name. */
   at?: RegExp;
   title?: RegExp;
+  /** One of these must fit too. For a weakness that can be found in more than one place, each with the kinds of finding that say it. */
+  any?: { at: RegExp; as: Category[]; rule?: RegExp; title?: RegExp }[];
 }
 
 export interface Reported {
@@ -57,7 +59,11 @@ export interface TargetScore {
   refuted: number;
 }
 
-const fits = (answer: Answer, one: Reported) => one.rules.some((rule) => answer.rule.test(rule)) && (!answer.at || answer.at.test(one.at)) && (!answer.title || answer.title.test(one.title));
+const fits = (answer: Answer, one: Reported) =>
+  one.rules.some((rule) => answer.rule.test(rule)) &&
+  (!answer.at || answer.at.test(one.at)) &&
+  (!answer.title || answer.title.test(one.title)) &&
+  (!answer.any || answer.any.some((place) => place.at.test(one.at) && place.as.includes(one.category) && (!place.rule || one.rules.some((rule) => place.rule!.test(rule))) && (!place.title || place.title.test(one.title))));
 
 /** Numbers that differ from run to run (the payload of a scanner, an identifier) are taken out of the key. */
 const keyOf = (one: Reported) => `${[...one.rules].sort()[0] ?? "?"} ${one.at.replace(/\?.*$/, "")}`;
